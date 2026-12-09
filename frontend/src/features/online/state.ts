@@ -142,6 +142,27 @@ export type DeliverySettings = {
   // the fee for the customer's address.
   deliveryAutoQuote: boolean;
 };
+// How customers pay for online orders (§17.3); without a Stripe connection only OFFLINE_ONLY saves.
+export const PAYMENT_MODES = ["OFFLINE_ONLY", "ONLINE_ONLY", "EITHER"] as const;
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+export type PaymentSettings = {
+  paymentMode: PaymentMode;
+  // Only applies with EITHER: scheduled pickups must then be paid online.
+  prepayScheduledPickup: boolean;
+  // The restaurant's Stripe connection, set by the platform; null when not connected.
+  stripe: { testMode: boolean } | null;
+};
+// An online payment holds exactly what acceptance charges, so a delivery whose fee checkout cannot
+// compute can only be paid in person. With online payment only, delivery then cannot be ordered at
+// all unless checkout prices addresses automatically (a Geoapify key, coordinates and bands).
+export const paymentDeliveryWarning = (mode: PaymentMode, delivery: DeliverySettings) =>
+  mode === "ONLINE_ONLY" &&
+  delivery.deliveryEnabled &&
+  !(
+    delivery.deliveryAutoQuote &&
+    delivery.deliveryOriginLat !== null &&
+    delivery.deliveryTiers.length > 0
+  );
 export type DeliveryInput = {
   enabled: boolean;
   noteZh: string | null;

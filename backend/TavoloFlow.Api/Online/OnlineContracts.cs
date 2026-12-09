@@ -21,6 +21,13 @@ public sealed record OnlinePickupInput(
     int? MaxDaysAhead = null
 );
 
+// The customer's payment choices; the switch matters only when both are offered.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record OnlinePaymentInput(
+    [Required, RegularExpression("^(OFFLINE_ONLY|ONLINE_ONLY|EITHER)$")] string? Mode,
+    [Required] bool? PrepayScheduledPickup
+);
+
 // Blank clears the phone, which stops online orders.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PublicPhoneInput(
@@ -110,8 +117,14 @@ public sealed record OnlineSettingsResponse(
     bool DeliveryAutoQuote,
     OnlineCouponResponse[] Coupons,
     int? PickupMinNoticeMinutes,
-    int PickupMaxDaysAhead
+    int PickupMaxDaysAhead,
+    string PaymentMode,
+    bool PrepayScheduledPickup,
+    // Null until the platform connects a Stripe account.
+    OnlineStripeResponse? Stripe
 );
+
+public sealed record OnlineStripeResponse(bool TestMode);
 
 public static class OnlineErrors
 {

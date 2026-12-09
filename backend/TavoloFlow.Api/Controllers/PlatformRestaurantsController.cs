@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TavoloFlow.Api.Payments;
 using TavoloFlow.Api.Platform;
 
 namespace TavoloFlow.Api.Controllers;
@@ -9,6 +10,7 @@ namespace TavoloFlow.Api.Controllers;
 [Authorize(Policy = PlatformAuthentication.Policy)]
 public sealed class PlatformRestaurantsController(
     RestaurantAdministration service,
+    StripeConnections stripe,
     CurrentPlatformAccount current
 ) : ControllerBase
 {
@@ -33,10 +35,14 @@ public sealed class PlatformRestaurantsController(
     public async Task<IActionResult> Create(CreateRestaurantInput input, CancellationToken ct) =>
         StatusCode(201, await service.CreateAsync(input, Actor, ct));
 
+    // The connection cascades with the restaurant; its webhook in Stripe goes afterwards, best effort.
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
+        var stripeAccount = await stripe.FindAsync(id, ct);
         await service.DeleteAsync(id, Actor, ct);
+        if (stripeAccount is not null)
+            await stripe.RemoveWebhookAsync(stripeAccount);
         return NoContent();
     }
 
@@ -72,6 +78,20 @@ public sealed class PlatformRestaurantsController(
     [HttpPatch("{id:guid}/theme")]
     public async Task<IActionResult> Theme(Guid id, ThemeInput input, CancellationToken ct) =>
         Ok(await service.SetThemeAsync(id, input.Theme, Actor, ct));
+
+    [HttpPut("{id:guid}/stripe")]
+    public async Task<IActionResult> ConnectStripe(
+        Guid id,
+        StripeConnectionInput input,
+        CancellationToken ct
+    ) => Ok(await stripe.ConnectAsync(id, input.RestrictedKey, Actor, ct));
+
+    [HttpDelete("{id:guid}/stripe")]
+    public async Task<IActionResult> DisconnectStripe(Guid id, CancellationToken ct)
+    {
+        await stripe.DisconnectAsync(id, Actor, ct);
+        return NoContent();
+    }
 
     [HttpPatch("{id:guid}/users/{userId:guid}/active")]
     public async Task<IActionResult> Active(

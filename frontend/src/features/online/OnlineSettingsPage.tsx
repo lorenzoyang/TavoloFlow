@@ -36,6 +36,7 @@ import { onlineMessages } from "./messages";
 import { normalizePhone } from "./state";
 import type { SettingsWrite, SendSettings, SettingsCardProps } from "./settings-card";
 import { HoursSettingsCard } from "./HoursSettingsCard";
+import { PaymentSettingsCard } from "./PaymentSettingsCard";
 import { PickupSettingsCard } from "./PickupSettingsCard";
 import { DeliverySettingsCard } from "./DeliverySettingsCard";
 import { CouponsSettingsCard } from "./CouponsSettingsCard";
@@ -44,7 +45,7 @@ type Messages = (typeof onlineMessages)[Language];
 // The card a write came from: its saved or failed result shows there, beside the button that sent it.
 // A saved result disappears once the card is edited again, so it never stands beside unsaved changes;
 // a failure stays until the next attempt.
-type SettingsCard = "status" | "phone" | "hours" | "pickup" | "delivery" | "coupons";
+type SettingsCard = "status" | "phone" | "hours" | "pickup" | "delivery" | "payment" | "coupons";
 
 function StatusCard({
   settings,
@@ -419,6 +420,7 @@ function OnlineSettingsContent({ account }: { account: CurrentAccount }) {
               saved={outcome?.card === "delivery" && outcome.error === null}
             />
           )}
+          {owner && <PaymentSettingsCard settings={settings} {...cardProps("payment")} />}
           {owner && <CouponsSettingsCard settings={settings} {...cardProps("coupons")} />}
         </div>
       )}

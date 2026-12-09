@@ -15,6 +15,7 @@ using TavoloFlow.Api.Accounts;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Guests;
 using TavoloFlow.Api.Online;
+using TavoloFlow.Api.Payments;
 using TavoloFlow.Api.Platform;
 using TavoloFlow.Api.Push;
 
@@ -40,7 +41,8 @@ public sealed class AccountTestHost(
     bool push = false,
     Action<OnlineRateLimitOptions>? onlineLimits = null,
     Action<TurnstileOptions>? verificationOptions = null,
-    Action<GeoapifyOptions>? geoapify = null
+    Action<GeoapifyOptions>? geoapify = null,
+    string? stripeOrigin = null
 ) : WebApplicationFactory<Program>
 {
     // The application server key of RFC 8291 Appendix A, so tests can compare with its public key.
@@ -59,6 +61,9 @@ public sealed class AccountTestHost(
     // Every Geoapify request goes here instead of the network.
     public FakeGeoapifyService GeoapifyService { get; } = new();
 
+    // Every Stripe request goes here instead of the network.
+    public FakeStripeService StripeService { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(production ? "Production" : "Development");
@@ -66,6 +71,11 @@ public sealed class AccountTestHost(
         builder.UseSetting(
             "DataProtection:KeyRingPath",
             Path.Combine(Path.GetTempPath(), "tavoloflow-test-keys")
+        );
+        // HTTP origins create no Stripe webhook; tests that need one pass an HTTPS origin.
+        builder.UseSetting(
+            "Stripe:PublicOrigin",
+            stripeOrigin ?? (production ? "https://tavoloflow.test" : "http://localhost:5173")
         );
         if (push)
         {
@@ -93,6 +103,9 @@ public sealed class AccountTestHost(
             services
                 .AddHttpClient(GeoapifyRouting.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => GeoapifyService);
+            services
+                .AddHttpClient(StripeClient.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => StripeService);
             services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
             services.AddDbContext<ApplicationDbContext>(options =>
                 options.UseNpgsql(database.ConnectionString)

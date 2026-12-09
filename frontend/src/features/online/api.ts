@@ -11,6 +11,8 @@ import type {
   DeliverySettings,
   OnlineCoupon,
   OnlineHour,
+  PaymentMode,
+  PaymentSettings,
   RejectReason,
   ReservationCancelReason,
 } from "./state";
@@ -34,7 +36,8 @@ export type OnlineSettings = {
   currentSlotEndsAt: string | null;
   // Ordered by code.
   coupons: OnlineCoupon[];
-} & DeliverySettings;
+} & DeliverySettings &
+  PaymentSettings;
 
 export const onlineSettingsKey = (account: AccountScope) => storeKey("online-settings", account);
 
@@ -64,6 +67,18 @@ export const savePickup = (
     "/api/owner/online/pickup",
     "PUT",
     { minNoticeMinutes, maxDaysAhead },
+    signal,
+  );
+// The server stores the switch as sent; only EITHER uses it.
+export const savePayment = (
+  mode: PaymentMode,
+  prepayScheduledPickup: boolean,
+  signal?: AbortSignal,
+) =>
+  write<OnlineSettings>(
+    "/api/owner/online/payment",
+    "PUT",
+    { mode, prepayScheduledPickup },
     signal,
   );
 export const savePublicPhone = (publicPhone: string | null, signal?: AbortSignal) =>

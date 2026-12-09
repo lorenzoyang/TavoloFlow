@@ -1357,6 +1357,13 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("owner_contact");
 
+                    b.Property<string>("PaymentMode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("OFFLINE_ONLY")
+                        .HasColumnName("payment_mode");
+
                     b.Property<int>("PickupMaxDaysAhead")
                         .HasColumnType("integer")
                         .HasDefaultValue(1)
@@ -1365,6 +1372,11 @@ namespace TavoloFlow.Api.Data.Migrations
                     b.Property<int?>("PickupMinNoticeMinutes")
                         .HasColumnType("integer")
                         .HasColumnName("pickup_min_notice_minutes");
+
+                    b.Property<bool>("PrepayScheduledPickup")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("prepay_scheduled_pickup");
 
                     b.Property<string>("PublicPhone")
                         .HasMaxLength(16)
@@ -1425,6 +1437,8 @@ namespace TavoloFlow.Api.Data.Migrations
                             t.HasCheckConstraint("ck_restaurant_monthly_fee", "default_monthly_fee_cents IS NULL OR default_monthly_fee_cents BETWEEN 1 AND 9007199254740991");
 
                             t.HasCheckConstraint("ck_restaurant_online_slug", "NOT online_enabled OR slug IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_restaurant_payment_mode", "payment_mode IN ('OFFLINE_ONLY', 'ONLINE_ONLY', 'EITHER')");
 
                             t.HasCheckConstraint("ck_restaurant_pickup_days_ahead", "pickup_max_days_ahead IN (1, 7)");
 
@@ -1613,6 +1627,54 @@ namespace TavoloFlow.Api.Data.Migrations
                             t.HasCheckConstraint("ck_restaurant_user_role", "role IN ('OWNER', 'STAFF')");
 
                             t.HasCheckConstraint("ck_restaurant_user_username", "username = lower(btrim(username)) AND username ~ '[^[:space:]]'");
+                        });
+                });
+
+            modelBuilder.Entity("TavoloFlow.Api.Entities.StripeAccount", b =>
+                {
+                    b.Property<Guid>("RestaurantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("restaurant_id");
+
+                    b.Property<DateTime>("ConnectedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("connected_at");
+
+                    b.Property<DateTime?>("FailedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("failed_at");
+
+                    b.Property<string>("KeyLast4")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("key_last4");
+
+                    b.Property<string>("RestrictedKeyCiphertext")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("restricted_key_ciphertext");
+
+                    b.Property<bool>("TestMode")
+                        .HasColumnType("boolean")
+                        .HasColumnName("test_mode");
+
+                    b.Property<string>("WebhookEndpointId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("webhook_endpoint_id");
+
+                    b.Property<string>("WebhookSecretCiphertext")
+                        .HasColumnType("text")
+                        .HasColumnName("webhook_secret_ciphertext");
+
+                    b.HasKey("RestaurantId");
+
+                    b.ToTable("stripe_accounts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stripe_account_last4", "key_last4 ~ '^[A-Za-z0-9]{4}$'");
+
+                            t.HasCheckConstraint("ck_stripe_account_webhook", "(webhook_endpoint_id IS NULL AND webhook_secret_ciphertext IS NULL) OR (webhook_endpoint_id IS NOT NULL AND webhook_secret_ciphertext IS NOT NULL)");
                         });
                 });
 
@@ -1951,6 +2013,17 @@ namespace TavoloFlow.Api.Data.Migrations
                     b.HasOne("TavoloFlow.Api.Entities.Restaurant", "Restaurant")
                         .WithMany("Users")
                         .HasForeignKey("RestaurantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Restaurant");
+                });
+
+            modelBuilder.Entity("TavoloFlow.Api.Entities.StripeAccount", b =>
+                {
+                    b.HasOne("TavoloFlow.Api.Entities.Restaurant", "Restaurant")
+                        .WithOne()
+                        .HasForeignKey("TavoloFlow.Api.Entities.StripeAccount", "RestaurantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

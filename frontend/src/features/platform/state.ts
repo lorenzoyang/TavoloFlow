@@ -26,7 +26,41 @@ export type Restaurant = {
   services: RestaurantServices;
   slug: string | null;
   subscription?: SubscriptionSummary | null;
+  // Only the detail read fills it; null there means no Stripe account is connected.
+  stripe?: StripeConnection | null;
 };
+// What the platform sees of a restaurant's Stripe connection: never the key, only its last characters.
+export type StripeConnection = {
+  testMode: boolean;
+  last4: string;
+  webhook: boolean;
+  connectedAt: string;
+  failedAt: string | null;
+};
+// The write permissions a restricted key needs, as the server names them; the page shows Stripe's
+// dashboard names.
+export const STRIPE_PERMISSIONS = [
+  "CHECKOUT_SESSIONS",
+  "PAYMENT_INTENTS",
+  "CHARGES_AND_REFUNDS",
+  "WEBHOOK_ENDPOINTS",
+] as const;
+export type StripePermission = (typeof STRIPE_PERMISSIONS)[number];
+export const STRIPE_PERMISSION_NAMES: Record<StripePermission, string> = {
+  CHECKOUT_SESSIONS: "Checkout Sessions",
+  PAYMENT_INTENTS: "Payment Intents",
+  CHARGES_AND_REFUNDS: "Charges and Refunds",
+  WEBHOOK_ENDPOINTS: "Webhook Endpoints",
+};
+// The server's StripeKeys rule: restricted keys only, never a secret key (sk_) that can do anything.
+export const isRestrictedKey = (value: string) =>
+  /^rk_(live|test)_[A-Za-z0-9]{24,247}$/.test(value.trim());
+export const isTestKey = (value: string) => value.trim().startsWith("rk_test_");
+// The permissions a STRIPE_PERMISSIONS_MISSING answer lists, ignoring anything unknown.
+export const missingPermissions = (body: Record<string, unknown>) =>
+  Array.isArray(body.missing)
+    ? STRIPE_PERMISSIONS.filter((permission) => (body.missing as unknown[]).includes(permission))
+    : [];
 export type RestaurantServices = { dineIn: boolean; online: boolean };
 export type RestaurantDetail = { restaurant: Restaurant; accounts: ManagedAccount[] };
 export type TemporaryCredential = { account: ManagedAccount; temporaryPassword: string };
@@ -39,6 +73,7 @@ export type PendingManagement = {
     | "theme"
     | "services"
     | "slug"
+    | "stripe"
     | "delete"
     | "active"
     | "reset";
@@ -62,6 +97,7 @@ export function readPending(raw: string | null): PendingManagement | null {
       "theme",
       "services",
       "slug",
+      "stripe",
       "delete",
       "active",
       "reset",

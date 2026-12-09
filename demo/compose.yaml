@@ -7,6 +7,8 @@ x-api-environment: &api-environment
   ASPNETCORE_ENVIRONMENT: Development
   ConnectionStrings__Default: Host=db;Database=tavoloflow_demo;Username=demo_user;Password=demo-local-database
   DataProtection__KeyRingPath: /var/tavoloflow/keys
+  # The demo's own origin: Stripe returns customers here and creates no webhook for plain HTTP.
+  Stripe__PublicOrigin: http://127.0.0.1:8080
   Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command: Warning
 
 services:

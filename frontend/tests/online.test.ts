@@ -19,6 +19,7 @@ import {
   MAX_WAITING_REQUESTS,
   normalizeCouponCode,
   normalizePhone,
+  paymentDeliveryWarning,
   pendingBanner,
   PICKUP_MINUTES,
   rejectReasons,
@@ -511,4 +512,43 @@ test("an incomplete date cannot create a coupon with no expiry; clearing or comp
     ok: false,
     problems: ["code", "percent", "date"],
   });
+});
+
+test("online payment only warns that delivery cannot be ordered without automatic quotes", () => {
+  const delivery = {
+    deliveryEnabled: true,
+    deliveryNoteZh: null,
+    deliveryNoteIt: null,
+    deliveryNoteEn: null,
+    deliveryMinOrderCents: null,
+    deliveryOriginLat: 43.880153,
+    deliveryOriginLng: 11.096122,
+    deliveryTiers: [{ maxMeters: 3000, feeCents: 200, freeDeliveryMinCents: null }],
+    deliveryAutoQuote: true,
+  };
+  assert.equal(paymentDeliveryWarning("ONLINE_ONLY", delivery), false);
+  assert.equal(
+    paymentDeliveryWarning("ONLINE_ONLY", { ...delivery, deliveryAutoQuote: false }),
+    true,
+  );
+  assert.equal(
+    paymentDeliveryWarning("ONLINE_ONLY", {
+      ...delivery,
+      deliveryOriginLat: null,
+      deliveryOriginLng: null,
+    }),
+    true,
+  );
+  assert.equal(paymentDeliveryWarning("ONLINE_ONLY", { ...delivery, deliveryTiers: [] }), true);
+  // In person stays possible for unpriced deliveries, and without delivery there is nothing to warn.
+  for (const mode of ["OFFLINE_ONLY", "EITHER"] as const)
+    assert.equal(paymentDeliveryWarning(mode, { ...delivery, deliveryAutoQuote: false }), false);
+  assert.equal(
+    paymentDeliveryWarning("ONLINE_ONLY", {
+      ...delivery,
+      deliveryEnabled: false,
+      deliveryAutoQuote: false,
+    }),
+    false,
+  );
 });

@@ -3,8 +3,11 @@ import { test } from "node:test";
 import { isPrivateQuery, isPlatformQuery } from "../src/lib/query-scope.ts";
 import {
   credentialsChanged,
+  isRestrictedKey,
   isSlug,
+  isTestKey,
   managementKey,
+  missingPermissions,
   readPending,
   recoveryUrl,
   restaurantsSearch,
@@ -42,7 +45,7 @@ test("pending management state stores only identifiers and a version, never temp
     }),
   )!;
   assert.deepEqual(pending, { kind: "reset", restaurantId, userId, expectedVersion: 3 });
-  for (const kind of ["maps", "joinCode", "theme", "services", "slug", "delete"])
+  for (const kind of ["maps", "joinCode", "theme", "services", "slug", "stripe", "delete"])
     assert.deepEqual(readPending(JSON.stringify({ kind, restaurantId })), {
       kind,
       restaurantId,
@@ -140,4 +143,32 @@ test("list filters from the URL keep only known values and omit the defaults", (
   assert.equal(restaurantsSearch({ page: "2" }).page, 2);
   assert.equal(restaurantsSearch({ search: "a".repeat(200) }).search?.length, 150);
   assert.equal(restaurantsSearch({ search: 42 }).search, undefined);
+});
+
+test("only restricted Stripe keys pass, like the server, and their prefix decides test mode", () => {
+  const body = "a1B2c3D4e5F6g7H8i9J0k1L2";
+  assert.equal(isRestrictedKey(`rk_live_${body}`), true);
+  assert.equal(isRestrictedKey(`  rk_test_${body}\n`), true);
+  assert.equal(isTestKey(`  rk_test_${body}`), true);
+  assert.equal(isTestKey(`rk_live_${body}`), false);
+  for (const invalid of [
+    `sk_live_${body}`,
+    `sk_test_${body}`,
+    `pk_live_${body}`,
+    `rk_live_${body.slice(1)}`,
+    `rk_live_${body}-x`,
+    `rk_live_${"a".repeat(248)}`,
+    `rk_demo_${body}`,
+    "",
+  ])
+    assert.equal(isRestrictedKey(invalid), false, invalid);
+});
+
+test("a missing-permissions answer lists only the four known permissions, in setup order", () => {
+  assert.deepEqual(
+    missingPermissions({ missing: ["WEBHOOK_ENDPOINTS", "SOMETHING_NEW", "CHECKOUT_SESSIONS"] }),
+    ["CHECKOUT_SESSIONS", "WEBHOOK_ENDPOINTS"],
+  );
+  assert.deepEqual(missingPermissions({ missing: "PAYMENT_INTENTS" }), []);
+  assert.deepEqual(missingPermissions({}), []);
 });

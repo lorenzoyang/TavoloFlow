@@ -13,6 +13,7 @@
 > 2026-11-20 至 21 日：上线前实现了分档满额免配送费、预约自取和相关界面调整。
 > 2026-12-09：重新讨论在线支付，由“先接单、后付款”改为预授权，定稿为第五阶段（第 17 节），尚未实现。
 > 2026-12-09：在 Stripe 沙盒里完成第 12 步开头的实测，结论和要照做的差异记在第 12 节。
+> 2026-12-09：完成第 12 步（平台连接 Stripe、店主的付款方式），差异记在第 12 节；结账、扣款和退款尚未实现。
 
 顾客通过餐厅链接点单。自取可以尽快准备，也可以在餐厅开启预约时选择取餐时间。提供配送的餐厅也可以送货上门。
 员工或店主先检查再接单，即时订单随后进入厨房，预约单到备餐时间才进入厨房。
@@ -859,6 +860,41 @@
     - 取消冻结后付款意图是 `canceled`，charge 仍是 `captured: false`、没有退款记录。后台任务按付款意图的状态判断冻结是否已解除。
     - webhook 的签名密钥只在创建的响应里出现，之后读不到。创建结果未知时，按地址找到这家店的旧 webhook，删掉后再建。
     - 还没确认：手机上 Apple Pay、Google Pay 跳回状态页（第 15 步用真实域名测）；17.11 中会计的问题。
+    **完成（2026-12-09）。** 按第 17.2、17.3 节实现，与设计不同或设计没写到的地方：
+    - 写权限也在连接时检查：先用沙盒密钥实测 Stripe 先查权限、后查参数（去掉 Payment Intents 后再测一次），所以用故意无效的参数调用 4 个写接口，
+      什么都不会建：`POST /v1/checkout/sessions mode=tavoloflow_probe`（有权限 400）、`POST /v1/payment_intents/pi_tavoloflow_probe/capture`
+      和 `POST /v1/refunds payment_intent=pi_tavoloflow_probe`（404）、`POST /v1/webhook_endpoints url=invalid`（400），缺权限都是 403。
+      4 项并行检查，`STRIPE_PERMISSIONS_MISSING`（400）的 `missing` 按后台的设置顺序列出缺的项，页面换成后台里的名称。
+      17.2 单列的 Refunds 并入 Charges and Refunds（见上面的实测）。
+    - 密钥只收 `rk_live_`、`rk_test_`，`sk_`、`pk_` 在调用 Stripe 之前就是 `VALIDATION_FAILED`；测试模式由前缀决定。
+      401 是 `STRIPE_KEY_REJECTED`（400）；超时、429、5xx 和其他拒绝都是 `STRIPE_UNAVAILABLE`（503）。这些都发生在存储之前，
+      所以平台页虽然看到的是 503，也按确定的失败处理，不留待确认标记。
+    - 不用 Stripe.net（它自带重试和日志，并按 SDK 版本固定 API 版本）：手写的 `StripeClient` 走命名 HttpClient `stripe`
+      （10 秒、不跟随重定向、去掉日志），每次请求带餐厅的密钥和 `Stripe-Version: 2026-11-18.endive`。失败只记操作、餐厅、HTTP 状态
+      和 Stripe 的错误类型、错误码，不记 message：它里面有密钥末四位和账户 ID。
+    - 新配置 `Stripe:PublicOrigin`，启动时校验：只能是 origin，Production 必须是 https。生产 Compose 传 `https://${DOMAIN}`，
+      不新增 `.env` 变量；开发是 `http://localhost:5173`，演示是 `http://127.0.0.1:8080`。只有 https 时才建 webhook，
+      地址 `{origin}/api/webhooks/stripe/{restaurantId}`，只订 `checkout.session.completed`，`api_version` 固定为同一版本。
+      本地开发不建 webhook，连接其余照常。第 13 步的付款页返回地址也用这个配置。
+    - webhook 先建后清，不是实测里写的“先删旧的再建”：签名密钥只在创建时返回，先删的话，新建失败时现有的连接就没有 webhook 了。
+      提交后尽力清理，失败只记警告：换了密钥时用旧密钥删旧的（可能在另一个 Stripe 账户），再用新密钥删掉本店地址上其他的 webhook
+      （结果丢失或两个连接同时进行时留下的）；事务失败（例如餐厅刚被删除）时尽力删掉刚建的。
+    - 存储：`stripe_accounts` 一家店一行（主键是餐厅 ID，随餐厅级联删除），密钥和签名密钥用 Data Protection 加密，用途名带餐厅 ID；
+      `key_last4`、`test_mode`、`webhook_endpoint_id`、`connected_at`、`failed_at`（第 13 步起由调用失败写入，重新连接时清空）。
+      迁移 `StripeConnection` 同时给 `restaurants` 加 `payment_mode`（默认 `OFFLINE_ONLY`）和 `prepay_scheduled_pickup`（默认 true）。
+    - 断开：没连接也是 204；密钥解不开（换了服务器却没带 Data Protection 密钥）时照样断开，只是 webhook 留在 Stripe。
+      永久删除餐厅时由控制器先读出连接、删除成功后尽力删 webhook，`RestaurantAdministration` 不依赖 Stripe。
+    - 平台详情的 `restaurant.stripe` 是 `{ testMode, last4, webhook, connectedAt, failedAt }`，列表不返回。详情页的「在线付款」分区在「服务」之后；
+      密钥只在这个分区的组件状态和请求闭包里，编辑框关闭（包括打开别的编辑框）、页面隐藏、离线或连接成功时清空；
+      连接、更换、断开都经确认框，共用待确认标记 `stripe`，恢复照旧 GET 详情。
+    - 店主的付款方式：设置读取对 STAFF 也返回 `paymentMode`、`prepayScheduledPickup`、`stripe: { testMode } | null`，卡片只给 OWNER，
+      放在配送之后（只线上的提醒依赖配送设置，`paymentDeliveryWarning`）。开关照存，只在两者都可时起作用。结账还没接上，所以目前选什么都不影响顾客。
+    - 测试：`FakeStripeService`（`HttpMessageHandler`，检查主机、版本头和密钥，每个账户各自的 webhook，错误 message 带遮住的末四位，
+      用来证明日志里没有）；`StripeConnectionTests`、`PaymentSettingsTests`；`CapturedLogs` 从推送测试挪成共用。
+    - 本地测试回调接口（第 13 步）：`stripe listen --events checkout.session.completed --forward-to http://localhost:5093/api/webhooks/stripe/{restaurantId}`，
+      CLI 打印的签名密钥放 user-secrets 的 `Stripe:DevelopmentWebhookSecret`，只在 Development、且这家店没有存签名密钥时使用；
+      这一项和 `CLAUDE.md` 的命令说明在第 13 步加。想走连接时自动建 webhook 的完整路径，可以用 cloudflared 临时隧道的 https 地址。
+    - 自托管指南（维护者的文档）不需要改：没有新的 `.env` 变量，Data Protection 密钥本来就要持久保存。
 
 ## 13. 文档同步范围
 
@@ -897,7 +933,7 @@
 
 ## 15. 以后的扩展
 
-- **在线支付（Stripe）**：2026-12-09 定稿为第五阶段，见第 17 节，尚未实现。
+- **在线支付（Stripe）**：2026-12-09 定稿为第五阶段，见第 17 节；第 12 步（连接与付款方式）已完成，结账、扣款和退款尚未实现。
 - **锁屏推送以外的通知**：顾客的邮件或短信。
 - **预约配送**：当前配送按尽快送达处理。
 - **仅限堂食的菜品**：菜品加一个默认“可以”的开关，现有数据不用处理。
@@ -1021,7 +1057,7 @@ Geoapify 的请求记录通常最多保留 24 小时，可疑或欺诈等特殊�
 - 前端 node 测试：地址改动让报价作废、起送金额的判断（和服务器同样扣掉优惠券）、购物车版本 3 的读写。
 - 手动：360px 宽度下中、意、英三种语言的配送卡片、结账和接单界面；一次完整的配送单，分别走有报价和没有报价两条路。
 
-## 17. 在线支付（第五阶段，设计已定，尚未实现）
+## 17. 在线支付（第五阶段，设计已定，第 12 步已完成）
 
 > 2026-11-17 第一次讨论，方向是先接单、后付款，随后暂缓。2026-12-09 对照预约自取、自动配送费等之后的变化重新讨论，
 > 改为预授权，本节定稿。实现时按第 12 节的方式记录与设计的差异。

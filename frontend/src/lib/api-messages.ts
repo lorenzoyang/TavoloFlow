@@ -89,6 +89,10 @@ const zhErrors = {
   SESSION_NOT_PAYABLE: "零账单应按空桌或全部取消关闭，不记录为收款或未取。",
   SESSION_NOT_VOIDABLE: "只有本轮已有订单且所有菜品均已取消时，才能按零账单关闭。",
   SLUG_CONFLICT: "这个线上链接已被其他餐厅使用，请换一个。",
+  STRIPE_KEY_REJECTED: "Stripe 拒绝了这个受限密钥，请确认完整复制，且密钥没有被删除。",
+  STRIPE_NOT_CONNECTED: "需要先由平台连接 Stripe，才能开启在线付款。",
+  STRIPE_PERMISSIONS_MISSING: "这个受限密钥缺少需要的写权限，请在 Stripe 后台补上后重新粘贴。",
+  STRIPE_UNAVAILABLE: "暂时连不上 Stripe，请稍后再试。",
   SUBSCRIPTION_CHANGED: "收费资料已变化（可能是本次或其他操作已生效），请核对最新资料后再确认。",
   SUBSCRIPTION_PERIOD_EXISTS: "此收费周期编号已使用，请核对原记录。",
   SUBSCRIPTION_PERIOD_NOT_FOUND: "收费周期不存在或不属于此餐厅。",
@@ -181,6 +185,13 @@ export const errorTranslations: Record<Language, Record<keyof typeof zhErrors, s
     SESSION_NOT_VOIDABLE:
       "Si chiude a zero solo se ci sono ordini e tutti i piatti sono annullati.",
     SLUG_CONFLICT: "Questo link online è già usato da un altro ristorante. Scegline un altro.",
+    STRIPE_KEY_REJECTED:
+      "Stripe ha rifiutato la chiave limitata: controlla di averla copiata per intero e che non sia stata eliminata.",
+    STRIPE_NOT_CONNECTED:
+      "Per attivare il pagamento online la piattaforma deve prima collegare Stripe.",
+    STRIPE_PERMISSIONS_MISSING:
+      "Alla chiave limitata mancano permessi di scrittura: aggiungili nella dashboard di Stripe e incollala di nuovo.",
+    STRIPE_UNAVAILABLE: "Stripe non è raggiungibile al momento. Riprova tra poco.",
     SUBSCRIPTION_CHANGED:
       "I dati dell’abbonamento sono cambiati (forse per questa o un’altra operazione). Controlla i dati aggiornati e conferma di nuovo.",
     SUBSCRIPTION_PERIOD_EXISTS:
@@ -272,6 +283,13 @@ export const errorTranslations: Record<Language, Record<keyof typeof zhErrors, s
     SESSION_NOT_VOIDABLE:
       "A bill closes at zero only if it has orders and every dish is cancelled.",
     SLUG_CONFLICT: "Another restaurant already uses this online link. Choose another one.",
+    STRIPE_KEY_REJECTED:
+      "Stripe refused the restricted key: check that it was copied whole and hasn’t been deleted.",
+    STRIPE_NOT_CONNECTED:
+      "The platform must connect Stripe before online payment can be turned on.",
+    STRIPE_PERMISSIONS_MISSING:
+      "The restricted key lacks write permissions: add them in the Stripe Dashboard and paste it again.",
+    STRIPE_UNAVAILABLE: "Stripe can’t be reached right now. Try again shortly.",
     SUBSCRIPTION_CHANGED:
       "The subscription has changed (perhaps by this or another action). Check the latest data and confirm again.",
     SUBSCRIPTION_PERIOD_EXISTS: "This period ID is already used: check the original period.",

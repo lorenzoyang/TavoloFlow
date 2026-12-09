@@ -57,6 +57,8 @@ Table restaurants {
   delivery_min_order_cents bigint [note: 'OWNER minimum for delivery orders: dishes after the coupon, never the fee; null for none, otherwise above 0']
   delivery_origin_lat numeric(8,6) [note: 'OWNER-pasted restaurant coordinates for delivery routes; both or neither, required while delivery is on']
   delivery_origin_lng numeric(9,6)
+  payment_mode varchar(16) [not null, default: 'OFFLINE_ONLY', note: 'OWNER choice for online orders: OFFLINE_ONLY, ONLINE_ONLY or EITHER; online choices need a stripe_accounts row, and disconnecting resets it']
+  prepay_scheduled_pickup boolean [not null, default: true, note: 'With EITHER, scheduled pickups must be paid online; stored as sent, ignored by the other modes']
   owner_contact varchar(500)
   default_monthly_fee_cents bigint
   subscription_version int [not null, default: 1]
@@ -84,6 +86,23 @@ Table restaurants {
     `delivery_min_order_cents IS NULL OR delivery_min_order_cents BETWEEN 1 AND 9007199254740991` [name: 'ck_restaurant_delivery_min_order']
     `(delivery_origin_lat IS NULL AND delivery_origin_lng IS NULL) OR (delivery_origin_lat IS NOT NULL AND delivery_origin_lng IS NOT NULL AND delivery_origin_lat BETWEEN -90 AND 90 AND delivery_origin_lng BETWEEN -180 AND 180)` [name: 'ck_restaurant_delivery_origin']
     `NOT delivery_enabled OR delivery_origin_lat IS NOT NULL` [name: 'ck_restaurant_delivery_ready']
+    `payment_mode IN ('OFFLINE_ONLY', 'ONLINE_ONLY', 'EITHER')` [name: 'ck_restaurant_payment_mode']
+  }
+}
+
+Table stripe_accounts {
+  restaurant_id uuid [pk, note: 'One connection per restaurant, set and removed only by the platform']
+  restricted_key_ciphertext text [not null, note: 'The restricted key (rk_live_ or rk_test_), Data Protection bound to the restaurant; never returned']
+  key_last4 varchar(4) [not null, note: 'The only part of the key responses and pages show']
+  test_mode boolean [not null, note: 'From the key prefix: rk_test_ keys take only Stripe test cards']
+  webhook_endpoint_id varchar(255) [note: 'Created at connection only when Stripe:PublicOrigin is HTTPS; both webhook columns or neither']
+  webhook_secret_ciphertext text [note: 'The signing secret, returned by Stripe only in the create response; restaurant-bound Data Protection']
+  connected_at timestamptz [not null]
+  failed_at timestamptz [note: 'Set when Stripe later refuses the key (from step 13); cleared by reconnecting']
+
+  Checks {
+    `key_last4 ~ '^[A-Za-z0-9]{4}$'` [name: 'ck_stripe_account_last4']
+    `(webhook_endpoint_id IS NULL AND webhook_secret_ciphertext IS NULL) OR (webhook_endpoint_id IS NOT NULL AND webhook_secret_ciphertext IS NOT NULL)` [name: 'ck_stripe_account_webhook']
   }
 }
 
@@ -658,6 +677,7 @@ Ref: online_counters.restaurant_id > restaurants.id [delete: cascade]
 Ref: online_requests.restaurant_id > restaurants.id [delete: cascade]
 Ref: online_coupons.restaurant_id > restaurants.id [delete: cascade]
 Ref: delivery_tiers.restaurant_id > restaurants.id [delete: cascade]
+Ref: stripe_accounts.restaurant_id - restaurants.id [delete: cascade]
 Ref: push_subscriptions.restaurant_id > restaurants.id [delete: cascade]
 Ref: restaurant_tables.restaurant_id > restaurants.id [delete: cascade]
 Ref: menu_categories.restaurant_id > restaurants.id [delete: cascade]
@@ -691,6 +711,7 @@ TableGroup platform_and_accounts {
   platform_push_subscriptions
   online_hours
   delivery_tiers
+  stripe_accounts
 }
 
 TableGroup tables_and_menu {

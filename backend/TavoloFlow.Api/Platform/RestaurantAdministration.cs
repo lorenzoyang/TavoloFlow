@@ -8,6 +8,7 @@ using TavoloFlow.Api.Common;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Online;
+using TavoloFlow.Api.Payments;
 
 namespace TavoloFlow.Api.Platform;
 
@@ -97,11 +98,15 @@ public sealed class RestaurantAdministration(
             .OrderBy(u => u.Role)
             .ToArrayAsync(ct);
         var summary = (await subscriptions.SummariesAsync([restaurant], ct))[id];
+        var stripeAccount = await db
+            .StripeAccounts.AsNoTracking()
+            .SingleOrDefaultAsync(a => a.RestaurantId == id, ct);
         await transaction.CommitAsync(ct);
         return new(
             RestaurantSummary.From(restaurant) with
             {
                 Subscription = summary,
+                Stripe = stripeAccount is null ? null : StripeConnectionSummary.From(stripeAccount),
             },
             users.Select(ManagedAccount.From).ToArray()
         );

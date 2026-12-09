@@ -31,13 +31,15 @@ render a "service not offered" state.
 | `PATCH /api/owner/online/phone`  | OWNER        | `{ publicPhone }`, blank clears → settings                       |
 | `PUT /api/owner/online/pickup`   | OWNER        | `{ minNoticeMinutes, maxDaysAhead? }` → settings |
 | `PUT /api/owner/online/delivery` | OWNER        | `{ enabled, noteZh, noteIt, noteEn, minOrderCents, originLat, originLng, tiers: [{ maxMeters, feeCents, freeDeliveryMinCents? }] }` → settings |
+| `PUT /api/owner/online/payment`  | OWNER        | `{ mode, prepayScheduledPickup }` → settings                     |
 | `POST /api/owner/online/coupons` | OWNER        | `{ code, percentOff, validUntil }` → settings                    |
 | `DELETE /api/owner/online/coupons/{id}` | OWNER | → settings (also when already gone)                              |
 
 Settings are `{ slug, publicPhone, hours, pausedUntil, status, nextOpensAt, currentSlotEndsAt,
 deliveryEnabled, deliveryNoteZh, deliveryNoteIt, deliveryNoteEn, deliveryMinOrderCents,
 deliveryOriginLat, deliveryOriginLng, deliveryTiers, deliveryAutoQuote, coupons, pickupMinNoticeMinutes,
-pickupMaxDaysAhead }`.
+pickupMaxDaysAhead, paymentMode, prepayScheduledPickup, stripe }`, where `stripe` is `{ testMode }` or
+null without a Stripe connection.
 Each band is `{ maxMeters, feeCents, freeDeliveryMinCents }`, nearest first, and each coupon is
 `{ id, code, percentOff, validUntil, expired }`, ordered by code.
 `hours` are ordered by weekday and opening time. `pausedUntil` is null once the pause has lapsed.
@@ -270,6 +272,31 @@ nothing was left to delete. Both writes follow the settings rules above: restaur
 serializes the code and limit checks), `ONLINE_NOT_OFFERED`, the fresh settings and no pending marker.
 `expired` compares `valid_until` with the restaurant's local date, and nothing deletes expired coupons;
 the owner deletes them when they want. Turning online ordering off keeps the coupons.
+
+## Payment mode
+
+Online payment is being built in step 12 onwards of design §17 (`docs/zh-CN/online-ordering-design.md`):
+checkout, the payment page, capture and refunds do not exist yet, so the stored mode changes nothing
+for customers so far. The platform connects the restaurant's own Stripe account
+([accounts and platform](accounts-platform.md#stripe-connection)); the OWNER then chooses how
+customers pay for online orders.
+
+| Rule           | Contract                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modes          | `OFFLINE_ONLY` (default, every existing restaurant), `ONLINE_ONLY` or `EITHER` (`restaurants.payment_mode`, `ck_restaurant_payment_mode`)                                  |
+| Prepay switch  | `prepayScheduledPickup` (default true): with `EITHER`, scheduled pickups must be paid online; stored as sent and ignored by the other modes                                |
+| Stripe needed  | `ONLINE_ONLY` or `EITHER` without a `stripe_accounts` row returns `STRIPE_NOT_CONNECTED` (409); disconnecting resets the mode to `OFFLINE_ONLY` in the same transaction |
+| Write          | A settings write: restaurant UPDATE, `ONLINE_NOT_OFFERED`, `VALIDATION_FAILED` for another mode or a missing field, the fresh settings and no pending marker             |
+| Later requests | A change applies to later submissions only; submitted requests keep the mode they were submitted with (step 13)                                                          |
+
+The OWNER's "Payment" card comes after delivery, because its warning depends on it. It offers the
+three modes as radio choices, each with one line on what customers do, and the prepay switch only
+under `EITHER`. Without a connection it says the platform must connect Stripe first and disables the
+online choices; in test mode a badge beside the title and a notice say only test cards work. With
+`ONLINE_ONLY`, delivery on and no automatic quotes (`paymentDeliveryWarning`: no Geoapify key, or no
+coordinates or bands), it warns that delivery orders could not be placed, because an online payment
+holds exactly what acceptance charges and an unpriced delivery can only be paid in person. STAFF read
+the same settings but do not see the card.
 
 ## Pause
 
@@ -1017,7 +1044,7 @@ with a foreign SIM can call the restaurant.
 and open actions, and its QR PNG, generated in the browser with the table QR options and the same
 `VITE_PUBLIC_BASE_URL` origin rule (`publicMenuUrl` accepts `/r/{slug}`). STAFF and OWNER pause or
 resume; OWNER also edits the phone, the week, scheduled pickup, delivery (the switch, coordinates, bands, minimum,
-free-delivery thresholds and three note fields) and coupons (a list with the percentage, last day or
+free-delivery thresholds and three note fields), the payment mode and coupons (a list with the percentage, last day or
 an expired badge, a delete button behind `ConfirmDialog`, and a create form with code, percentage and
 an optional date input). A partial date is refused with a translated field message; only a genuinely
 empty control means no expiry. Submission reads the date control's current value and `validity.badInput`
@@ -1065,6 +1092,9 @@ discarded.
   characters, notes kept when off), validation, whole-week replacement, both pauses
   lapsing with `TestClock.Set`, `ONLINE_CLOSED`, `ONLINE_NOT_OFFERED`, `SUSPENDED`, the database
   constraints and the cascade on restaurant deletion.
+- `PaymentSettingsTests`: the default `OFFLINE_ONLY`, OWNER-only writes, `STRIPE_NOT_CONNECTED` for
+  online choices without a connection, mode and field validation, all three modes once connected and
+  `ONLINE_NOT_OFFERED`; `StripeConnectionTests` covers disconnecting back to `OFFLINE_ONLY`.
 - `OnlineStaffTests`: the pending list (only waiting requests, oldest first, expiry at `expires_at`,
   other restaurants hidden, server time), acceptance creating the session, order and items at the
   acceptance time with options and allergens, the kitchen ticket and watermark, the expiry boundary,

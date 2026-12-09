@@ -360,6 +360,8 @@ public sealed class OnlineVerificationTests(PostgreSqlFixture database)
             builder.UseSetting("ConnectionStrings:Default", database.ConnectionString);
             builder.UseSetting("Turnstile:SiteKey", "");
             builder.UseSetting("Turnstile:SecretKey", "");
+            // Production also requires the Stripe origin; only the Turnstile keys are missing here.
+            builder.UseSetting("Stripe:PublicOrigin", "https://tavoloflow.test");
         });
         if (enabled)
             Assert.Throws<OptionsValidationException>(() => factory.CreateClient());

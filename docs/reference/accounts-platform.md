@@ -151,6 +151,8 @@ fields. Temporary passwords appear only in successful create/reset responses, ne
 | `PATCH /api/platform/restaurants/{id}/theme`                        | `{ theme }` → restaurant summary                                                                                            |
 | `PATCH /api/platform/restaurants/{id}/services`                     | `{ dineIn, online }`, both required → restaurant summary                                                                    |
 | `PATCH /api/platform/restaurants/{id}/slug`                         | `{ slug }`, required, never cleared → restaurant summary                                                                    |
+| `PUT /api/platform/restaurants/{id}/stripe`                         | `{ restrictedKey }` → `{ testMode, last4, webhook, connectedAt, failedAt }`                                                 |
+| `DELETE /api/platform/restaurants/{id}/stripe`                      | Idempotent → 204; resets the payment mode to `OFFLINE_ONLY`                                                                 |
 | `PATCH /api/platform/restaurants/{id}/users/{userId}/active`        | `{ isActive, expectedCredentialVersion }` → managed account                                                                 |
 | `POST /api/platform/restaurants/{id}/users/{userId}/reset-password` | `{ expectedCredentialVersion }` → `{ account, temporaryPassword }`                                                          |
 | `DELETE /api/platform/restaurants/{id}`                             | SUSPENDED only → 204                                                                                                        |
@@ -181,7 +183,8 @@ do not block it; the platform cannot close bills itself. Missing/repeated deleti
 `RESTAURANT_NOT_FOUND` (404); an active restaurant returns `RESTAURANT_NOT_SUSPENDED` (409).
 The UI requires the typed restaurant name in a confirmation dialog that lists the consequences. The
 application logs actor, restaurant ID and name; backup copies remain until normal backup retention
-removes them.
+removes them. A Stripe connection cascades with the restaurant; the controller reads it first and,
+after a successful deletion, removes its webhook from Stripe on a best-effort basis.
 
 ## Presentation settings
 
@@ -223,6 +226,44 @@ guest code reads and QR orders return `DINE_IN_NOT_OFFERED` (409), and so does t
 on; see [dining and ordering](dining-ordering.md). Store navigation drops Floor and Tables, and those
 pages show a "service not offered" state for saved links.
 
+## Stripe connection
+
+Online payment (design §17 of `docs/zh-CN/online-ordering-design.md`) charges through each restaurant's
+own Stripe account. Only the platform connects one, by pasting a restricted key that the restaurant
+created in its Stripe dashboard with Write on Checkout Sessions, Payment Intents, Charges and Refunds
+and Webhook Endpoints, and None on everything else. Write includes read. The detail summary returns
+`stripe` (null when not connected), the list never does, and no response ever contains the key.
+
+| Rule        | Contract                                                                                                                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Key format  | Trimmed `^rk_(live\|test)_[A-Za-z0-9]{24,247}$` (`StripeKeys`, repeated by the page's `isRestrictedKey`); secret (`sk_`) and publishable keys fail with `VALIDATION_FAILED` on `restrictedKey` before Stripe is called      |
+| Test mode   | Decided by the prefix: `rk_test_` (sandboxes too) takes only Stripe test cards                                                                                                                                                  |
+| Permissions | Four write probes with deliberately invalid parameters, run in parallel outside any transaction; Stripe checks permissions before parameters, so 400/404 means granted and 403 missing, and the probes create nothing          |
+| Errors      | 401 `STRIPE_KEY_REJECTED` (400); missing writes `STRIPE_PERMISSIONS_MISSING` (400, `missing` in setup order); timeouts, 429, 5xx and other refusals `STRIPE_UNAVAILABLE` (503). All come before anything is stored          |
+| Webhook     | Created only when `Stripe:PublicOrigin` is HTTPS, at `{origin}/api/webhooks/stripe/{restaurantId}`, for `checkout.session.completed`, with the pinned API version; its signing secret comes only from the create response |
+| Storage     | Restaurant UPDATE lock, then one `stripe_accounts` row: the key and signing secret under restaurant-bound Data Protection purposes, `key_last4`, `test_mode`, the webhook ID, `connected_at`; reconnecting clears `failed_at` |
+| Clean-up    | After the commit, best effort: the previous key deletes its own webhook (it may be another Stripe account), then the new key deletes this restaurant's other webhooks at the same URL; a failed commit deletes the new one    |
+| Disconnect  | Restaurant UPDATE lock, deletes the row and resets `payment_mode` to `OFFLINE_ONLY` in one transaction, then deletes the webhook; a key that no longer decrypts still disconnects and leaves the webhook in Stripe          |
+
+Every Stripe call carries the restaurant's key as a per-request Bearer and `Stripe-Version:
+2026-11-18.endive`, through the named `stripe` HttpClient (10-second timeout, no redirects, no
+loggers). A failure logs one warning with the operation, restaurant, HTTP status and Stripe's error
+type and code, never Stripe's message, which repeats the key's last four characters and the account ID.
+Connections log the actor, restaurant, test mode and whether a webhook was created.
+
+`Stripe:PublicOrigin` must be a bare HTTP(S) origin and HTTPS in Production, checked at startup. The
+production Compose passes `https://${DOMAIN}` and needs no new `.env` variable; Development uses
+`http://localhost:5173` and the demo `http://127.0.0.1:8080`, so local connections work without a
+webhook (Stripe cannot reach localhost). Step 13 will confirm payments by the status page's return check and
+the settlement worker as well, and will test the webhook handler locally through `stripe listen`.
+
+The restaurant page shows an "Online payment" section after the services. The key stays in component
+state and the request closure only, never in a query or mutation cache or session storage, and clears
+when the editor closes (including when another row's editor opens), the page hides, the device goes
+offline or the connection succeeds. Connecting, replacing and disconnecting go through the confirmation
+dialog and share the `stripe` management pending marker; because `STRIPE_UNAVAILABLE` precedes any
+write, the page treats it as a definitive failure despite its 503 status.
+
 ## Frontend state and unknown results
 
 `AuthBoundary` observes the shared identity query; route loaders do not duplicate `/me`. Store query
@@ -247,8 +288,10 @@ Pages discard late results after lifecycle/identity changes. Subscription writes
 
 - Backend: [account tests](../../backend/TavoloFlow.Api.Tests/AccountTests.cs),
   [development seeder tests](../../backend/TavoloFlow.Api.Tests/DevelopmentAccountSeederTests.cs),
-  [platform identity tests](../../backend/TavoloFlow.Api.Tests/PlatformAccountTests.cs) and
-  [management tests](../../backend/TavoloFlow.Api.Tests/PlatformManagementTests.cs).
+  [platform identity tests](../../backend/TavoloFlow.Api.Tests/PlatformAccountTests.cs),
+  [management tests](../../backend/TavoloFlow.Api.Tests/PlatformManagementTests.cs) and
+  [Stripe connection tests](../../backend/TavoloFlow.Api.Tests/StripeConnectionTests.cs), against
+  the offline [fake Stripe](../../backend/TavoloFlow.Api.Tests/FakeStripeService.cs).
 - Frontend: [platform recovery tests](../../frontend/tests/platform.test.ts),
   [language/query-scope tests](../../frontend/tests/lib.test.ts) and
   [theme tests](../../frontend/tests/theme.test.ts).

@@ -36,6 +36,7 @@ import {
   ThemeName,
 } from "./ManagementViews";
 import { listSearch } from "./list-search";
+import { StripeSection } from "./StripeSection";
 import { useManagement } from "./useManagement";
 import { isSlug, type ManagedAccount, type RestaurantServices } from "./state";
 import type { PlatformIdentity } from "./identity";
@@ -54,7 +55,7 @@ type Confirmation =
   | { kind: "delete" };
 // The card a write started from shows its result; null is the page top, where results recovered
 // after a reload also appear.
-type Origin = "features" | "appearance" | "accounts" | "danger" | null;
+type Origin = "features" | "payments" | "appearance" | "accounts" | "danger" | null;
 
 // status, required and from are the values the administrator saw; confirming switches them.
 function describe(c: Exclude<Confirmation, { kind: "delete" }>, m: Messages) {
@@ -117,7 +118,7 @@ function RestaurantView({ identity, id }: { identity: PlatformIdentity; id: stri
   const [typedName, setTypedName] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
   // One inline editor at a time, opened inside the row it changes.
-  const [editing, setEditing] = useState<"map" | "theme" | "slug" | null>(null);
+  const [editing, setEditing] = useState<"map" | "theme" | "slug" | "stripe" | null>(null);
   const [slugError, setSlugError] = useState("");
   const current =
     confirmation?.kind === "reset" || confirmation?.kind === "active"
@@ -463,6 +464,18 @@ function RestaurantView({ identity, id }: { identity: PlatformIdentity; id: stri
             </div>
             {feedback("features")}
           </Section>
+          <StripeSection
+            restaurantId={id}
+            restaurantName={restaurant.name}
+            connection={restaurant.stripe ?? null}
+            locked={controlsLocked}
+            confirmLocked={confirmLocked}
+            editing={editing === "stripe"}
+            setEditing={(open) => setEditing(open ? "stripe" : null)}
+            run={actions.run}
+            onStart={() => setOrigin("payments")}
+            feedback={feedback("payments")}
+          />
           <Section title={m.appearance}>
             <div className="divide-y">
               <div>

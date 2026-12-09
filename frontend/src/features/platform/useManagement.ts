@@ -189,10 +189,11 @@ export function useManagement(scope: "platform" | "store", userId: string, resta
       return true;
     } catch (error) {
       if (!current()) return false;
+      // STRIPE_UNAVAILABLE comes before anything is stored, so it settles the write too.
       const definitive =
         !wasUnknown &&
         error instanceof ApiError &&
-        error.status < 500 &&
+        (error.status < 500 || error.code === "STRIPE_UNAVAILABLE") &&
         !["RESTAURANT_EXISTS", "CREATE_CONFLICT", "ACCOUNT_CHANGED"].includes(error.code);
       if (definitive) {
         try {

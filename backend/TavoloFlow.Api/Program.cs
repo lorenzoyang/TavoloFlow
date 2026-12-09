@@ -12,6 +12,7 @@ using TavoloFlow.Api.Menus;
 using TavoloFlow.Api.Online;
 using TavoloFlow.Api.Operations;
 using TavoloFlow.Api.Ordering;
+using TavoloFlow.Api.Payments;
 using TavoloFlow.Api.Platform;
 using TavoloFlow.Api.Push;
 using TavoloFlow.Api.Tables;
@@ -117,6 +118,24 @@ builder
     .Services.AddHttpClient(
         OnlineVerification.HttpClientName,
         client => client.Timeout = TimeSpan.FromSeconds(5)
+    )
+    .RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+
+// Online payment with each restaurant's own Stripe account. The restricted key travels in a header:
+// no default loggers, no redirects, no retries.
+builder
+    .Services.AddOptions<StripeOptions>()
+    .Bind(builder.Configuration.GetSection(StripeOptions.Section))
+    .ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<StripeOptions>, StripeOptionsValidator>();
+builder.Services.AddSingleton<StripeSecrets>();
+builder.Services.AddScoped<StripeClient>();
+builder.Services.AddScoped<StripeConnections>();
+builder
+    .Services.AddHttpClient(
+        StripeClient.HttpClientName,
+        client => client.Timeout = TimeSpan.FromSeconds(10)
     )
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
