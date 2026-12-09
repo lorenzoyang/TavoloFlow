@@ -254,8 +254,11 @@ Connections log the actor, restaurant, test mode and whether a webhook was creat
 `Stripe:PublicOrigin` must be a bare HTTP(S) origin and HTTPS in Production, checked at startup. The
 production Compose passes `https://${DOMAIN}` and needs no new `.env` variable; Development uses
 `http://localhost:5173` and the demo `http://127.0.0.1:8080`, so local connections work without a
-webhook (Stripe cannot reach localhost). Step 13 will confirm payments by the status page's return check and
-the settlement worker as well, and will test the webhook handler locally through `stripe listen`.
+webhook (Stripe cannot reach localhost). Payments are then confirmed by the status page's return check
+(and, from step 14, the settlement worker); locally `stripe listen` forwards webhooks signed with
+`Stripe:DevelopmentWebhookSecret`, which only connections without a stored secret accept
+([online payment](online-ordering.md#online-payment)). A payment call that finds the key refused sets
+`failedAt`; the next successful call clears it.
 
 The restaurant page shows an "Online payment" section after the services. The key stays in component
 state and the request closure only, never in a query or mutation cache or session storage, and clears

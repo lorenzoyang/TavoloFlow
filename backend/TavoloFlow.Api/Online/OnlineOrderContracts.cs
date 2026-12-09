@@ -34,14 +34,25 @@ public sealed record OnlineMenuResponse(
     PublicMenuContent Menu,
     TurnstilePublicConfiguration? Turnstile,
     DateTime[]? PickupTimes,
-    OnlinePickupCalendar? PickupCalendar
+    OnlinePickupCalendar? PickupCalendar,
+    OnlineMenuPaymentResponse Payment
+);
+
+// How customers may pay (OnlinePaymentOptions): Mode is OFFLINE_ONLY, ONLINE_ONLY or EITHER, and
+// PrepayScheduledPickup matters only with EITHER. TestMode marks a Stripe test-mode connection, whose
+// payments are never real.
+public sealed record OnlineMenuPaymentResponse(
+    string Mode,
+    bool PrepayScheduledPickup,
+    bool TestMode
 );
 
 public sealed record TurnstilePublicConfiguration(string SiteKey);
 
 // Items use the QR order line format; Fulfillment is PICKUP or DELIVERY. The address and notes are
 // for delivery only. Coupon is null without one; DeliveryQuote is null for pickup and for a delivery
-// whose fee the restaurant confirms on acceptance.
+// whose fee the restaurant confirms on acceptance. PaymentMethod is OFFLINE (also when left out, for
+// pages loaded before online payment) or ONLINE, which needs Language (zh, it or en) for the payment page.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OnlineRequestInput(
     [Required] Guid? ClientRequestId,
@@ -54,7 +65,9 @@ public sealed record OnlineRequestInput(
     OnlineRequestCouponInput? Coupon,
     OnlineRequestDeliveryQuoteInput? DeliveryQuote,
     string? TurnstileToken = null,
-    DateTimeOffset? RequestedPickupAt = null
+    DateTimeOffset? RequestedPickupAt = null,
+    string? PaymentMethod = null,
+    string? Language = null
 );
 
 // The signed road distance for this address and the final fee shown at checkout, which submission
@@ -103,14 +116,38 @@ public sealed record CouponDiscountResponse(string Code, int PercentOff, long Di
             : null;
 }
 
-// The first submission and every repeat of it return the same values.
+// The first submission and every repeat of it return the same values, except for online payment, where
+// ExpiresAt moves to ten minutes after the hold's authorization and PaymentStatus follows the payment:
+// AWAITING (the customer has not paid yet), AUTHORIZED (the hold is placed; the request waits for staff
+// or has ended) or LAPSED (the payment page lapsed unpaid). PaymentUrl is Stripe's payment page, only in
+// a submission's answer while it is AWAITING. Offline requests have neither.
 public sealed record OnlineSubmissionResponse(string StatusToken, int Number, DateTime ExpiresAt)
 {
+    public const string Awaiting = "AWAITING";
+    public const string Authorized = "AUTHORIZED";
+    public const string Lapsed = "LAPSED";
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? RequestedPickupAt { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PaymentStatus { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PaymentUrl { get; init; }
 }
 
-public sealed record OnlineOrderingContextResponse(OnlineSubmissionResponse? Pending);
+// Pending is this browser's request waiting for staff, which blocks another submission. AwaitingPayment
+// is its latest request whose online payment is not done yet; it blocks nothing, and the menu offers to
+// finish paying it.
+public sealed record OnlineOrderingContextResponse(
+    OnlineSubmissionResponse? Pending,
+    OnlineSubmissionResponse? AwaitingPayment
+);
+
+// The status page's return check: Stripe's payment page while the request still awaits its payment,
+// otherwise null (paid, lapsed, decided or offline).
+public sealed record OnlinePaymentCheckResponse(string? PaymentUrl);
 
 public sealed record OnlineSubmission(OnlineSubmissionResponse Response, bool Created);
 
@@ -155,7 +192,12 @@ public sealed record OnlineOrderLineResponse(
             .ToArray();
 }
 
-// The customer's status page. Phase is WAITING, EXPIRED, REJECTED or ACCEPTED (OnlineRequestState);
+// An online payment as the customer's status page shows it: AmountCents is held (and, from acceptance,
+// captured); Authorized says whether the hold is placed. TestMode marks a Stripe test-mode connection.
+public sealed record OnlineOrderPaymentResponse(long AmountCents, bool Authorized, bool TestMode);
+
+// The customer's status page. Phase is AWAITING_PAYMENT, WAITING, EXPIRED, REJECTED or ACCEPTED
+// (OnlineRequestState); Payment is null for offline requests.
 // SessionStatus and CloseReason exist once accepted. DeliveryFeeCents is the quoted fee before
 // acceptance (null when the restaurant confirms it), then the session's. TotalAmountCents is the
 // submitted item total less the coupon plus any quoted fee before acceptance, then the session's bill
@@ -179,5 +221,6 @@ public sealed record OnlineOrderStatusResponse(
     DateTime? RequestedPickupAt,
     bool AwaitingPreparation,
     bool PickupTimeReached,
-    string? ReservationCancelReason
+    string? ReservationCancelReason,
+    OnlineOrderPaymentResponse? Payment
 );

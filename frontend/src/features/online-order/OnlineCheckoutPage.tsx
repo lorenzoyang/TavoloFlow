@@ -12,7 +12,7 @@ import { onlineOrderMessages } from "./messages";
 import { MessageNotices, PendingNotice, PhoneLink } from "./OnlineViews";
 import { checkoutProblems, nextCheckoutField, type CheckoutProblem, type FeeStatus } from "./state";
 import { useVerification } from "./useVerification";
-import { FulfillmentFields, ContactFields } from "./CheckoutFields";
+import { FulfillmentFields, ContactFields, PaymentFields } from "./CheckoutFields";
 import { CheckoutFooter } from "./CheckoutFooter";
 
 // The /r/{slug}/checkout page. The menu page holds the cart and sends a reload or a saved link without
@@ -60,6 +60,7 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
   const phoneRef = useRef<HTMLInputElement>(null);
   const couponRef = useRef<HTMLInputElement>(null);
   const pickupTimeRef = useRef<HTMLFieldSetElement>(null);
+  const paymentRef = useRef<HTMLFieldSetElement>(null);
   const fields = { address: addressRef, notes: notesRef, name: nameRef, phone: phoneRef };
   const pending = model.cart.pending;
   const lines = model.review?.lines ?? model.cart.lines;
@@ -94,6 +95,10 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
     }
     if (problems.length) {
       reveal(fields[problems[0]].current);
+      return;
+    }
+    if (model.payment === "choose") {
+      reveal(paymentRef.current);
       return;
     }
     void verification.submit(false);
@@ -156,7 +161,8 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
             except={["couponInvalid"]}
           />
         )}
-        {pending && verification.challenge}
+        {/* An unpaid order is continued by paying, never resent. */}
+        {pending && !model.unpaid && verification.challenge}
         {pending && (
           <PendingNotice
             model={model}
@@ -176,8 +182,8 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
         />
         {!pending && (
           // Ordered by dependency: the fulfillment opens the address, which decides whether and for how
-          // much the restaurant delivers; the contact details follow, and the coupon comes last because
-          // it changes the total shown beside the button.
+          // much the restaurant delivers; the contact details follow, then how to pay, which depends on
+          // all of these, and the coupon comes last because it changes the total shown beside the button.
           <form
             className="space-y-4 border-t pt-4"
             noValidate
@@ -194,6 +200,11 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
               shown={shown}
               enter={enter}
               fee={fee}
+            />
+            <PaymentFields
+              checkout={checkout}
+              fieldRef={paymentRef}
+              showMissing={tried === "order" && model.payment === "choose"}
             />
             {form.coupon ? (
               <div className="flex items-center justify-between gap-3 rounded-xl border p-3">

@@ -60,6 +60,12 @@ public sealed class OnlineOrderStatusService(ApplicationDbContext db, TimeProvid
         }
         else
             items = OnlineOrderLineResponse.ForSnapshot(request.Lines);
+        var testMode =
+            request.PaymentMethod == OnlinePaymentMethod.Online
+            && await db
+                .StripeAccounts.Where(a => a.RestaurantId == request.RestaurantId)
+                .Select(a => a.TestMode)
+                .SingleOrDefaultAsync(ct);
         await transaction.CommitAsync(ct);
         if (
             OnlineRequestState.EndedAt(request, bill?.ClosedAt, now) is { } ended
@@ -108,6 +114,9 @@ public sealed class OnlineOrderStatusService(ApplicationDbContext db, TimeProvid
             request.RequestedPickupAt <= now,
             request.Session?.ReservationCancelReason is { } cancelReason
                 ? ApiEnum.Text(cancelReason)
+                : null,
+            request.PaymentAmountCents is { } held
+                ? new(held, request.AuthorizedAt is not null, testMode)
                 : null
         );
     }

@@ -98,7 +98,7 @@ Table stripe_accounts {
   webhook_endpoint_id varchar(255) [note: 'Created at connection only when Stripe:PublicOrigin is HTTPS; both webhook columns or neither']
   webhook_secret_ciphertext text [note: 'The signing secret, returned by Stripe only in the create response; restaurant-bound Data Protection']
   connected_at timestamptz [not null]
-  failed_at timestamptz [note: 'Set when Stripe later refuses the key (from step 13); cleared by reconnecting']
+  failed_at timestamptz [note: 'Set when a payment call finds the key refused (401 or 403); cleared by the next successful call or by reconnecting']
 
   Checks {
     `key_last4 ~ '^[A-Za-z0-9]{4}$'` [name: 'ck_stripe_account_last4']
@@ -194,13 +194,19 @@ Table online_requests {
   coupon_percent_off int [note: 'Set together with coupon_code']
   default_language_snapshot varchar(2) [not null]
   submitted_at timestamptz [not null]
-  expires_at timestamptz [not null, note: 'submitted_at + 10 minutes']
+  expires_at timestamptz [not null, note: 'submitted_at + 10 minutes; online payment: submitted_at + 35 minutes, then authorized_at + 10 minutes']
   accepted_at timestamptz
   estimated_at timestamptz
   requested_pickup_at timestamptz [note: 'Customer-selected time for a scheduled pickup; acceptance keeps it as estimated_at']
   session_id uuid
   rejected_at timestamptz
   reject_reason varchar(12) [note: 'SOLD_OUT, BUSY, CLOSING or OUT_OF_RANGE (delivery only)']
+  payment_method varchar(7) [not null, default: 'OFFLINE', note: 'OFFLINE or ONLINE (a Stripe card hold); earlier requests are OFFLINE']
+  payment_amount_cents bigint [note: 'Online only: dishes after the coupon plus the quoted fee, the amount held and charged on acceptance']
+  payment_language varchar(2) [note: 'Online only: language of the payment page, so its parameters never change']
+  checkout_session_id varchar(255) [note: 'Stripe payment page ID once created; its URL is never stored']
+  payment_intent_id varchar(255) [note: 'Set with authorized_at']
+  authorized_at timestamptz [note: 'When the hold was placed (the charge time); the request then waits for staff']
 
   Indexes {
     (id, restaurant_id) [unique, name: 'uq_online_requests_id_tenant']
@@ -220,6 +226,7 @@ Table online_requests {
     `customer_phone IS NULL OR customer_phone ~ '^\+?[0-9]{6,15}$'` [name: 'ck_online_request_phone']
     `fulfillment = 'DELIVERY' OR (delivery_address IS NULL AND delivery_notes IS NULL)` [name: 'ck_online_request_pickup_address']
     `expires_at > submitted_at` [name: 'ck_online_request_expiry']
+    `(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL) OR (payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL AND payment_amount_cents BETWEEN 1 AND 9007199254740991 AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') AND (fulfillment = 'PICKUP' OR delivery_fee_cents IS NOT NULL) AND ((authorized_at IS NULL AND payment_intent_id IS NULL) OR (authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL))` [name: 'ck_online_request_payment']
     `requested_pickup_at IS NULL OR (fulfillment = 'PICKUP' AND requested_pickup_at > submitted_at AND (estimated_at IS NULL OR estimated_at = requested_pickup_at))` [name: 'ck_online_request_pickup_time']
     `(delivery_fee_cents IS NULL AND delivery_distance_meters IS NULL) OR (delivery_fee_cents IS NOT NULL AND delivery_distance_meters IS NOT NULL AND fulfillment = 'DELIVERY' AND delivery_fee_cents BETWEEN 0 AND 9007199254740991 AND delivery_distance_meters BETWEEN 1 AND 30000)` [name: 'ck_online_request_delivery_quote']
     `(coupon_code IS NULL AND coupon_percent_off IS NULL) OR (coupon_code IS NOT NULL AND coupon_percent_off IS NOT NULL AND coupon_percent_off BETWEEN 1 AND 50)` [name: 'ck_online_request_coupon']

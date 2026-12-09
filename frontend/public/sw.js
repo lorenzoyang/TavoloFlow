@@ -156,13 +156,13 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-// Lock-screen push. The server sends only the order number and the device's interface language
-// ({ number, language }); like the offline page, the text lives here because a worker cannot load
-// the app's messages.
+// Lock-screen push. The server sends only the order number, the device's interface language and, for
+// an order paid online, paid: true ({ number, language, paid? }); like the offline page, the text lives
+// here because a worker cannot load the app's messages.
 const pushMessages = {
-  zh: { title: "新线上订单", body: "点按查看并接单" },
-  it: { title: "Nuovo ordine online", body: "Tocca per vederlo e accettarlo" },
-  en: { title: "New online order", body: "Tap to review and accept" },
+  zh: { title: "新线上订单", paid: "（已付款）", body: "点按查看并接单" },
+  it: { title: "Nuovo ordine online", paid: " (pagato)", body: "Tocca per vederlo e accettarlo" },
+  en: { title: "New online order", paid: " (paid)", body: "Tap to review and accept" },
 };
 const onlineOrdersPage = "/staff/online";
 
@@ -174,10 +174,12 @@ self.addEventListener("push", (event) => {
   const language = Object.hasOwn(pushMessages, payload.language) ? payload.language : "en";
   const copy = pushMessages[language];
   const number = Number.isInteger(payload.number) && payload.number > 0 ? payload.number : null;
+  const title =
+    (number ? `${copy.title} #${number}` : copy.title) + (payload.paid === true ? copy.paid : "");
   // Browsers require a visible notification for every push, so a broken payload still shows one.
   // Each order has its own tag and sound; opening the online orders page clears them.
   event.waitUntil(
-    self.registration.showNotification(number ? `${copy.title} #${number}` : copy.title, {
+    self.registration.showNotification(title, {
       body: copy.body,
       tag: number ? `online-order-${number}` : "online-order",
       renotify: true,

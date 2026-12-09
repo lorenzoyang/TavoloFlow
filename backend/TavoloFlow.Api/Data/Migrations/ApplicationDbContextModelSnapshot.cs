@@ -591,6 +591,10 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasColumnType("timestamptz")
                         .HasColumnName("accepted_at");
 
+                    b.Property<DateTime?>("AuthorizedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("authorized_at");
+
                     b.Property<string>("BrowserKey")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -599,6 +603,11 @@ namespace TavoloFlow.Api.Data.Migrations
                     b.Property<DateOnly>("BusinessDate")
                         .HasColumnType("date")
                         .HasColumnName("business_date");
+
+                    b.Property<string>("CheckoutSessionId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("checkout_session_id");
 
                     b.Property<Guid>("ClientRequestId")
                         .HasColumnType("uuid")
@@ -673,6 +682,27 @@ namespace TavoloFlow.Api.Data.Migrations
                     b.Property<int>("Number")
                         .HasColumnType("integer")
                         .HasColumnName("number");
+
+                    b.Property<long?>("PaymentAmountCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("payment_amount_cents");
+
+                    b.Property<string>("PaymentIntentId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("payment_intent_id");
+
+                    b.Property<string>("PaymentLanguage")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("payment_language");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasDefaultValue("OFFLINE")
+                        .HasColumnName("payment_method");
 
                     b.Property<string>("RejectReason")
                         .HasMaxLength(12)
@@ -818,6 +848,8 @@ namespace TavoloFlow.Api.Data.Migrations
                             t.HasCheckConstraint("ck_online_request_lines", "jsonb_typeof(lines) = 'array'");
 
                             t.HasCheckConstraint("ck_online_request_number", "number > 0");
+
+                            t.HasCheckConstraint("ck_online_request_payment", "(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL) OR (payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL AND payment_amount_cents BETWEEN 1 AND 9007199254740991 AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') AND (fulfillment = 'PICKUP' OR delivery_fee_cents IS NOT NULL) AND ((authorized_at IS NULL AND payment_intent_id IS NULL) OR (authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL))");
 
                             t.HasCheckConstraint("ck_online_request_phone", "customer_phone IS NULL OR customer_phone ~ '^\\+?[0-9]{6,15}$'");
 

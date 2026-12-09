@@ -47,7 +47,8 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
             OnlineTestData.NoPush,
             OnlineTestData.SubmissionLimits,
             OnlineTestData.NoVerification,
-            OnlineTestData.Quotes
+            OnlineTestData.Quotes,
+            OnlineTestData.NoPayments(originalDb, clock)
         ).SubmitAsync(shop.Slug, body, OnlineTestData.Source(), default);
         Task<OnlineSubmission>? retry = null;
         try
@@ -60,7 +61,8 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
                 OnlineTestData.NoPush,
                 OnlineTestData.SubmissionLimits,
                 OnlineTestData.NoVerification,
-                OnlineTestData.Quotes
+                OnlineTestData.Quotes,
+                OnlineTestData.NoPayments(retryDb, clock)
             ).SubmitAsync(shop.Slug, body, OnlineTestData.Source(), default);
             await retryGate.Attempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(retry.IsCompleted);
@@ -141,7 +143,8 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
             OnlineTestData.NoPush,
             OnlineTestData.SubmissionLimits,
             OnlineTestData.NoVerification,
-            OnlineTestData.Quotes
+            OnlineTestData.Quotes,
+            OnlineTestData.NoPayments(firstDb, clock)
         ).SubmitAsync(shop.Slug, Submission(shop), OnlineTestData.Source(), default);
         Task<OnlineSubmission>? next = null;
         try
@@ -154,7 +157,8 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
                 OnlineTestData.NoPush,
                 OnlineTestData.SubmissionLimits,
                 OnlineTestData.NoVerification,
-                OnlineTestData.Quotes
+                OnlineTestData.Quotes,
+                OnlineTestData.NoPayments(nextDb, clock)
             ).SubmitAsync(shop.Slug, Submission(shop), OnlineTestData.Source(), default);
             await waiting.Attempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(next.IsCompleted);
@@ -168,7 +172,8 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
                         OnlineTestData.NoPush,
                         OnlineTestData.SubmissionLimits,
                         OnlineTestData.NoVerification,
-                        OnlineTestData.Quotes
+                        OnlineTestData.Quotes,
+                        OnlineTestData.NoPayments(otherDb, clock)
                     )
                         .SubmitAsync(
                             other.Slug,

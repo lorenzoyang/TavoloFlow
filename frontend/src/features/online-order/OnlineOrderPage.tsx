@@ -1,27 +1,30 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, ChefHat, Clock, RefreshCw, X, type LucideIcon } from "lucide-react";
+import { Check, ChefHat, Clock, CreditCard, RefreshCw, X, type LucideIcon } from "lucide-react";
 import { Notice } from "@/components/notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Card, CardContent } from "@/components/ui/card";
 import { pickupMessages } from "@/features/online/pickup-messages";
+import { ApiError, withTimeout } from "@/lib/api";
 import { formatMoney, formatPickupDateTime, formatTime } from "@/lib/format";
 import { displayName, type Language } from "@/lib/language";
 import { optionSummary } from "@/lib/options";
 import { useDocumentTheme } from "@/lib/useDocumentTheme";
+import { useOperations } from "@/lib/useOperations";
 import { cn } from "@/lib/utils";
 import { GuestFallback } from "@/features/public-menu/GuestFallback";
 import { useRestaurantLanguage } from "@/features/public-menu/useGuestLanguage";
-import { onlineOrderQuery, type OnlineOrder } from "./api";
-import { onlineOrderMessages } from "./messages";
+import { checkPayment, onlineOrderQuery, type OnlineOrder } from "./api";
+import { onlineOrderError, onlineOrderMessages, type OnlineOrderMessage } from "./messages";
 import { OnlineHeader, PhoneLink } from "./OnlineViews";
 import {
   orderEnded,
   orderProgress,
   orderView,
+  paymentPage,
   statusCopy,
   type OrderStep,
   type OrderView,
@@ -32,6 +35,9 @@ import {
 const failed = { Icon: X, className: "bg-destructive/10 text-destructive" };
 const done = { Icon: Check, className: "bg-success text-success-foreground" };
 const viewIcons: Record<OrderView, { Icon: LucideIcon; className: string }> = {
+  awaitingPayment: { Icon: CreditCard, className: "bg-warning text-warning-foreground" },
+  // Not paid, so nothing reached the restaurant: a plain end, not a failure to call about.
+  unpaid: { Icon: X, className: "bg-muted text-muted-foreground" },
   waiting: { Icon: Clock, className: "bg-warning text-warning-foreground" },
   scheduled: { Icon: Clock, className: "bg-accent text-accent-foreground" },
   preparing: { Icon: ChefHat, className: "bg-accent text-accent-foreground" },
@@ -102,12 +108,53 @@ function OrderProgress({
   );
 }
 
+// The payment of an order not paid yet. Arriving back from Stripe checks it once, which records a
+// hold Stripe has placed before its webhook arrives; paying asks for the page again and leaves for it.
+// No marker is persisted: the check changes nothing but that record, so repeating it is harmless, and
+// without a page the order was paid, lapsed or decided, which the refreshed status shows.
+function usePayment(token: string, awaiting: boolean, refresh: () => void) {
+  const ops = useOperations();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<OnlineOrderMessage | null>(null);
+  const check = useCallback(
+    async (open: boolean) => {
+      const op = ops.start("payment");
+      if (!op) return;
+      setBusy(true);
+      setFailure(null);
+      try {
+        const { paymentUrl } = await checkPayment(token, withTimeout(op.signal));
+        if (!op.isCurrent()) return;
+        const page = paymentPage(paymentUrl);
+        if (open && page) window.location.assign(page);
+        else refresh();
+      } catch (e) {
+        // The check on arrival stays quiet; the status keeps polling.
+        if (open && op.isCurrent())
+          setFailure(e instanceof ApiError ? onlineOrderError(e.code) : "offline");
+      } finally {
+        if (op.finish()) setBusy(false);
+      }
+    },
+    [ops, token, refresh],
+  );
+  const checked = useRef(false);
+  useEffect(() => {
+    if (!awaiting || checked.current) return;
+    checked.current = true;
+    void check(false);
+  }, [awaiting, check]);
+  return { busy, failure, pay: () => void check(true) };
+}
+
 function OrderContent({
+  token,
   order,
   error,
   refreshing,
   refresh,
 }: {
+  token: string;
   order: OnlineOrder;
   error: boolean;
   refreshing: boolean;
@@ -123,6 +170,8 @@ function OrderContent({
   const view = orderView(order);
   const step = orderProgress(view);
   const ended = orderEnded(order);
+  const payment = usePayment(token, view === "awaitingPayment", refresh);
+  const held = order.payment?.authorized ? formatMoney(order.payment.amountCents, language) : null;
   const phone = order.restaurant.publicPhone;
   // When the order did not go ahead, calling the restaurant is the customer's next step.
   const callFirst = view === "expired" || view === "rejected" || view === "allCancelled";
@@ -248,6 +297,26 @@ function OrderContent({
                 )}
               </p>
             )}
+            {view === "awaitingPayment" && order.payment && (
+              <div className="space-y-3">
+                <Button size="lg" className="w-full" disabled={payment.busy} onClick={payment.pay}>
+                  {payment.busy
+                    ? m.working
+                    : m.goPay(formatMoney(order.payment.amountCents, language))}
+                </Button>
+                {payment.failure && <Notice tone="warning">{m[payment.failure]}</Notice>}
+              </div>
+            )}
+            {/* The hold until the restaurant decides; step 14 adds the charge and refunds. */}
+            {held && view === "waiting" && (
+              <p className="text-sm leading-6">{m.paymentHeld(held)}</p>
+            )}
+            {held && (view === "expired" || view === "rejected") && (
+              <p className="text-sm leading-6">{m.paymentReleased(held)}</p>
+            )}
+            {order.payment?.testMode && !ended && (
+              <p className="text-sm text-muted-foreground">{m.testMode}</p>
+            )}
             {/* When the order did not go ahead, calling is the next step: the phone moves here. */}
             {callFirst && phone && (
               <PhoneLink phone={phone} language={language} className="w-full" />
@@ -360,7 +429,10 @@ function OrderContent({
           </p>
           {feePending && <p className="text-sm text-muted-foreground">{m.feePending}</p>}
         </section>
-        {!ended && <p className="text-sm text-muted-foreground">{m.cannotCancel}</p>}
+        {/* Before payment the restaurant cannot see the order, so there is nothing to call about. */}
+        {!ended && view !== "awaitingPayment" && (
+          <p className="text-sm text-muted-foreground">{m.cannotCancel}</p>
+        )}
         {order.restaurant.slug && (
           <Link
             to="/r/$slug"
@@ -381,6 +453,7 @@ export function OnlineOrderPage({ token }: { token: string }) {
   if (query.data)
     return (
       <OrderContent
+        token={token}
         order={query.data}
         error={query.isError || query.fetchStatus === "paused"}
         refreshing={query.isFetching}

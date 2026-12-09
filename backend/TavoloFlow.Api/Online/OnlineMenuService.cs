@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TavoloFlow.Api.Common;
 using TavoloFlow.Api.Data;
+using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Menus;
 
 namespace TavoloFlow.Api.Online;
@@ -39,6 +40,14 @@ public sealed class OnlineMenuService(
             : null;
         var tiers = await OnlineDelivery.TiersAsync(db, restaurant.Id, ct);
         var menu = await MenuReader.ReadAsync(db, restaurant.Id, restaurant.DefaultLanguage, ct);
+        // Connection writes take restaurant UPDATE and disconnecting resets the mode, so an online mode
+        // always has its connection in this snapshot.
+        var testMode =
+            restaurant.PaymentMode != PaymentMode.OfflineOnly
+            && await db
+                .StripeAccounts.Where(a => a.RestaurantId == restaurant.Id)
+                .Select(a => a.TestMode)
+                .SingleOrDefaultAsync(ct);
         await transaction.CommitAsync(ct);
         return new(
             new(
@@ -61,7 +70,8 @@ public sealed class OnlineMenuService(
             new(menu.AvailableLanguages, menu.Categories, menu.Items, menu.OptionGroups),
             verification.Value.Public,
             pickupCalendar?.Times().ToArray(),
-            pickupCalendar
+            pickupCalendar,
+            new(ApiEnum.Text(restaurant.PaymentMode), restaurant.PrepayScheduledPickup, testMode)
         );
     }
 

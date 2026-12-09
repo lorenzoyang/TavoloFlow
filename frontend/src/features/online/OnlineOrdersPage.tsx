@@ -106,6 +106,7 @@ function PendingCard({
           <h3 className="flex items-center gap-2 text-2xl font-bold">
             <span className="tabular-nums">#{request.number}</span>
             <Badge variant="secondary">{m.fulfillment[request.fulfillment]}</Badge>
+            {request.paid && <Badge variant="success">{m.paid}</Badge>}
           </h3>
           {request.customerName && (
             <p className="text-lg font-medium wrap-break-word">{request.customerName}</p>

@@ -1,12 +1,17 @@
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using TavoloFlow.Api.Data;
 
 namespace TavoloFlow.Api.Push;
 
 // What a device receives, encrypted for it alone. The service worker turns it into "New online order
-// #12" in the device's language; it never carries a customer's name, phone or address, because
-// notifications pass through Apple's, Google's or Mozilla's servers.
-public sealed record PushPayload(int Number, string Language);
+// #12" in the device's language, with "(paid)" for a held online payment; it never carries a customer's
+// name, phone or address, because notifications pass through Apple's, Google's or Mozilla's servers.
+public sealed record PushPayload(
+    int Number,
+    string Language,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Paid = false
+);
 
 // Sends each queued online request to the restaurant's devices, best effort: no retries, and a failed
 // device only costs its own notification. A push service answering 404 or 410 means the browser
@@ -61,7 +66,7 @@ public sealed class PushSender(
             .ToArrayAsync(ct);
         var gone = await delivery.SendAsync(
             devices,
-            d => new PushPayload(item.Number, d.Language),
+            d => new PushPayload(item.Number, d.Language, item.Paid),
             ttl,
             ct
         );

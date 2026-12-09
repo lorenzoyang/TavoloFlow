@@ -68,4 +68,11 @@ public sealed class OnlineOrderController(
     [OnlineLimit(OnlineLimit.Status)]
     public async Task<IActionResult> Status(string token, CancellationToken ct) =>
         Ok(await statuses.ReadAsync(token, ct));
+
+    // The return from Stripe and the status page's payment button: records a completed payment without
+    // waiting for the webhook, and otherwise returns the payment page while the order awaits payment.
+    [HttpPost("api/public/online-orders/{token}/payment-check")]
+    [OnlineLimit(OnlineLimit.PaymentCheck)]
+    public async Task<IActionResult> PaymentCheck(string token, CancellationToken ct) =>
+        Ok(await requests.PaymentCheckAsync(token, ct));
 }

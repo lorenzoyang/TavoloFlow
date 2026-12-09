@@ -47,7 +47,9 @@ public sealed record OnlinePendingRequestResponse(
     long? DeliveryFeeCents,
     int? DeliveryDistanceMeters,
     DateTime? RequestedPickupAt,
-    int[]? AvailablePreparationMinutes
+    int[]? AvailablePreparationMinutes,
+    // Paid online: the card hold is placed, and acceptance captures it.
+    bool Paid
 )
 {
     public static OnlinePendingRequestResponse From(OnlineRequest request, int[]? minutes) =>
@@ -72,7 +74,8 @@ public sealed record OnlinePendingRequestResponse(
             request.DeliveryFeeCents,
             request.DeliveryDistanceMeters,
             request.RequestedPickupAt,
-            minutes
+            minutes,
+            request.AuthorizedAt is not null
         );
 }
 

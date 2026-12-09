@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Form = System.Collections.Generic.KeyValuePair<string, string>[];
@@ -37,6 +38,43 @@ public sealed record StripeWebhook(string Id, string Url);
 
 public sealed record CreatedStripeWebhook(string Id, string Secret);
 
+// One payment page for an online order: a single line ("Order #12") with the amount to hold. Every value
+// comes from the request row, so creating it again with the same idempotency key sends the same
+// parameters, which Stripe requires (design §12, step 12).
+public sealed record StripeCheckoutInput(
+    Guid RequestId,
+    string LineName,
+    long AmountCents,
+    string Currency,
+    string Locale,
+    DateTime ExpiresAt,
+    string SuccessUrl,
+    string CancelUrl
+);
+
+public sealed record CreatedStripeCheckout(string Id, string Url);
+
+// A payment page as Stripe reports it now. Status is open, complete or expired; Url exists while open.
+public sealed record StripeCheckout(
+    string Id,
+    string Status,
+    string? ClientReferenceId,
+    string? Currency,
+    long? AmountTotal,
+    string? Url,
+    StripePaymentIntent? PaymentIntent
+);
+
+// AuthorizedAt is when the card was authorized: the latest charge's creation (measured in the sandbox).
+public sealed record StripePaymentIntent(
+    string Id,
+    string Status,
+    long? Amount,
+    long? AmountCapturable,
+    string? Currency,
+    DateTime? AuthorizedAt
+);
+
 // Stripe's REST API with each restaurant's own restricted key, sent per request and never as a default
 // header. The named HttpClient has no default loggers and follows no redirects, and every call pins the
 // API version measured in the sandbox (design §12, step 12), so responses keep their shape when the
@@ -50,6 +88,9 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
     public const string ApiVersion = "2026-11-18.endive";
     public const string WebhookEvent = "checkout.session.completed";
     public const int MaxIdLength = 255;
+    public const string CheckoutComplete = "complete";
+    public const string CheckoutOpen = "open";
+    public const string RequiresCapture = "requires_capture";
 
     // Each probe writes with deliberately invalid parameters, so nothing is ever created. Stripe checks
     // the key's permission before the parameters and the object (measured in the sandbox): 403 without
@@ -167,17 +208,124 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
         return false;
     }
 
+    // A payment page that holds the amount for capture on acceptance: cards only (Apple Pay and Google
+    // Pay included), without Link, in the customer's language. The idempotency key is the request's, so a
+    // repeat returns the same page instead of a second one the customer could also pay.
+    public async Task<CreatedStripeCheckout> CreateCheckoutAsync(
+        string key,
+        StripeCheckoutInput input,
+        Guid restaurantId,
+        CancellationToken ct
+    )
+    {
+        var reply = await SendAsync(
+            HttpMethod.Post,
+            "/v1/checkout/sessions",
+            key,
+            [
+                new("mode", "payment"),
+                new("client_reference_id", input.RequestId.ToString("D")),
+                new("line_items[0][quantity]", "1"),
+                new("line_items[0][price_data][currency]", input.Currency),
+                new(
+                    "line_items[0][price_data][unit_amount]",
+                    input.AmountCents.ToString(CultureInfo.InvariantCulture)
+                ),
+                new("line_items[0][price_data][product_data][name]", input.LineName),
+                new("payment_intent_data[capture_method]", "manual"),
+                new("allowed_payment_method_types[]", "card"),
+                new("wallet_options[link][display]", "never"),
+                new("locale", input.Locale),
+                new(
+                    "expires_at",
+                    new DateTimeOffset(input.ExpiresAt, TimeSpan.Zero)
+                        .ToUnixTimeSeconds()
+                        .ToString(CultureInfo.InvariantCulture)
+                ),
+                new("success_url", input.SuccessUrl),
+                new("cancel_url", input.CancelUrl),
+            ],
+            ct,
+            $"checkout:{input.RequestId:D}"
+        );
+        if (
+            Succeeded(reply)
+            && Text(reply.Body, "id") is { Length: > 0 and <= MaxIdLength } id
+            && Text(reply.Body, "url") is { } url
+            && url.StartsWith("https://", StringComparison.Ordinal)
+        )
+            return new(id, url);
+        throw Fail(reply, "checkout creation", restaurantId);
+    }
+
+    // The payment page with its payment intent and that intent's latest charge, in one read.
+    public async Task<StripeCheckout> GetCheckoutAsync(
+        string key,
+        string id,
+        Guid restaurantId,
+        CancellationToken ct
+    )
+    {
+        var reply = await SendAsync(
+            HttpMethod.Get,
+            $"/v1/checkout/sessions/{Uri.EscapeDataString(id)}?expand[]=payment_intent.latest_charge",
+            key,
+            null,
+            ct
+        );
+        if (
+            !Succeeded(reply)
+            || Text(reply.Body, "id") is not { } sessionId
+            || Text(reply.Body, "status") is not { } status
+        )
+            throw Fail(reply, "checkout read", restaurantId);
+        StripePaymentIntent? intent = null;
+        if (
+            reply.Body.TryGetProperty("payment_intent", out var value)
+            && value.ValueKind == JsonValueKind.Object
+            && Text(value, "id") is { } intentId
+            && Text(value, "status") is { } intentStatus
+        )
+        {
+            DateTime? authorizedAt =
+                value.TryGetProperty("latest_charge", out var charge)
+                && Number(charge, "created") is { } created
+                    ? DateTimeOffset.FromUnixTimeSeconds(created).UtcDateTime
+                    : null;
+            intent = new(
+                intentId,
+                intentStatus,
+                Number(value, "amount"),
+                Number(value, "amount_capturable"),
+                Text(value, "currency"),
+                authorizedAt
+            );
+        }
+        return new(
+            sessionId,
+            status,
+            Text(reply.Body, "client_reference_id"),
+            Text(reply.Body, "currency"),
+            Number(reply.Body, "amount_total"),
+            Text(reply.Body, "url"),
+            intent
+        );
+    }
+
     private async Task<Reply> SendAsync(
         HttpMethod method,
         string path,
         string key,
         Form? form,
-        CancellationToken ct
+        CancellationToken ct,
+        string? idempotencyKey = null
     )
     {
         using var request = new HttpRequestMessage(method, Endpoint + path);
         request.Headers.Authorization = new("Bearer", key);
         request.Headers.Add("Stripe-Version", ApiVersion);
+        if (idempotencyKey is not null)
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
         if (form is not null)
             request.Content = new FormUrlEncodedContent(form);
         try
@@ -254,6 +402,14 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
         && element.TryGetProperty(name, out var value)
         && value.ValueKind == JsonValueKind.String
             ? value.GetString()
+            : null;
+
+    private static long? Number(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object
+        && element.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.TryGetInt64(out var number)
+            ? number
             : null;
 
     private readonly record struct Reply(HttpStatusCode? Status, JsonElement Body, string? Failure);

@@ -26,6 +26,7 @@ import {
   OnlineHeader,
   OrderingContextNotice,
   RecentReservations,
+  UnpaidNotice,
 } from "./OnlineViews";
 import { useOnlineCart } from "./useOnlineCart";
 
@@ -68,7 +69,7 @@ function MenuContent({
     data.restaurant.defaultLanguage,
   );
   useDocumentTheme(data.restaurant.theme);
-  const cart = useOnlineCart(slug, data);
+  const cart = useOnlineCart(slug, data, language);
   const wide = useMediaQuery(WIDE_SCREEN);
   const router = useRouter();
   const navigate = useNavigate();
@@ -184,6 +185,9 @@ function MenuContent({
         <div className="mx-auto max-w-6xl px-4 pb-36 lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-8 lg:pb-12">
           <main className="min-w-0 space-y-5 pt-5">
             <OrderingContextNotice model={cart} language={language} />
+            {/* Back from Stripe without paying: the next step, also while the phone cart is closed.
+                Wide screens show it in the cart column beside. */}
+            {!wide && cart.unpaid && <UnpaidNotice model={cart} language={language} />}
             {!cart.waitingOrder && (
               <ActiveOrder restaurantId={data.restaurant.id} language={language} />
             )}

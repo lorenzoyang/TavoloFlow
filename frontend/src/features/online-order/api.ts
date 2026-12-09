@@ -40,28 +40,43 @@ export type OnlineMenu = {
   menu: PublicMenu["menu"];
   pickupTimes: string[] | null;
   pickupCalendar: PickupCalendar | null;
+  // How customers may pay (paymentOptions). testMode marks a Stripe test-mode connection, whose
+  // payments are never real.
+  payment: { mode: PaymentMode; prepayScheduledPickup: boolean; testMode: boolean };
 };
+
+export type PaymentMode = "OFFLINE_ONLY" | "ONLINE_ONLY" | "EITHER";
 
 export type PickupCalendar = {
   today: string;
   days: { date: string; periods: string[][] }[];
 };
 
-// The first submission and every repeat or recovery return the same values.
+// The first submission and every repeat or recovery return the same values, except for an online
+// payment: paymentStatus follows it (AWAITING until paid, AUTHORIZED once the hold is placed, LAPSED if
+// the page expired unpaid), expiresAt moves to ten minutes after the hold, and only a POST's answer
+// carries Stripe's payment page while it is AWAITING. Offline requests have neither.
 export type OnlineSubmission = {
   statusToken: string;
   number: number;
   expiresAt: string;
   requestedPickupAt?: string;
+  paymentStatus?: "AWAITING" | "AUTHORIZED" | "LAPSED";
+  paymentUrl?: string;
 };
-export type OnlineOrderingContext = { pending: OnlineSubmission | null };
+// pending waits for the restaurant and blocks another order; awaitingPayment is this browser's latest
+// order not paid yet, which blocks nothing.
+export type OnlineOrderingContext = {
+  pending: OnlineSubmission | null;
+  awaitingPayment: OnlineSubmission | null;
+};
 
 // A coupon valid today at checkout, and the one an order used: discountCents is percentOff of the dishes
 // still charged, rounded down (never the delivery fee). Staff pages and bills read the same shape.
 export type CouponPreview = { code: string; percentOff: number };
 export type CouponDiscount = CouponPreview & { discountCents: number };
 
-export type OnlinePhase = "WAITING" | "EXPIRED" | "REJECTED" | "ACCEPTED";
+export type OnlinePhase = "AWAITING_PAYMENT" | "WAITING" | "EXPIRED" | "REJECTED" | "ACCEPTED";
 export type RejectReason = "SOLD_OUT" | "BUSY" | "CLOSING" | "OUT_OF_RANGE";
 
 // The customer's status page. Before acceptance the lines are the submitted snapshot (status null);
@@ -104,6 +119,9 @@ export type OnlineOrder = {
   deliveryFeeCents: number | null;
   // Already less the coupon.
   totalAmountCents: number;
+  // An online payment: the amount held on the card and whether the hold is placed; null when the
+  // customer pays the restaurant.
+  payment: { amountCents: number; authorized: boolean; testMode: boolean } | null;
 };
 
 // Both keys use the public prefix: they belong to no identity and survive staff sign-in and sign-out.
@@ -182,6 +200,16 @@ export const readSubmission = (slug: string, clientRequestId: string, signal: Ab
   publicRequest<OnlineSubmission>(
     `${linkPath(slug)}/requests/by-client-id/${encodeURIComponent(clientRequestId)}`,
     { signal },
+  );
+
+// The return from Stripe, and the way to continue paying: Stripe's payment page while the order still
+// awaits its payment, otherwise null. Checking also records a hold Stripe has already placed, which
+// the webhook may not have delivered yet; repeating it changes nothing.
+export const checkPayment = (token: string, signal: AbortSignal) =>
+  publicWrite<{ paymentUrl: string | null }>(
+    `/api/public/online-orders/${encodeURIComponent(token)}/payment-check`,
+    {},
+    signal,
   );
 
 export const readOnlineOrder = (token: string, signal?: AbortSignal) =>

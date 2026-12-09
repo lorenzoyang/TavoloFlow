@@ -1,0 +1,218 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using TavoloFlow.Api.Entities;
+using TavoloFlow.Api.Online;
+using TavoloFlow.Api.Ordering;
+using TavoloFlow.Api.Payments;
+using static TavoloFlow.Api.Tests.AccountTestHost;
+
+namespace TavoloFlow.Api.Tests;
+
+// Shared by the online payment tests: a Stripe connection stored as the platform would store it, order
+// bodies with a payment method, and Stripe's webhook signature.
+internal static class PaymentTestData
+{
+    // Monday 12:00 in Rome, inside the test shop's hours.
+    public static readonly DateTimeOffset MondayNoon = new(2026, 11, 16, 11, 0, 0, TimeSpan.Zero);
+
+    public sealed record Connection(string Key, string? WebhookSecret);
+
+    // A test-mode connection with the fake service's key, and the payment mode set. With a webhook it
+    // stores a signing secret, as an HTTPS connection does.
+    public static async Task<Connection> ConnectAsync(
+        PostgreSqlFixture database,
+        AccountTestHost host,
+        Guid restaurantId,
+        PaymentMode mode,
+        bool prepayScheduledPickup = true,
+        bool webhook = false
+    )
+    {
+        var key = host.StripeService.AddKey();
+        var secret = webhook
+            ? "whsec_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16))
+            : null;
+        var secrets = host.Services.GetRequiredService<StripeSecrets>();
+        await using var db = database.CreateContext();
+        db.StripeAccounts.Add(
+            new StripeAccount
+            {
+                RestaurantId = restaurantId,
+                RestrictedKeyCiphertext = secrets.ProtectKey(restaurantId, key),
+                KeyLast4 = key[^4..],
+                TestMode = true,
+                WebhookEndpointId = webhook ? "we_test" : null,
+                WebhookSecretCiphertext = secret is null
+                    ? null
+                    : secrets.ProtectWebhookSecret(restaurantId, secret),
+                ConnectedAt = host.Clock.GetUtcNow().UtcDateTime,
+            }
+        );
+        await db.SaveChangesAsync();
+        await db
+            .Restaurants.Where(r => r.Id == restaurantId)
+            .ExecuteUpdateAsync(u =>
+                u.SetProperty(r => r.PaymentMode, mode)
+                    .SetProperty(r => r.PrepayScheduledPickup, prepayScheduledPickup)
+            );
+        return new(key, secret);
+    }
+
+    public static object Body(
+        Guid id,
+        OnlineShop shop,
+        string? paymentMethod = "ONLINE",
+        string? language = "it",
+        int quantity = 2,
+        string fulfillment = "PICKUP",
+        string? address = null,
+        object? deliveryQuote = null,
+        object? coupon = null,
+        DateTime? requestedPickupAt = null
+    ) =>
+        new
+        {
+            clientRequestId = id,
+            fulfillment,
+            customerName = "Marco Rossi",
+            customerPhone = "+39 333 123 4567",
+            deliveryAddress = address,
+            deliveryNotes = (string?)null,
+            items = new[]
+            {
+                new OrderLineInput(shop.Dish.Id, quantity, shop.Dish.PriceCents, null, []),
+            },
+            coupon,
+            deliveryQuote,
+            requestedPickupAt,
+            paymentMethod,
+            language,
+        };
+
+    public static async Task<HttpResponseMessage> SubmitAsync(
+        HttpClient client,
+        OnlineShop shop,
+        object body
+    ) =>
+        await PostAsync(
+            client,
+            $"/api/public/r/{shop.Slug}/requests",
+            body,
+            await PublicCsrfAsync(client)
+        );
+
+    public static async Task<OnlineSubmissionResponse> SubmittedAsync(
+        HttpResponseMessage response,
+        HttpStatusCode status = HttpStatusCode.Created
+    )
+    {
+        Assert.Equal(status, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<OnlineSubmissionResponse>())!;
+    }
+
+    public static async Task<HttpResponseMessage> PaymentCheckAsync(
+        HttpClient client,
+        string token
+    ) =>
+        await PostAsync(
+            client,
+            $"/api/public/online-orders/{token}/payment-check",
+            new { },
+            await PublicCsrfAsync(client)
+        );
+
+    public static async Task<string?> PaymentUrlAsync(HttpClient client, string token)
+    {
+        var response = await PaymentCheckAsync(client, token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<OnlinePaymentCheckResponse>())!.PaymentUrl;
+    }
+
+    public static async Task<OnlineOrderStatusResponse> StatusAsync(
+        HttpClient client,
+        string token
+    ) =>
+        (
+            await client.GetFromJsonAsync<OnlineOrderStatusResponse>(
+                $"/api/public/online-orders/{token}"
+            )
+        )!;
+
+    public static async Task<OnlineRequest> RequestAsync(
+        PostgreSqlFixture database,
+        Guid clientRequestId
+    )
+    {
+        await using var db = database.CreateContext();
+        return await db
+            .OnlineRequests.AsNoTracking()
+            .SingleAsync(r => r.ClientRequestId == clientRequestId);
+    }
+
+    public static async Task<string> PublicCsrfAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/public/csrf"))
+            .GetProperty("token")
+            .GetString()!;
+
+    // checkout.session.completed as Stripe sends it, trimmed to what the server reads.
+    public static byte[] CompletedEvent(
+        string checkoutId,
+        string? clientReferenceId,
+        string type = "checkout.session.completed"
+    ) =>
+        JsonSerializer.SerializeToUtf8Bytes(
+            new
+            {
+                id = "evt_test",
+                @object = "event",
+                type,
+                data = new
+                {
+                    @object = new
+                    {
+                        id = checkoutId,
+                        @object = "checkout.session",
+                        client_reference_id = clientReferenceId,
+                        amount_total = 1,
+                        status = "complete",
+                    },
+                },
+            }
+        );
+
+    public static string Signature(byte[] payload, string secret, DateTimeOffset at)
+    {
+        var timestamp = at.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var signed = Encoding.UTF8.GetBytes(timestamp + ".").Concat(payload).ToArray();
+        var hash = Convert.ToHexStringLower(
+            HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), signed)
+        );
+        return $"t={timestamp},v1={hash}";
+    }
+
+    public static async Task<HttpResponseMessage> WebhookAsync(
+        HttpClient client,
+        Guid restaurantId,
+        byte[] payload,
+        string? signature
+    )
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"/api/webhooks/stripe/{restaurantId}"
+        )
+        {
+            Content = new ByteArrayContent(payload),
+        };
+        request.Content.Headers.ContentType = new("application/json");
+        if (signature is not null)
+            request.Headers.Add("Stripe-Signature", signature);
+        return await client.SendAsync(request);
+    }
+}

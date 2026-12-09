@@ -10,15 +10,40 @@ namespace TavoloFlow.Api.Tests;
 // Stands in for Stripe's API as measured in the sandbox (design §12, step 12): each restricted key belongs
 // to an account and holds some write permissions; Stripe checks the permission before the parameters and
 // the object, a webhook's signing secret appears only in its creation response, and error messages name
-// the key's last characters and the account, so tests can prove neither reaches the logs. Steps 13 and 14
-// add Checkout Sessions, PaymentIntents, refunds and idempotency keys.
+// the key's last characters and the account, so tests can prove neither reaches the logs. Step 13 adds
+// payment pages with manual capture and idempotency keys: a key repeats the first answer for the same
+// endpoint and parameters and is refused otherwise; step 14 adds captures and refunds.
 public sealed class FakeStripeService : HttpMessageHandler
 {
     public sealed class Account
     {
         public string Id { get; } = "acct_" + Random(16);
         public ConcurrentDictionary<string, Webhook> Webhooks { get; } = new();
+        public ConcurrentDictionary<string, Checkout> Checkouts { get; } = new();
+        public ConcurrentDictionary<string, Idempotent> Idempotency { get; } = new();
     }
+
+    // A payment page. Completing it creates its payment intent, authorized for capture at AuthorizedAt.
+    public sealed class Checkout
+    {
+        public required string Id { get; init; }
+        public required Dictionary<string, string> Form { get; init; }
+        public string Status { get; set; } = "open";
+        public string? PaymentIntentId { get; set; }
+        public string IntentStatus { get; set; } = "requires_capture";
+        public long? CapturableCents { get; set; }
+        public DateTimeOffset? AuthorizedAt { get; set; }
+        public long AmountCents => long.Parse(Form["line_items[0][price_data][unit_amount]"]);
+        public string Currency => Form["line_items[0][price_data][currency]"];
+        public string Url => $"https://checkout.stripe.test/c/pay/{Id}";
+    }
+
+    public sealed record Idempotent(
+        string Path,
+        string Parameters,
+        HttpStatusCode Status,
+        string Body
+    );
 
     public sealed record Webhook(
         string Id,
@@ -37,7 +62,9 @@ public sealed class FakeStripeService : HttpMessageHandler
         HttpMethod Method,
         string Path,
         string Key,
-        Dictionary<string, string> Form
+        Dictionary<string, string> Form,
+        string? IdempotencyKey = null,
+        string Query = ""
     );
 
     public ConcurrentDictionary<string, KeyInfo> Keys { get; } = new();
@@ -48,6 +75,30 @@ public sealed class FakeStripeService : HttpMessageHandler
 
     // Fails a matching call before it reaches Stripe, like a network error.
     public Func<Call, bool>? NetworkError { get; set; }
+
+    // Stripe's clock, for payment pages' minimum lifetime; AccountTestHost sets the test clock.
+    public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
+
+    // Every payment page of every account, by ID.
+    public Checkout CheckoutOf(string id) =>
+        Keys
+            .Values.Select(k => k.Account)
+            .Distinct()
+            .SelectMany(a => a.Checkouts.Values)
+            .Single(c => c.Id == id);
+
+    public Checkout[] AllCheckouts() =>
+        Keys.Values.Select(k => k.Account).Distinct().SelectMany(a => a.Checkouts.Values).ToArray();
+
+    // The customer paid on the page: the card is authorized for capture.
+    public void Complete(string checkoutId, DateTimeOffset authorizedAt)
+    {
+        var checkout = CheckoutOf(checkoutId);
+        checkout.Status = "complete";
+        checkout.PaymentIntentId = "pi_" + Random(24);
+        checkout.CapturableCents = checkout.AmountCents;
+        checkout.AuthorizedAt = authorizedAt;
+    }
 
     public string AddKey(
         Account? account = null,
@@ -88,7 +139,10 @@ public sealed class FakeStripeService : HttpMessageHandler
             : QueryHelpers
                 .ParseQuery(await request.Content.ReadAsStringAsync(ct))
                 .ToDictionary(pair => pair.Key, pair => pair.Value.ToString());
-        var call = new Call(request.Method, uri.AbsolutePath, key, form);
+        var idempotencyKey = request.Headers.TryGetValues("Idempotency-Key", out var keys)
+            ? keys.Single()
+            : null;
+        var call = new Call(request.Method, uri.AbsolutePath, key, form, idempotencyKey, uri.Query);
         Calls.Enqueue(call);
         if (NetworkError?.Invoke(call) == true)
             throw new HttpRequestException("Simulated network error.");
@@ -111,7 +165,43 @@ public sealed class FakeStripeService : HttpMessageHandler
             );
         var webhooks = info.Account.Webhooks;
         var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return (request.Method.Method, segments) switch
+        var parameters = string.Join(
+            '&',
+            form.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value}")
+        );
+        if (idempotencyKey is not null)
+        {
+            if (info.Account.Idempotency.TryGetValue(idempotencyKey, out var first))
+                return first.Path == uri.AbsolutePath && first.Parameters == parameters
+                    ? new(first.Status) { Content = new StringContent(first.Body) }
+                    : Error(
+                        HttpStatusCode.BadRequest,
+                        "idempotency_error",
+                        null,
+                        "Keys for idempotent requests can only be used with the same parameters."
+                    );
+        }
+        var response = Route(request.Method.Method, segments, form, uri.Query, info.Account);
+        if (idempotencyKey is not null)
+            info.Account.Idempotency[idempotencyKey] = new(
+                uri.AbsolutePath,
+                parameters,
+                response.StatusCode,
+                await response.Content.ReadAsStringAsync(ct)
+            );
+        return response;
+    }
+
+    private HttpResponseMessage Route(
+        string method,
+        string[] segments,
+        Dictionary<string, string> form,
+        string query,
+        Account account
+    )
+    {
+        var webhooks = account.Webhooks;
+        return (method, segments) switch
         {
             ("POST", ["v1", "checkout", "sessions"])
                 when form.GetValueOrDefault("mode")
@@ -121,6 +211,16 @@ public sealed class FakeStripeService : HttpMessageHandler
                 null,
                 "Invalid mode: must be one of payment, setup, or subscription"
             ),
+            ("POST", ["v1", "checkout", "sessions"]) => CreateCheckout(account, form),
+            ("GET", ["v1", "checkout", "sessions", var id]) => account.Checkouts.TryGetValue(
+                id,
+                out var checkout
+            )
+                ? Json(
+                    HttpStatusCode.OK,
+                    CheckoutBody(checkout, query.Contains("payment_intent.latest_charge"))
+                )
+                : Missing("checkout.session", id),
             ("POST", ["v1", "payment_intents", var id, "capture"]) => Missing("payment_intent", id),
             ("POST", ["v1", "refunds"]) => Missing(
                 "payment_intent",
@@ -148,10 +248,80 @@ public sealed class FakeStripeService : HttpMessageHandler
                 )
                 : Missing("webhook_endpoint", id),
             _ => throw new InvalidOperationException(
-                $"{request.Method} {uri.AbsolutePath} is not faked yet."
+                $"{method} /{string.Join('/', segments)} is not faked yet."
             ),
         };
     }
+
+    // Requires what TavoloFlow always sends, so a missing parameter fails the test instead of passing.
+    private HttpResponseMessage CreateCheckout(Account account, Dictionary<string, string> form)
+    {
+        string[] required =
+        [
+            "client_reference_id",
+            "line_items[0][quantity]",
+            "line_items[0][price_data][currency]",
+            "line_items[0][price_data][unit_amount]",
+            "line_items[0][price_data][product_data][name]",
+            "payment_intent_data[capture_method]",
+            "allowed_payment_method_types[]",
+            "locale",
+            "expires_at",
+            "success_url",
+            "cancel_url",
+        ];
+        if (required.FirstOrDefault(name => !form.ContainsKey(name)) is { } missing)
+            return Error(
+                HttpStatusCode.BadRequest,
+                "invalid_request_error",
+                "parameter_missing",
+                $"Missing required param: {missing}."
+            );
+        var expiresAt = DateTimeOffset.FromUnixTimeSeconds(long.Parse(form["expires_at"]));
+        if (expiresAt < Now().AddMinutes(30) || expiresAt > Now().AddHours(24))
+            return Error(
+                HttpStatusCode.BadRequest,
+                "invalid_request_error",
+                "parameter_invalid_integer",
+                "The `expires_at` timestamp must be between 30 minutes and 24 hours from now."
+            );
+        var checkout = new Checkout { Id = "cs_test_" + Random(40), Form = form };
+        account.Checkouts[checkout.Id] = checkout;
+        return Json(HttpStatusCode.OK, CheckoutBody(checkout, false));
+    }
+
+    private static object CheckoutBody(Checkout checkout, bool expanded) =>
+        new
+        {
+            id = checkout.Id,
+            @object = "checkout.session",
+            status = checkout.Status,
+            payment_status = "unpaid",
+            client_reference_id = checkout.Form["client_reference_id"],
+            currency = checkout.Currency,
+            amount_total = checkout.AmountCents,
+            url = checkout.Status == "open" ? checkout.Url : null,
+            customer_details = checkout.Status == "complete"
+                ? new { email = "customer@example.test", name = "Test Customer" }
+                : null,
+            payment_intent = checkout.PaymentIntentId is not { } intent ? null
+            : expanded
+                ? new
+                {
+                    id = intent,
+                    @object = "payment_intent",
+                    status = checkout.IntentStatus,
+                    amount = checkout.AmountCents,
+                    amount_capturable = checkout.CapturableCents,
+                    currency = checkout.Currency,
+                    latest_charge = new
+                    {
+                        id = "ch_" + intent[3..],
+                        created = checkout.AuthorizedAt!.Value.ToUnixTimeSeconds(),
+                    },
+                }
+            : (object)intent,
+        };
 
     private static HttpResponseMessage CreateWebhook(
         ConcurrentDictionary<string, Webhook> webhooks,

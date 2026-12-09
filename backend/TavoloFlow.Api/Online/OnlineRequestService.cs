@@ -8,19 +8,22 @@ using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Data.Configurations;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Ordering;
+using TavoloFlow.Api.Payments;
 using TavoloFlow.Api.Push;
 
 namespace TavoloFlow.Api.Online;
 
 // Online submissions. A submission only writes an online_requests row; staff acceptance creates the
-// session, order and order items later.
+// session, order and order items later. An online payment's request then waits for the customer to pay
+// on Stripe's page, opened after the transaction (OnlinePayments), before staff see it.
 public sealed class OnlineRequestService(
     ApplicationDbContext db,
     TimeProvider clock,
     PushQueue push,
     IOptions<OnlineRateLimitOptions> limits,
     IOnlineVerification verification,
-    DeliveryQuotes quotes
+    DeliveryQuotes quotes,
+    OnlinePayments payments
 )
 {
     public static readonly TimeSpan WaitingTime = TimeSpan.FromMinutes(10);
@@ -53,7 +56,7 @@ public sealed class OnlineRequestService(
             ct
         );
         if (stored is not null)
-            return new(stored, false);
+            return new(await RespondAsync(restaurantId, stored, ct), false);
         await verification.VerifyAsync(
             restaurantId,
             form.ClientRequestId,
@@ -85,7 +88,7 @@ public sealed class OnlineRequestService(
         if (original is not null)
         {
             await transaction.RollbackAsync(ct);
-            return new(original, false);
+            return new(await RespondAsync(restaurantId, original, ct), false);
         }
 
         var browserKey = OnlineSubmissionSource.Key(restaurantId, source.BrowserId);
@@ -115,6 +118,18 @@ public sealed class OnlineRequestService(
             if (!OnlineDelivery.FeeFits(itemsTotal, deliveryFee.Value))
                 throw OnlineErrors.DeliveryTotalTooLarge();
         }
+        // After every amount is known: a delivery without a quoted fee cannot be paid online.
+        if (
+            !OnlinePaymentOptions.Allows(
+                restaurant.PaymentMode,
+                restaurant.PrepayScheduledPickup,
+                form.PaymentMethod,
+                form.RequestedPickupAt is not null,
+                form.Fulfillment == OnlineFulfillment.Delivery && deliveryFee is null
+            )
+        )
+            throw OnlineErrors.PaymentMethodNotAllowed();
+        var online = form.PaymentMethod == OnlinePaymentMethod.Online;
         var submittedAt = now.UtcDateTime;
         var request = new OnlineRequest
         {
@@ -140,7 +155,12 @@ public sealed class OnlineRequestService(
             DefaultLanguageSnapshot = restaurant.DefaultLanguage,
             RequestedPickupAt = form.RequestedPickupAt,
             SubmittedAt = submittedAt,
-            ExpiresAt = submittedAt + WaitingTime,
+            // Until the payment page lapses; the hold's authorization then gives staff ten minutes.
+            ExpiresAt = submittedAt + (online ? OnlinePayments.PaymentWindow : WaitingTime),
+            PaymentMethod = form.PaymentMethod,
+            // The bill at acceptance: the discounted dishes plus the quoted fee.
+            PaymentAmountCents = online ? discountedItems + (deliveryFee ?? 0) : null,
+            PaymentLanguage = online ? form.Language : null,
         };
         db.OnlineRequests.Add(request);
         await db.SaveChangesAsync(ct);
@@ -149,8 +169,61 @@ public sealed class OnlineRequestService(
         var saved = await StoredAsync(restaurantId, r => r.Id == request.Id, ct);
         await transaction.CommitAsync(ct);
         // Only a committed first submission notifies staff devices; repeats and rejections never do.
-        push.Enqueue(new(restaurantId, number, request.ExpiresAt));
-        return new(saved!, true);
+        // An online payment's request is announced once its hold is recorded instead.
+        if (!online)
+        {
+            push.Enqueue(new(restaurantId, number, request.ExpiresAt));
+            return new(Response(saved!, now.UtcDateTime), true);
+        }
+        return new(await RespondAsync(restaurantId, saved!, ct), true);
+    }
+
+    // A stored request as its submission answers, with Stripe's payment page while it awaits payment.
+    // Called outside any transaction; ONLINE_PAYMENT_UNAVAILABLE leaves the request stored.
+    private async Task<OnlineSubmissionResponse> RespondAsync(
+        Guid restaurantId,
+        Stored stored,
+        CancellationToken ct
+    )
+    {
+        var response = Response(stored, clock.GetUtcNow().UtcDateTime);
+        if (response.PaymentStatus != OnlineSubmissionResponse.Awaiting)
+            return response;
+        var url = await payments.OpenAsync(restaurantId, stored.Id, ct);
+        if (url is not null)
+            return response with { PaymentUrl = url };
+        // The page was completed or lapsed meanwhile: answer with what the row says now.
+        var current = await StoredAsync(restaurantId, r => r.Id == stored.Id, ct);
+        return Response(current!, clock.GetUtcNow().UtcDateTime);
+    }
+
+    private static OnlineSubmissionResponse Response(Stored stored, DateTime now) =>
+        new(stored.StatusToken, stored.Number, stored.ExpiresAt)
+        {
+            RequestedPickupAt = stored.RequestedPickupAt,
+            PaymentStatus =
+                stored.PaymentMethod != OnlinePaymentMethod.Online ? null
+                : stored.AuthorizedAt is not null ? OnlineSubmissionResponse.Authorized
+                : stored.ExpiresAt > now ? OnlineSubmissionResponse.Awaiting
+                : OnlineSubmissionResponse.Lapsed,
+        };
+
+    // The status page's return check and payment button: the token is the only credential.
+    public async Task<OnlinePaymentCheckResponse> PaymentCheckAsync(
+        string token,
+        CancellationToken ct
+    )
+    {
+        if (token.Length > 128)
+            throw OnlineErrors.OrderNotFound();
+        var request =
+            await db
+                .OnlineRequests.AsNoTracking()
+                .Where(r => r.StatusToken == token)
+                .Select(r => new { r.Id, r.RestaurantId })
+                .SingleOrDefaultAsync(ct)
+            ?? throw OnlineErrors.OrderNotFound();
+        return new(await payments.OpenAsync(request.RestaurantId, request.Id, ct));
     }
 
     private async Task<int> NextNumberAsync(
@@ -306,33 +379,40 @@ public sealed class OnlineRequestService(
                 .Select(r => (Guid?)r.Id)
                 .SingleOrDefaultAsync(ct)
             ?? throw OnlineErrors.LinkNotFound();
+        var browserKey = OnlineSubmissionSource.Key(restaurantId, browserId);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var awaiting = await db
+            .OnlineRequests.AsNoTracking()
+            .AwaitingPayment(restaurantId, now)
+            .Where(r => r.BrowserKey == browserKey)
+            .OrderByDescending(r => r.SubmittedAt)
+            .ThenByDescending(r => r.Id)
+            .Select(StoredFields)
+            .FirstOrDefaultAsync(ct);
         return new(
-            await PendingAsync(
-                restaurantId,
-                OnlineSubmissionSource.Key(restaurantId, browserId),
-                clock.GetUtcNow().UtcDateTime,
-                ct
-            )
+            await PendingAsync(restaurantId, browserKey, now, ct),
+            awaiting is null ? null : Response(awaiting, now)
         );
     }
 
-    private Task<OnlineSubmissionResponse?> PendingAsync(
+    // Only requests waiting for staff occupy the browser's slot; one awaiting payment does not.
+    private async Task<OnlineSubmissionResponse?> PendingAsync(
         Guid restaurantId,
         string browserKey,
         DateTime now,
         CancellationToken ct
-    ) =>
-        db
+    )
+    {
+        var pending = await db
             .OnlineRequests.AsNoTracking()
             .Waiting(restaurantId, now)
             .Where(r => r.BrowserKey == browserKey)
             .OrderBy(r => r.SubmittedAt)
             .ThenBy(r => r.Id)
-            .Select(r => new OnlineSubmissionResponse(r.StatusToken, r.Number, r.ExpiresAt)
-            {
-                RequestedPickupAt = r.RequestedPickupAt,
-            })
+            .Select(StoredFields)
             .FirstOrDefaultAsync(ct);
+        return pending is null ? null : Response(pending, now);
+    }
 
     // Recovery after an unknown result: the random request ID, known only to the submitting device, is the
     // credential. 404 only means "not found yet".
@@ -350,11 +430,24 @@ public sealed class OnlineRequestService(
                 .Select(r => (Guid?)r.Id)
                 .SingleOrDefaultAsync(ct)
             ?? throw OnlineErrors.LinkNotFound();
-        return await StoredAsync(restaurantId, r => r.ClientRequestId == clientRequestId, ct)
+        // A GET: it reports the payment status but never calls Stripe for the payment page.
+        var stored =
+            await StoredAsync(restaurantId, r => r.ClientRequestId == clientRequestId, ct)
             ?? throw OnlineErrors.RequestNotFound();
+        return Response(stored, clock.GetUtcNow().UtcDateTime);
     }
 
-    private Task<OnlineSubmissionResponse?> StoredAsync(
+    private static readonly Expression<Func<OnlineRequest, Stored>> StoredFields = r => new Stored(
+        r.Id,
+        r.StatusToken,
+        r.Number,
+        r.ExpiresAt,
+        r.RequestedPickupAt,
+        r.PaymentMethod,
+        r.AuthorizedAt
+    );
+
+    private Task<Stored?> StoredAsync(
         Guid restaurantId,
         Expression<Func<OnlineRequest, bool>> match,
         CancellationToken ct
@@ -363,10 +456,7 @@ public sealed class OnlineRequestService(
             .OnlineRequests.AsNoTracking()
             .Where(r => r.RestaurantId == restaurantId)
             .Where(match)
-            .Select(r => new OnlineSubmissionResponse(r.StatusToken, r.Number, r.ExpiresAt)
-            {
-                RequestedPickupAt = r.RequestedPickupAt,
-            })
+            .Select(StoredFields)
             .SingleOrDefaultAsync(ct);
 
     private static Form Validate(string slug, OnlineRequestInput input)
@@ -442,6 +532,22 @@ public sealed class OnlineRequestService(
                         "coupon",
                         "Invalid coupon."
                     );
+        var paymentMethod = OnlinePaymentMethod.Offline;
+        if (
+            input.PaymentMethod is not null
+            && !ApiEnum.TryParse(input.PaymentMethod, out paymentMethod)
+        )
+            throw ApiException.Validation(
+                "Choose OFFLINE or ONLINE.",
+                "paymentMethod",
+                "Invalid payment method."
+            );
+        if (paymentMethod == OnlinePaymentMethod.Online && !InputRules.IsLanguage(input.Language))
+            throw ApiException.Validation(
+                "Send the page language (zh, it or en) with an online payment.",
+                "language",
+                "Invalid language."
+            );
         Quote? quote = null;
         if (input.DeliveryQuote is { } sent)
             quote =
@@ -464,7 +570,9 @@ public sealed class OnlineRequestService(
             OrderLines.Validate(input.Items),
             coupon,
             quote,
-            input.RequestedPickupAt?.UtcDateTime
+            input.RequestedPickupAt?.UtcDateTime,
+            paymentMethod,
+            paymentMethod == OnlinePaymentMethod.Online ? input.Language : null
         );
     }
 
@@ -488,12 +596,18 @@ public sealed class OnlineRequestService(
         OrderLineInput[] Lines,
         Coupon? Coupon,
         Quote? Quote,
-        DateTime? RequestedPickupAt
+        DateTime? RequestedPickupAt,
+        OnlinePaymentMethod PaymentMethod,
+        string? Language
     );
 
-    private sealed record StoredResponse(
+    private sealed record Stored(
         Guid Id,
-        Guid ClientRequestId,
-        OnlineSubmissionResponse Response
+        string StatusToken,
+        int Number,
+        DateTime ExpiresAt,
+        DateTime? RequestedPickupAt,
+        OnlinePaymentMethod PaymentMethod,
+        DateTime? AuthorizedAt
     );
 }

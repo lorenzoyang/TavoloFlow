@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Online;
+using TavoloFlow.Api.Payments;
 
 namespace TavoloFlow.Api.Data.Configurations;
 
@@ -76,6 +77,21 @@ internal sealed class OnlineRequestConfiguration : IEntityTypeConfiguration<Onli
                     "ck_online_request_accepted",
                     "(accepted_at IS NULL AND estimated_at IS NULL AND session_id IS NULL) OR "
                         + "(accepted_at IS NOT NULL AND estimated_at IS NOT NULL AND estimated_at >= accepted_at AND session_id IS NOT NULL)"
+                );
+                // Offline requests carry no payment columns. An online payment's request holds the
+                // discounted dishes plus a quoted fee (a delivery without one cannot be paid online),
+                // and staff only ever decide on it once its hold is authorized.
+                table.HasCheckConstraint(
+                    "ck_online_request_payment",
+                    "(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL "
+                        + "AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL) OR "
+                        + "(payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL "
+                        + "AND payment_amount_cents BETWEEN 1 AND 9007199254740991 "
+                        + "AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') "
+                        + "AND (fulfillment = 'PICKUP' OR delivery_fee_cents IS NOT NULL) "
+                        + "AND ((authorized_at IS NULL AND payment_intent_id IS NULL) OR "
+                        + "(authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) "
+                        + "AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL))"
                 );
                 table.HasCheckConstraint(
                     "ck_online_request_reject_reason",
@@ -199,6 +215,32 @@ internal sealed class OnlineRequestConfiguration : IEntityTypeConfiguration<Onli
             .HasColumnName("expires_at")
             .HasColumnType("timestamptz");
         builder
+            .Property(request => request.PaymentMethod)
+            .HasColumnName("payment_method")
+            .HasMaxLength(7)
+            .HasConversion<UppercaseEnumConverter<OnlinePaymentMethod>>()
+            .HasDefaultValue(OnlinePaymentMethod.Offline)
+            .ValueGeneratedNever();
+        builder
+            .Property(request => request.PaymentAmountCents)
+            .HasColumnName("payment_amount_cents");
+        builder
+            .Property(request => request.PaymentLanguage)
+            .HasColumnName("payment_language")
+            .HasMaxLength(2);
+        builder
+            .Property(request => request.CheckoutSessionId)
+            .HasColumnName("checkout_session_id")
+            .HasMaxLength(StripeClient.MaxIdLength);
+        builder
+            .Property(request => request.PaymentIntentId)
+            .HasColumnName("payment_intent_id")
+            .HasMaxLength(StripeClient.MaxIdLength);
+        builder
+            .Property(request => request.AuthorizedAt)
+            .HasColumnName("authorized_at")
+            .HasColumnType("timestamptz");
+        builder
             .Property(request => request.AcceptedAt)
             .HasColumnName("accepted_at")
             .HasColumnType("timestamptz");
@@ -239,8 +281,9 @@ internal sealed class OnlineRequestConfiguration : IEntityTypeConfiguration<Onli
             .HasIndex(request => new { request.SessionId, request.RestaurantId })
             .IsUnique()
             .HasDatabaseName("uq_online_request_session");
-        // Waiting requests (the pending list, the submission cap and the services switch) read only a time
-        // range of this index, so the query never grows with history.
+        // Undecided requests (waiting for staff or for the customer's payment: the pending list, the
+        // submission cap and the services switch) read only a time range of this index, so the query never
+        // grows with history.
         builder
             .HasIndex(request => new { request.RestaurantId, request.ExpiresAt })
             .HasFilter("accepted_at IS NULL AND rejected_at IS NULL")

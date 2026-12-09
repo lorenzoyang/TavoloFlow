@@ -306,10 +306,10 @@ public sealed class RestaurantAdministration(
             ct
         );
 
-    // A request still waiting for staff, or an accepted online order not yet closed. Expired requests
-    // never count, so they cannot keep online ordering on forever.
+    // A request still waiting for staff or for the customer's online payment, or an accepted online order
+    // not yet closed. Expired requests never count, so they cannot keep online ordering on forever.
     private async Task<bool> HasOpenOnlineAsync(Guid id, CancellationToken ct) =>
-        await db.OnlineRequests.Waiting(id, clock.GetUtcNow().UtcDateTime).AnyAsync(ct)
+        await db.OnlineRequests.Undecided(id, clock.GetUtcNow().UtcDateTime).AnyAsync(ct)
         || await db.DiningSessions.AnyAsync(
             s =>
                 s.RestaurantId == id

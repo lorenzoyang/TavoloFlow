@@ -16,15 +16,16 @@ public sealed class OnlineStaffService(ApplicationDbContext db, TimeProvider clo
     public static readonly int[] PickupMinutes = OnlinePickup.PreparationChoices;
     public static readonly int[] DeliveryMinutes = [30, 45, 60, 90];
 
-    // Oldest first. The waiting cap and the ten-minute window keep this small, so it has no paging and no
-    // limit: a limit could hide a request until it expires unseen.
+    // The most urgent first: the soonest to expire, because a prepaid request's ten minutes start at its
+    // authorization rather than its submission. The waiting cap and the ten-minute window keep this small,
+    // so it has no paging and no limit: a limit could hide a request until it expires unseen.
     public async Task<OnlinePendingPage> PendingAsync(Guid restaurantId, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var rows = await db
             .OnlineRequests.AsNoTracking()
             .Waiting(restaurantId, now)
-            .OrderBy(r => r.SubmittedAt)
+            .OrderBy(r => r.ExpiresAt)
             .ThenBy(r => r.Id)
             .ToArrayAsync(ct);
         // The banner polls this on every staff page, so the bands are read only when someone needs them.

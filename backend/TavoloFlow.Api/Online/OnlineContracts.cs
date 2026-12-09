@@ -237,6 +237,23 @@ public static class OnlineErrors
             $"A restaurant keeps at most {OnlineCoupons.MaxCoupons} coupons. Delete one first."
         );
 
+    // After the duplicate check, like COUPON_INVALID: nothing was stored. The menu carries the rule.
+    public static ApiException PaymentMethodNotAllowed() =>
+        new(
+            409,
+            "PAYMENT_METHOD_NOT_ALLOWED",
+            "This payment method isn't available for this order. Check the payment options again."
+        );
+
+    // The request is stored, but Stripe's payment page could not be opened now. Retry with the same
+    // request (or the status page's payment button); an unpaid request lapses on its own.
+    public static ApiException PaymentUnavailable() =>
+        new(
+            503,
+            "ONLINE_PAYMENT_UNAVAILABLE",
+            "The payment page is temporarily unavailable. The order is saved: try paying again shortly."
+        );
+
     public static ApiException Suspended() =>
         new(409, "SERVICE_SUSPENDED", "The restaurant's service is suspended.");
 

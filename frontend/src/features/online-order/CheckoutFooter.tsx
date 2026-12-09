@@ -35,6 +35,7 @@ export function CheckoutFooter({
     fee,
     shortfallCents: model.minOrderShortfall,
     amountTooLarge: model.amounts.payableCents === null,
+    noPaymentMethod: model.payment === null,
     settling: model.settling,
     verifying,
   });
@@ -84,6 +85,22 @@ export function CheckoutFooter({
       </Notice>
     );
   else if (block === "amount") reason = <Notice tone="error">{m.amount}</Notice>;
+  else if (block === "onlinePaymentNeedsFee")
+    reason = (
+      <Notice
+        tone="warning"
+        action={
+          <>
+            {pickup}
+            {callAction}
+          </>
+        }
+      >
+        {/* An address that could not be priced can be completed; a fee the restaurant confirms
+            itself cannot be paid ahead. */}
+        {fee === "UNKNOWN" ? m.onlineNeedsQuote : m.onlineNoDelivery}
+      </Notice>
+    );
   else if (block === "verifying")
     reason = (
       <p role="status" className="text-sm leading-6 text-muted-foreground">
@@ -93,6 +110,9 @@ export function CheckoutFooter({
   else if (block === null && fee === "UNKNOWN")
     reason = <Notice tone="warning">{m.quoteUnknown}</Notice>;
 
+  // An online payment says, right beside its button, what tapping it does to the card.
+  const payable = model.amounts.payableCents;
+  const payOnline = model.payment === "ONLINE" && fee !== "lookup" && payable !== null;
   return (
     <footer className="sticky bottom-0 z-10 border-t bg-background">
       <div className="mx-auto max-w-xl space-y-3 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -119,6 +139,11 @@ export function CheckoutFooter({
         )}
         <AmountLines model={model} language={language} />
         {!pending && reason}
+        {!pending && payOnline && (
+          <p className="text-xs leading-5 text-muted-foreground">
+            {m.holdTerms(formatMoney(payable, language))}
+          </p>
+        )}
         {!pending && (
           <Button
             size="lg"
@@ -126,7 +151,13 @@ export function CheckoutFooter({
             disabled={model.busy || !!model.blocked || block !== null || stalePickup}
             onClick={next}
           >
-            {model.busy ? m.working : fee === "lookup" ? m.lookupFee : m.placeOrder}
+            {model.busy
+              ? m.working
+              : fee === "lookup"
+                ? m.lookupFee
+                : payOnline
+                  ? m.payNow(formatMoney(payable, language))
+                  : m.placeOrder}
           </Button>
         )}
       </div>

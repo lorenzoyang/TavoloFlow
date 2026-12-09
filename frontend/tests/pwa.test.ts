@@ -283,6 +283,26 @@ test("a push shows the order number in the device's language, one notification p
   }
 });
 
+test("an order paid online says so in its title, with the same tag as any other order", async () => {
+  const expected = {
+    zh: "新线上订单 #7（已付款）",
+    it: "Nuovo ordine online #7 (pagato)",
+    en: "New online order #7 (paid)",
+  };
+  for (const [language, title] of Object.entries(expected)) {
+    const worker = pushWorker();
+    await worker.push(payload({ number: 7, language, paid: true }));
+    assert.equal(worker.shown[0].title, title);
+    assert.equal(worker.shown[0].options.tag, "online-order-7");
+  }
+  // Only a real true marks it paid.
+  for (const paid of [false, "true", 1, null]) {
+    const worker = pushWorker();
+    await worker.push(payload({ number: 7, language: "en", paid }));
+    assert.equal(worker.shown[0].title, "New online order #7");
+  }
+});
+
 test("a broken push payload still shows a notification, in English without a number", async () => {
   for (const data of [
     payload({ number: 0, language: "constructor" }),

@@ -4,6 +4,8 @@ import type { StatusCopy } from "./state";
 
 // The line under a short status headline when the order did not go ahead; other states have none.
 const zhReasons: Partial<Record<StatusCopy, string>> = {
+  awaitingPayment: "付款后餐厅才会收到这一单。",
+  unpaid: "付款页已失效，订单没有发给餐厅。可以重新下单。",
   expired: "餐厅没有及时确认。可以致电餐厅，或重新下单。",
   rejectedSoldOut: "部分菜品已售完。",
   rejectedBusy: "餐厅现在太忙。",
@@ -101,6 +103,32 @@ const zh = {
     "暂时无法确认订单是否已提交，在此之前购物车不能修改。请点「查询订单结果」；如果还没提交，可以「重新提交」，不会重复下单。",
   lookup: "查询订单结果",
   retryOriginal: "重新提交",
+  // Online payment
+  payment: "付款方式",
+  payOnline: "在线付款",
+  payOnlineHint: "银行卡，餐厅接单时才扣款",
+  payAtPickup: "到店付款",
+  payOnDelivery: "货到付款",
+  paymentMissing: "请选择付款方式。",
+  prepayScheduled: "预约自取需要在线付款。",
+  unpricedOffline: "这个地址的配送费由餐厅确认，所以只能货到付款。",
+  testMode: "测试模式，不会真实扣款。",
+  payNow: (amount: string) => `去付款 ${amount}`,
+  holdTerms: (amount: string) =>
+    `下单时冻结 ${amount}，餐厅接单时才扣款；被拒或 10 分钟内没有确认，冻结自动解除。接单后未取餐不退款。`,
+  onlineNeedsQuote:
+    "这家餐厅只接受在线付款，需要先算出配送费：请补全门牌号和城市再算一次，或改为自取。",
+  onlineNoDelivery: "这家餐厅只接受在线付款，配送费又要餐厅确认，所以不能下配送单。可以改为自取。",
+  unpaidCart: "这一单还没付款，餐厅还看不到。可以继续付款，或修改订单后重新下单。",
+  otherUnpaid: "你有一单还没付款，付款后餐厅才会收到。",
+  continuePayment: (amount: string | null) => (amount ? `继续付款 ${amount}` : "继续付款"),
+  editOrder: "修改订单",
+  paymentLapsed: "付款页已失效，订单没有发给餐厅。菜品还在购物车里，可以重新下单。",
+  paymentChanged: "付款方式有变化，订单没有提交。请重新选择付款方式。",
+  paymentUnavailable: "暂时打不开付款页，订单还没付款，餐厅看不到。请稍后再试，或致电餐厅。",
+  goPay: (amount: string) => `去付款 ${amount}`,
+  paymentHeld: (amount: string) => `已在银行卡上冻结 ${amount}，餐厅接单时才扣款。`,
+  paymentReleased: (amount: string) => `冻结的 ${amount} 会自动解除，不会扣款。`,
   // Submission problems; each notice also offers the restaurant's phone
   changed: "菜单有变化，请检查最新的价格和供应情况，再提交。",
   closed: "现在不在线上接单时间内，订单没有提交。",
@@ -163,6 +191,8 @@ const zh = {
   waitingHint: (time: string) => `餐厅会在 ${time} 前确认。`,
   cannotCancel: "如需修改或取消订单，请致电餐厅。",
   status: {
+    awaitingPayment: "等待付款",
+    unpaid: "订单没有付款",
     waiting: "已提交，等待餐厅确认",
     expired: "订单未生效",
     rejectedSoldOut: "餐厅没有接单",
@@ -327,6 +357,38 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       "Non sappiamo ancora se l’ordine è stato inviato: fino ad allora il carrello non si può modificare. Tocca «Verifica l’esito»; se non è partito, «Invia di nuovo» non lo manda due volte.",
     lookup: "Verifica l’esito",
     retryOriginal: "Invia di nuovo",
+    payment: "Pagamento",
+    payOnline: "Paga online",
+    payOnlineHint: "Con carta, addebito solo quando il ristorante accetta",
+    payAtPickup: "Paghi al ritiro",
+    payOnDelivery: "Paghi alla consegna",
+    paymentMissing: "Scegli come pagare.",
+    prepayScheduled: "Il ritiro su prenotazione si paga online.",
+    unpricedOffline:
+      "Il costo di consegna per questo indirizzo lo conferma il ristorante: si paga alla consegna.",
+    testMode: "Modalità di prova: nessun addebito reale.",
+    payNow: (amount) => `Paga ${amount}`,
+    holdTerms: (amount) =>
+      `Ordinando blocchi ${amount} sulla carta, addebitati solo quando il ristorante accetta; se rifiuta o non conferma entro 10 minuti, il blocco si annulla da solo. Dopo l’accettazione, un ordine non ritirato non viene rimborsato.`,
+    onlineNeedsQuote:
+      "Questo ristorante accetta solo pagamenti online, quindi serve il costo di consegna: completa numero civico e comune e ricalcola, oppure scegli il ritiro.",
+    onlineNoDelivery:
+      "Questo ristorante accetta solo pagamenti online e il costo di consegna lo conferma lui: la consegna non si può ordinare. Puoi scegliere il ritiro.",
+    unpaidCart:
+      "Questo ordine non è ancora pagato e il ristorante non lo vede. Puoi continuare a pagare o modificarlo e ordinare di nuovo.",
+    otherUnpaid: "Hai un ordine non ancora pagato: il ristorante lo riceve dopo il pagamento.",
+    continuePayment: (amount) => (amount ? `Continua a pagare ${amount}` : "Continua a pagare"),
+    editOrder: "Modifica l’ordine",
+    paymentLapsed:
+      "La pagina di pagamento è scaduta: l’ordine non è arrivato al ristorante. I piatti sono ancora nel carrello: puoi ordinare di nuovo.",
+    paymentChanged:
+      "I metodi di pagamento sono cambiati: l’ordine non è stato inviato. Scegli di nuovo come pagare.",
+    paymentUnavailable:
+      "La pagina di pagamento non si apre: l’ordine non è pagato e il ristorante non lo vede. Riprova tra poco o chiama il ristorante.",
+    goPay: (amount) => `Paga ${amount}`,
+    paymentHeld: (amount) =>
+      `${amount} bloccati sulla carta: l’addebito avviene solo quando il ristorante accetta.`,
+    paymentReleased: (amount) => `Il blocco di ${amount} si annulla da solo: nessun addebito.`,
     changed: "Il menu è cambiato: controlla prezzi e disponibilità aggiornati, poi invia di nuovo.",
     closed: "Ora siamo fuori dall’orario degli ordini online: l’ordine non è stato inviato.",
     linkGone: "Questo link per ordinare online non vale più: l’ordine non è stato inviato.",
@@ -397,6 +459,8 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     waitingHint: (time) => `Il ristorante risponde entro le ${time}.`,
     cannotCancel: "Per modificare o annullare l’ordine, chiama il ristorante.",
     status: {
+      awaitingPayment: "In attesa di pagamento",
+      unpaid: "Ordine non pagato",
       waiting: "Inviato, in attesa di conferma",
       expired: "Ordine non confermato",
       rejectedSoldOut: "Ordine non accettato",
@@ -414,6 +478,9 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       closed: "Ordine chiuso",
     },
     statusReason: {
+      awaitingPayment: "Il ristorante riceve l’ordine dopo il pagamento.",
+      unpaid:
+        "La pagina di pagamento è scaduta: l’ordine non è arrivato al ristorante. Puoi ordinare di nuovo.",
       expired: "Il ristorante non ha confermato in tempo. Puoi chiamarlo o ordinare di nuovo.",
       rejectedSoldOut: "Alcuni piatti sono esauriti.",
       rejectedBusy: "Il ristorante ora è troppo pieno.",
@@ -560,6 +627,38 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       "We can’t confirm yet whether the order was sent, so the cart can’t be changed for now. Tap “Check the result”; if it wasn’t sent, “Send again” won’t send it twice.",
     lookup: "Check the result",
     retryOriginal: "Send again",
+    payment: "Payment",
+    payOnline: "Pay online",
+    payOnlineHint: "By card, charged only when the restaurant accepts",
+    payAtPickup: "Pay at pickup",
+    payOnDelivery: "Pay on delivery",
+    paymentMissing: "Choose how to pay.",
+    prepayScheduled: "Scheduled pickups are paid online.",
+    unpricedOffline:
+      "The restaurant confirms the delivery fee for this address, so you pay on delivery.",
+    testMode: "Test mode: no real charge.",
+    payNow: (amount) => `Pay ${amount}`,
+    holdTerms: (amount) =>
+      `Ordering holds ${amount} on your card, charged only when the restaurant accepts; if it declines or doesn’t confirm within 10 minutes, the hold is released. Once accepted, an order not collected is not refunded.`,
+    onlineNeedsQuote:
+      "This restaurant takes online payments only, so it needs the delivery fee: add the house number and town and calculate again, or switch to pickup.",
+    onlineNoDelivery:
+      "This restaurant takes online payments only and confirms delivery fees itself, so delivery can’t be ordered. You can switch to pickup.",
+    unpaidCart:
+      "This order isn’t paid yet, so the restaurant can’t see it. Continue paying, or change the order and place it again.",
+    otherUnpaid: "You have an order not paid yet: the restaurant gets it once you pay.",
+    continuePayment: (amount) => (amount ? `Continue paying ${amount}` : "Continue paying"),
+    editOrder: "Change order",
+    paymentLapsed:
+      "The payment page expired, so the order didn’t reach the restaurant. Your dishes are still in the cart: you can order again.",
+    paymentChanged: "Payment options changed, so the order wasn’t sent. Choose how to pay again.",
+    paymentUnavailable:
+      "The payment page won’t open. The order isn’t paid, so the restaurant can’t see it. Try again shortly or call the restaurant.",
+    goPay: (amount) => `Pay ${amount}`,
+    paymentHeld: (amount) =>
+      `${amount} held on your card, charged only when the restaurant accepts.`,
+    paymentReleased: (amount) =>
+      `The ${amount} hold is released automatically: nothing is charged.`,
     changed: "The menu has changed. Check the latest prices and availability, then send again.",
     closed: "Online ordering is outside its hours right now; the order wasn’t sent.",
     linkGone: "This online ordering link no longer works; the order wasn’t sent.",
@@ -628,6 +727,8 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     waitingHint: (time) => `The restaurant answers by ${time}.`,
     cannotCancel: "To change or cancel the order, call the restaurant.",
     status: {
+      awaitingPayment: "Waiting for payment",
+      unpaid: "Order not paid",
       waiting: "Sent, waiting for the restaurant",
       expired: "Order not confirmed",
       rejectedSoldOut: "Order not accepted",
@@ -645,6 +746,9 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       closed: "Order closed",
     },
     statusReason: {
+      awaitingPayment: "The restaurant gets the order once you pay.",
+      unpaid:
+        "The payment page expired, so the order didn’t reach the restaurant. You can order again.",
       expired: "The restaurant didn’t confirm in time. You can call it or order again.",
       rejectedSoldOut: "Some dishes are sold out.",
       rejectedBusy: "The restaurant is too busy right now.",
@@ -722,6 +826,9 @@ export type OnlineOrderMessage =
   | "ipWaitingLimit"
   | "browserRequired"
   | "couponInvalid"
+  | "paymentLapsed"
+  | "paymentChanged"
+  | "paymentUnavailable"
   | "notFound"
   | "offline"
   | "generic"
@@ -759,5 +866,7 @@ export const onlineOrderError = (code: string): OnlineOrderMessage =>
       ONLINE_BROWSER_REQUIRED: "browserRequired",
       ONLINE_REQUEST_NOT_FOUND: "notFound",
       COUPON_INVALID: "couponInvalid",
+      PAYMENT_METHOD_NOT_ALLOWED: "paymentChanged",
+      ONLINE_PAYMENT_UNAVAILABLE: "paymentUnavailable",
     }) as Record<string, OnlineOrderMessage>
   )[code] ?? "generic";

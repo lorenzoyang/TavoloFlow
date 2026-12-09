@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using TavoloFlow.Api.Accounts;
@@ -42,7 +43,9 @@ public sealed class AccountTestHost(
     Action<OnlineRateLimitOptions>? onlineLimits = null,
     Action<TurnstileOptions>? verificationOptions = null,
     Action<GeoapifyOptions>? geoapify = null,
-    string? stripeOrigin = null
+    string? stripeOrigin = null,
+    string? stripeWebhookSecret = null,
+    CapturedLogs? logs = null
 ) : WebApplicationFactory<Program>
 {
     // The application server key of RFC 8291 Appendix A, so tests can compare with its public key.
@@ -67,6 +70,10 @@ public sealed class AccountTestHost(
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(production ? "Production" : "Development");
+        if (logs is not null)
+            builder.ConfigureLogging(logging =>
+                logging.AddProvider(logs).SetMinimumLevel(LogLevel.Trace)
+            );
         builder.UseSetting("ConnectionStrings:Default", database.ConnectionString);
         builder.UseSetting(
             "DataProtection:KeyRingPath",
@@ -77,6 +84,9 @@ public sealed class AccountTestHost(
             "Stripe:PublicOrigin",
             stripeOrigin ?? (production ? "https://tavoloflow.test" : "http://localhost:5173")
         );
+        // Development loads user secrets, which may hold the developer's `stripe listen` secret.
+        builder.UseSetting("Stripe:DevelopmentWebhookSecret", stripeWebhookSecret ?? "");
+        StripeService.Now = () => Clock.GetUtcNow();
         if (push)
         {
             builder.UseSetting("WebPush:PrivateKey", PushPrivateKey);

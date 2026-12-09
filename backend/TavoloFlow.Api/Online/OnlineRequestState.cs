@@ -4,19 +4,24 @@ namespace TavoloFlow.Api.Online;
 
 public enum OnlineRequestPhase
 {
+    // An online payment's request until its card hold is confirmed; staff never see it.
+    AwaitingPayment,
     Waiting,
     Expired,
     Rejected,
     Accepted,
 }
 
-// The only rule for where a request stands; requests have no status column. A request is waiting until
-// someone accepts or rejects it, and expires at ExpiresAt exactly. Now always comes from TimeProvider and
-// is passed in as a parameter, never SQL now(). Waiting and Phase must stay the same rule.
+// The only rule for where a request stands; requests have no status column. A request is undecided until
+// someone accepts or rejects it, and expires at ExpiresAt exactly. While undecided, it waits for staff if
+// it is paid offline or its online hold is authorized, and otherwise for the customer's payment. Now always
+// comes from TimeProvider and is passed in as a parameter, never SQL now(). The queries and Phase must stay
+// the same rule.
 public static class OnlineRequestState
 {
     // Restaurant-scoped and limited to a time range of ix_online_requests_waiting, so it never scans history.
-    public static IQueryable<OnlineRequest> Waiting(
+    // Open work for the platform's services switch: waiting for staff or for payment.
+    public static IQueryable<OnlineRequest> Undecided(
         this IQueryable<OnlineRequest> requests,
         Guid restaurantId,
         DateTime now
@@ -28,8 +33,27 @@ public static class OnlineRequestState
             && r.ExpiresAt > now
         );
 
+    // What staff decide on, and what the waiting caps count.
+    public static IQueryable<OnlineRequest> Waiting(
+        this IQueryable<OnlineRequest> requests,
+        Guid restaurantId,
+        DateTime now
+    ) =>
+        requests
+            .Undecided(restaurantId, now)
+            .Where(r => r.PaymentMethod == OnlinePaymentMethod.Offline || r.AuthorizedAt != null);
+
+    public static IQueryable<OnlineRequest> AwaitingPayment(
+        this IQueryable<OnlineRequest> requests,
+        Guid restaurantId,
+        DateTime now
+    ) =>
+        requests
+            .Undecided(restaurantId, now)
+            .Where(r => r.PaymentMethod == OnlinePaymentMethod.Online && r.AuthorizedAt == null);
+
     // When the customer's order ended: at expiry, at rejection, or when the accepted order's session
-    // closed. Null while it goes on (waiting, or accepted with the session still ACTIVE).
+    // closed. Null while it goes on (awaiting payment, waiting, or accepted with the session still ACTIVE).
     public static DateTime? EndedAt(
         OnlineRequest request,
         DateTime? sessionClosedAt,
@@ -46,6 +70,10 @@ public static class OnlineRequestState
     public static OnlineRequestPhase Phase(OnlineRequest request, DateTime now) =>
         request.AcceptedAt is not null ? OnlineRequestPhase.Accepted
         : request.RejectedAt is not null ? OnlineRequestPhase.Rejected
-        : request.ExpiresAt > now ? OnlineRequestPhase.Waiting
-        : OnlineRequestPhase.Expired;
+        : request.ExpiresAt <= now ? OnlineRequestPhase.Expired
+        : AwaitsPayment(request) ? OnlineRequestPhase.AwaitingPayment
+        : OnlineRequestPhase.Waiting;
+
+    public static bool AwaitsPayment(OnlineRequest request) =>
+        request.PaymentMethod == OnlinePaymentMethod.Online && request.AuthorizedAt is null;
 }

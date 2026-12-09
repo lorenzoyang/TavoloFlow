@@ -91,8 +91,8 @@ export const createCoupon = (input: CouponInput, signal?: AbortSignal) =>
 export const deleteCoupon = (id: string, signal?: AbortSignal) =>
   write<OnlineSettings>(`/api/owner/online/coupons/${id}`, "DELETE", undefined, signal);
 
-// Online requests waiting for staff, oldest first. Now is the server's clock when it answered, so the
-// page counts the ten minutes on the server's time rather than the device's.
+// Online requests waiting for staff, the first to expire first. Now is the server's clock when it
+// answered, so the page counts the ten minutes on the server's time rather than the device's.
 export type OnlinePendingRequest = {
   id: string;
   number: number;
@@ -115,6 +115,8 @@ export type OnlinePendingRequest = {
   deliveryDistanceMeters: number | null;
   requestedPickupAt: string | null;
   availablePreparationMinutes: number[] | null;
+  // Paid online: the card hold is placed (requests still awaiting payment never appear here).
+  paid: boolean;
 };
 // Set while a delivery request waits: whoever accepts picks one of the restaurant's current fee bands,
 // judging the distance on the route drawn from its coordinates.

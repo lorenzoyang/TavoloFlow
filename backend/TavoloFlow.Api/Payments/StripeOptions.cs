@@ -12,6 +12,10 @@ public sealed class StripeOptions
 
     public string? PublicOrigin { get; set; }
 
+    // Development only: the signing secret `stripe listen --print-secret` prints, used for a restaurant
+    // that has no stored webhook secret (local connections create no webhook).
+    public string? DevelopmentWebhookSecret { get; set; }
+
     public string? WebhookUrl(Guid restaurantId) =>
         PublicOrigin is { } origin && origin.StartsWith("https://", StringComparison.Ordinal)
             ? $"{origin}/api/webhooks/stripe/{restaurantId}"
@@ -23,6 +27,17 @@ internal sealed class StripeOptionsValidator(IHostEnvironment environment)
 {
     public ValidateOptionsResult Validate(string? name, StripeOptions options)
     {
+        if (!string.IsNullOrEmpty(options.DevelopmentWebhookSecret))
+        {
+            if (!environment.IsDevelopment())
+                return ValidateOptionsResult.Fail(
+                    "Stripe:DevelopmentWebhookSecret is for local development only. Remove it here."
+                );
+            if (!options.DevelopmentWebhookSecret.StartsWith("whsec_", StringComparison.Ordinal))
+                return ValidateOptionsResult.Fail(
+                    "Set Stripe:DevelopmentWebhookSecret to the whsec_ secret that stripe listen prints."
+                );
+        }
         var origin = options.PublicOrigin;
         if (string.IsNullOrEmpty(origin) && !environment.IsProduction())
             return ValidateOptionsResult.Success;

@@ -170,7 +170,8 @@ public sealed class OnlineAbuseTests(PostgreSqlFixture database) : IClassFixture
                             NoPush,
                             SubmissionLimits,
                             NoVerification,
-                            Quotes
+                            Quotes,
+                            NoPayments(db, clock)
                         ).SubmitAsync(shop.Slug, Body(shop), source, default);
                         Assert.True(result.Created);
                         return "CREATED";

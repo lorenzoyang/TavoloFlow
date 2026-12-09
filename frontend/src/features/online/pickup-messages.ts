@@ -32,6 +32,8 @@ const zh = {
   recentLoading: "正在读取预约…",
   recentReadFailed: "暂时无法更新部分预约，仍可打开订单链接。",
   recentStatus: {
+    awaitingPayment: "待付款",
+    unpaid: "未付款",
     waiting: "待确认",
     expired: "已过期",
     rejected: "未接受",
@@ -104,6 +106,8 @@ export const pickupMessages: Record<Language, typeof zh> = {
     recentLoading: "Caricamento dei ritiri…",
     recentReadFailed: "Alcuni ritiri non si aggiornano. Puoi comunque aprire i link degli ordini.",
     recentStatus: {
+      awaitingPayment: "Da pagare",
+      unpaid: "Non pagato",
       waiting: "Da confermare",
       expired: "Scaduto",
       rejected: "Rifiutato",
@@ -175,6 +179,8 @@ export const pickupMessages: Record<Language, typeof zh> = {
     recentLoading: "Loading reservations…",
     recentReadFailed: "Some reservations couldn’t be updated. You can still open their links.",
     recentStatus: {
+      awaitingPayment: "Awaiting payment",
+      unpaid: "Not paid",
       waiting: "Awaiting confirmation",
       expired: "Expired",
       rejected: "Declined",

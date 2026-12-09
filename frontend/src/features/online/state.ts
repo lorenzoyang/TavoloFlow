@@ -421,9 +421,14 @@ export const routeUrl = ({ lat, lng }: Coordinates, address: string) =>
 
 // The banner above every staff page: nothing at zero, the count while customers can still order, and
 // a warning once the cap stops new orders.
-export function pendingBanner(count: number) {
+export function pendingBanner(items: readonly { paid: boolean }[]) {
+  const count = items.length;
   if (count <= 0) return null;
-  return { full: count >= MAX_WAITING_REQUESTS, count };
+  return {
+    full: count >= MAX_WAITING_REQUESTS,
+    count,
+    paid: items.filter((item) => item.paid).length,
+  };
 }
 
 // Waited and remaining time of a request on the server's clock. The list carries the server's now,

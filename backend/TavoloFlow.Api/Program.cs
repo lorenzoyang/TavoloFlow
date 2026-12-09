@@ -132,6 +132,8 @@ builder.Services.AddSingleton<IValidateOptions<StripeOptions>, StripeOptionsVali
 builder.Services.AddSingleton<StripeSecrets>();
 builder.Services.AddScoped<StripeClient>();
 builder.Services.AddScoped<StripeConnections>();
+builder.Services.AddScoped<OnlinePayments>();
+builder.Services.AddScoped<StripeWebhooks>();
 builder
     .Services.AddHttpClient(
         StripeClient.HttpClientName,
