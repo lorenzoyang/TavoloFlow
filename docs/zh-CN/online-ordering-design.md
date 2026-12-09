@@ -12,6 +12,7 @@
 > 2026-11-19：结账改为独立页面，远处地址也回答所在城镇，顾客页的弹层支持系统返回手势。
 > 2026-11-20 至 21 日：上线前实现了分档满额免配送费、预约自取和相关界面调整。
 > 2026-12-09：重新讨论在线支付，由“先接单、后付款”改为预授权，定稿为第五阶段（第 17 节），尚未实现。
+> 2026-12-09：在 Stripe 沙盒里完成第 12 步开头的实测，结论和要照做的差异记在第 12 节。
 
 顾客通过餐厅链接点单。自取可以尽快准备，也可以在餐厅开启预约时选择取餐时间。提供配送的餐厅也可以送货上门。
 员工或店主先检查再接单，即时订单随后进入厨房，预约单到备餐时间才进入厨房。
@@ -825,6 +826,39 @@
 - `922a1b2`、`6520053` 和 `a5999de` 增加分档免配送费，完善按门槛成组编辑、移除和手机端保存操作。规则见第 16 节。
 - `8a7de6c` 和 `ed28728` 增加预约自取，按备餐时间进入厨房，支持备餐前取消和近期预约。规则见第 6.4 节。
 - `7cc618d` 让店主选择最远可预约到明天还是 7 天内（`pickup_max_days_ahead`），并简化了取餐时间的选择；`ea5a96b` 让员工取消已接单的预约时可以选一个原因（售罄、来不及备餐、顾客要求），顾客在状态页看到。
+
+**第五阶段：在线支付（第 17 节，2026-12-09 定稿）**
+
+12. 平台连接 Stripe（含测试模式）、假 Stripe 服务、店主的付款方式设置。
+    **实测（2026-12-09）。** 在维护者的 Stripe 沙盒里用受限密钥直接调用 API（不经过 App）：建了两个手动扣款的付款页，
+    在浏览器里分别用 Visa 测试卡 4242 和要求 3D Secure 的 3155 付款，然后对第一笔扣款并部分退款，取消第二笔的冻结，
+    再临时建一个 webhook 并删掉。17.11 中要在测试模式里确认的前三点有了答案，另有几处实现时要照做：
+    - 授权时间取 `payment_intent.latest_charge.created`。3D Secure 那笔的付款意图在顾客点「Paga」时创建（17:16:52），
+      charge 在验证完成时创建（17:18:32，和点 Complete 的时间一致），`checkout.session.completed` 晚 1 秒；付款页本身没有完成时间。
+      charge 的 `payment_method_details.card.capture_before` 正好是授权后 7 天。读付款页时展开 `payment_intent.latest_charge`，
+      一次拿到状态、金额和授权时间。
+    - 冻结成功后付款页是 `status = complete`，`payment_status` 却仍是 `unpaid`；付款意图是 `requires_capture`，`amount_capturable` 等于金额。
+      17.4 的确认看付款页状态和付款意图，不看 `payment_status`。
+    - 受限密钥只要 4 项写权限（Stripe 后台的名称）：Charges and Refunds、Checkout Sessions、Payment Intents、
+      Webhook Endpoints（与 Event Destinations 同一项，后台标为敏感权限）。退款和 charge 是同一项，17.2 单列的 Refunds 不存在；
+      写权限包含读，所以不用另加读权限。付款页那一行用 `price_data` 内联，不需要 Products 或 Prices 权限。
+      沙盒的密钥也以 `rk_test_` 开头，对象上 `livemode` 为 false。
+    - 付款页必须填邮箱和持卡人姓名，账单国家预选为意大利，没有电话和地址。只允许 card 时页面上也有 Apple Pay 和 Link 按钮，
+      Link 会提议把卡保存在 Stripe。这些信息存在 Stripe（付款页的 `customer_details`、charge 的 `billing_details`），
+      服务器读付款页时也会收到，不保存、不记日志。17.10 的隐私段落要写邮箱、姓名和国家；是否隐藏 Link 留到第 13 步决定。
+    - 页面顶部显示 Stripe 账户的公开名称和「Sandbox」标记，所以那一行写“订单 #12”就够，不用加餐厅名（与 17.1 一致）。
+    - 账户默认的 API 版本是 `2026-11-18.endive`。它不再接受 `payment_method_types`，只用银行卡要写 `allowed_payment_method_types[]=card`。
+      所有调用固定 `Stripe-Version`，创建 webhook 时传同一个 `api_version`，回调内容就不随账户升级而变。
+      创建付款页时还没有付款意图（`payment_intent` 为空），顾客提交付款时才生成。
+    - 付款页最短仍是 30 分钟（20 分钟被拒，29 分钟因余量能过），35 分钟不变。
+    - 防重复键按接口区分：同一个键用到另一个接口直接返回 `idempotency_error`。所以 17.4、17.5、17.7 的“防重复键用请求 ID”
+      改为带前缀，如 `checkout:`、`capture:`、`cancel:`、`refund:` 加对应的 ID。同一个键参数不同也报错，第一次因参数错误失败后也一样，
+      所以重取付款页的全部参数（失效时间、金额、语言、单号）都取自请求行，不重新计算。重复扣款或退款原样返回第一次的结果；
+      换新键再扣返回 `payment_intent_unexpected_state`，不会扣第二次。Stripe 文档说防重复键至少保存 24 小时（未实测），
+      关单退款可能隔很久才重试，所以建议退款前先读 charge 的 `amount_refunded`。
+    - 取消冻结后付款意图是 `canceled`，charge 仍是 `captured: false`、没有退款记录。后台任务按付款意图的状态判断冻结是否已解除。
+    - webhook 的签名密钥只在创建的响应里出现，之后读不到。创建结果未知时，按地址找到这家店的旧 webhook，删掉后再建。
+    - 还没确认：手机上 Apple Pay、Google Pay 跳回状态页（第 15 步用真实域名测）；17.11 中会计的问题。
 
 ## 13. 文档同步范围
 
