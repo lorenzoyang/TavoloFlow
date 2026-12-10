@@ -123,6 +123,7 @@ docker compose -f demo/compose.yaml up -d --build
 - **规则和生产环境一致。** 迁移由一个明确的步骤执行，而不是 API 启动时自动执行。`database` 网络是 `internal` 的，`web` 的端口只发布在 `127.0.0.1` 上：局域网里访问不到演示。主要区别是 API 运行在 Development 环境，`--seed-demo` 只能在这个环境下运行。
 - **数据只导入一次。** 如果数据库里已经有餐厅或管理员，`--seed-demo` 什么都不做，并在日志里说明：它绝不会覆盖你的修改。所有数据在一个事务里导入，照片走的是和真实上传相同的处理流程（`MenuImages`）。
 - **二维码使用你打开的地址。** 演示前端编译时 `VITE_PUBLIC_BASE_URL` 为空，所以二维码链接取浏览器当前的源，包括端口。
+- **在线付款默认关闭，但可以试。** 演示餐厅都没有连接 Stripe。演示给 API 设置了 `Stripe__PublicOrigin=http://127.0.0.1:8080`，顾客付款后 Stripe 把他们送回这个地址，所以只有用默认的 8080 端口时才能走通。HTTP 下不会创建付款通知（webhook）：冻结在顾客回到订单页时记下（见「试用在线付款（Stripe 沙盒）」）。
 
 ### 管理
 
@@ -355,6 +356,36 @@ dotnet test TavoloFlow.slnx --filter 'FullyQualifiedName~OnlineDeliveryQuoteTest
 dotnet user-secrets remove 'Geoapify:ApiKey' --project backend/TavoloFlow.Api
 ```
 
+### 试用在线付款（Stripe 沙盒）
+
+在线付款使用每家餐厅自己的 Stripe 账户。在本地有一个免费的 Stripe 账户就够了：它的**沙盒**不会动真钱。在沙盒后台打开 **Developers → API keys → Create restricted key**，把 Checkout Sessions、Payment Intents、Charges and Refunds 和 Webhook Endpoints 设为 Write，其余保持 None。密钥以 `rk_test_` 开头。
+
+以管理员身份，在开发餐厅的详情页打开 **「在线付款」→「连接」**，粘贴密钥。分区显示「已连接 · 测试模式」，付款通知一栏显示「未创建」：这是正常的，因为 Stripe 访问不到 `localhost`。餐厅要先开通线上点单，见「试用线上点单」。然后以店主身份，在 **线上点单设置 →「付款方式」** 里选 **「两者都可」**，点 **「保存付款方式」**。
+
+在顾客页面结账时选 **「在线付款」**，点 **「去付款 …」**。在 Stripe 页面上用测试卡 `4242 4242 4242 4242`，或者用 `4000 0025 0000 3155` 试 3D Secure，有效期填任意将来的日期，CVC 随意；Stripe 还会要求填写邮箱和姓名。回到订单页后，浏览器请服务器核对付款，服务器记下冻结：所以没有 webhook 也能走通。员工看到这一单带「已付款」标签，接单时扣款。被拒的单约一分钟内解除冻结；取消一道菜后关单，会退回这道菜的钱。
+
+要连 webhook 一起试，需要 [Stripe CLI](https://docs.stripe.com/stripe-cli)。先 `stripe login`，然后执行一次：
+
+```bash
+dotnet user-secrets set 'Stripe:DevelopmentWebhookSecret' "$(stripe listen --print-secret)" --project backend/TavoloFlow.Api
+```
+
+之后在用 `http` 配置启动的 API 旁边，把事件转发给这家餐厅；餐厅 ID 在管理员端详情页的地址里：
+
+```bash
+stripe listen --events checkout.session.completed --forward-to http://localhost:5093/api/webhooks/stripe/餐厅ID
+```
+
+这时付款后直接关掉标签页、不回订单页，几秒后员工也能看到这一单。CLI 的密钥每次启动都相同；API 只在 Development 环境、并且只对没有保存付款通知密钥的餐厅使用它。
+
+集成测试不调用 Stripe，由一个模拟服务代替。只运行付款相关的测试：
+
+```bash
+dotnet test TavoloFlow.slnx --filter 'FullyQualifiedName~Stripe|FullyQualifiedName~Payment'
+```
+
+结束时，把测试单处理完或等它们超时，再点 **「断开」**：还有未完成的款项时会被拒绝，放弃的付款页在提交后 35 分钟内都算。沙盒里剩下的冻结七天后会自动失效。
+
 ## 第 3 部分：测试与检查
 
 ### 后端
@@ -489,6 +520,8 @@ New-NetFirewallRule -DisplayName "TavoloFlow Dev 5173" -Direction Inbound -Actio
 
 其他功能都正常。比如订单 ID 用 `crypto.getRandomValues` 生成，正是因为它和 `crypto.randomUUID` 不同，没有 HTTPS 也能用（[`lib/ids.ts`](../../frontend/src/lib/ids.ts)）。
 
+在线付款可以试，但要注意一点：付款后 Stripe 把顾客送回 `Stripe:PublicOrigin`，开发时是 `http://localhost:5173`，手机上打不开。要在手机上付款，用你的 IP 启动 API，例如 `Stripe__PublicOrigin=http://192.168.1.36:5173 dotnet run --project backend/TavoloFlow.Api --launch-profile http`：Stripe 也接受局域网里的 HTTP 地址。
+
 要在 Android 手机上试 PWA，有个小技巧：开启 USB 调试，用 `chrome://inspect` 的端口转发，让手机打开预览构建的 `localhost:4173`，而 `localhost` 算作安全上下文（见 [`pwa.md`](../reference/pwa.md)）。这样也能在手机锁屏时测试推送通知，密钥按「实用信息」里的方法配置。iPhone 只给添加到主屏幕的应用发通知，它和最终测试都需要[自托管](self-hosting.md)提供的真正 HTTPS。
 
 ### 清理
@@ -520,6 +553,7 @@ Remove-NetFirewallRule -DisplayName "TavoloFlow Dev 5173"
 | 桌台页面显示「餐厅服务尚未由平台启用或已被暂停」            | 餐厅处于暂停状态：由管理员用「启用服务」启用                                                                                                                                                   |
 | 没有「线上」标签，首页也没有「线上点单设置」                | 餐厅没有开通线上点单：由管理员先设置链接，再在「功能」里打开「线上点单」（见「试用线上点单」）                                                                                                 |
 | 结账时配送总是显示价目表，而不是配送费 | 检查本地密钥里的 `Geoapify:ApiKey`（改完重启 API）、餐厅的坐标和档位，以及地址有没有门牌号。Geoapify 返回错误时，API 日志会记下 HTTP 状态码。 |
+| 用测试卡付了款，员工却看不到这一单 | 回到订单页：页面会自己核对付款。不想回去时，按「试用在线付款（Stripe 沙盒）」启动 `stripe listen`。如果「付款方式」里的线上选项是灰的，说明平台还没有连接 Stripe。 |
 | 线上点单页面只能看菜单                                      | 线上点单设置页的状态会说明原因：没填电话或营业时间、已暂停、营业时间外，或者等待接单的订单太多；营业时间按餐厅的时区计算                                                                       |
 | 已开启验证，但确认页不出现组件 | 确认变量设置在 API 进程上，使用 `Turnstile__*` 而非只在根目录 `.env` 或前端里填写；重启 API、刷新顾客页。开发与 Demo 默认关闭验证。 |
 | API 报 Turnstile 配置错误，或者测试验证一直失败 | 核对测试密钥是否为官方表中的对应类型，且环境为 Development；真实密钥还必须设置 `Turnstile__Hostname`，与浏览器访问的主机名和面板配置一致。 |

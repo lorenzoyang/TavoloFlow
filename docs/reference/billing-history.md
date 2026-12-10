@@ -3,7 +3,9 @@
 OWNER confirms offline collection in `/staff/orders` or the selected Floor visit. The bills page lists
 every ACTIVE session: dine-in visits and accepted online orders. STAFF can read an active bill on Floor
 and close qualifying EMPTY/VOIDED visits. Closed history at `/staff/history` is
-OWNER-only. The system records confirmation of offline payment, not a payment transaction.
+OWNER-only. The system records confirmation of offline payment, not a payment transaction. An online
+order paid online was charged when staff accepted it, through the restaurant's own Stripe account; its
+closure records the handover and the refund due, which the payment settlement pays back.
 
 ## APIs and permissions
 
@@ -102,10 +104,10 @@ reading totals/counts/orders, but multiple page requests are not one frozen data
 
 | Reason  | Preconditions                                                                                                                                              | Actor       |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| PAID    | Positive receivable, no NEW lines, matching version/amount, confirmed offline collection                                                                   | OWNER       |
+| PAID    | Positive receivable, no NEW lines, matching version/amount, confirmed offline collection (a prepaid bill: confirmed handover, nothing to collect)        | OWNER       |
 | EMPTY   | No orders of any status, zero amount, matching version and guests-left confirmation                                                                        | STAFF/OWNER |
 | VOIDED  | At least one order and every line CANCELLED, zero amount, matching version and guests-left confirmation                                                    | STAFF/OWNER |
-| NO_SHOW | Online sessions only (`SESSION_NOT_ONLINE` otherwise); PAID's conditions and the customer-did-not-collect confirmation; records the uncollected receivable | OWNER       |
+| NO_SHOW | Online sessions only (`SESSION_NOT_ONLINE` otherwise); PAID's conditions and the customer-did-not-collect confirmation; records the uncollected receivable (a prepaid bill keeps it and refunds only cancelled dishes) | OWNER       |
 
 A zero amount alone is insufficient for VOIDED. A visit that ever received an order cannot use EMPTY,
 so an online session, which always has its order, never closes as EMPTY, and a zero online bill closes
@@ -232,13 +234,17 @@ Sources: [BillingController](../../backend/TavoloFlow.Api/Controllers/BillingCon
 [bill hook](../../frontend/src/features/billing/useBill.ts),
 [closure hook](../../frontend/src/features/billing/useClosure.ts),
 [delivery fee hook](../../frontend/src/features/billing/useDeliveryFee.ts),
-[pending markers](../../frontend/src/lib/usePendingMarkers.ts).
+[pending markers](../../frontend/src/lib/usePendingMarkers.ts),
+[refund settlement](../../backend/TavoloFlow.Api/Payments/StripeSettlement.cs).
 
 Tests: [billing integration](../../backend/TavoloFlow.Api.Tests/BillingTests.cs),
 [online bills and the delivery fee](../../backend/TavoloFlow.Api.Tests/OnlineStaffTests.cs),
-[prepaid bills](../../backend/TavoloFlow.Api.Tests/OnlinePaymentCaptureTests.cs) and
+[prepaid bills](../../backend/TavoloFlow.Api.Tests/OnlinePaymentCaptureTests.cs),
+[closure refunds](../../backend/TavoloFlow.Api.Tests/StripeSettlementTests.cs) and
 [frontend confirmation/recovery and delivery amounts](../../frontend/tests/billing.test.ts).
 Manual checks: NEW blocks checkout; a concurrent addition invalidates a frozen amount; distinct zero
 closures; lost checkout response followed by GET-only recovery; guest invalidation; multi-page bills;
-DST/history filters; catalog deletion preserving snapshots; two owners confirming the same closure.
+DST/history filters; catalog deletion preserving snapshots; two owners confirming the same closure;
+a prepaid bill with a cancelled dish shows the refund before closure, then "Refund pending" until
+Stripe's refund and "Refunded to the customer" after it.
 Use an isolated database. These are verification scenarios, not a current-version execution record.

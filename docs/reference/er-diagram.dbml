@@ -1,7 +1,7 @@
 Project TavoloFlow_MVP_V1 {
   database_type: 'PostgreSQL'
   Note: '''
-    TavoloFlow has 23 tables, one menu per restaurant and offline service subscriptions.
+    TavoloFlow has 24 tables, one menu per restaurant and offline service subscriptions.
     Credential versions revoke account tickets; subscription_version guards
     service administration and bill_version guards session bill confirmation.
     No join-code/QR reset in V1; closing a session invalidates guest cookies.
@@ -241,6 +241,8 @@ Table online_requests {
     One online submission, with no status column: accepted (accepted_at),
     rejected (rejected_at), waiting (neither, now < expires_at) or expired
     (neither, now >= expires_at), always with now from TimeProvider.
+    An online payment awaits its payment until authorized_at and only then
+    waits for staff; the settlement releases or refunds what ended unaccepted.
     Only acceptance creates the session, its single order and the order items,
     copied from lines; expired and rejected requests never do.
     lines.menuItemId is not a foreign key.

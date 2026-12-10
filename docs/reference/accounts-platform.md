@@ -214,14 +214,14 @@ keeps at least one service on (`ck_restaurant_services`) and a link whenever onl
 | Rule             | Contract                                                                                                                                                                             |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Services write   | Both target values; takes restaurant UPDATE, so it waits for opening/joining/ordering SHARE locks. Turning a service on needs no check                                               |
-| Open work        | Turning dine-in off while an ACTIVE dine-in session exists, or online off while a request is waiting or an online session is ACTIVE, returns `SERVICE_HAS_OPEN_WORK` (409)           |
+| Open work        | Turning dine-in off while an ACTIVE dine-in session exists, or online off while a request is undecided (waiting for staff or awaiting its online payment) or an online session is ACTIVE, returns `SERVICE_HAS_OPEN_WORK` (409) |
 | Invalid services | Both off, a missing value or online without a link returns `VALIDATION_FAILED`                                                                                                       |
 | Link format      | 3–40 lowercase letters, digits and hyphens, no hyphen at either end (`InputRules.IsSlug`, `ck_restaurant_slug`); otherwise `VALIDATION_FAILED`                                       |
 | Link uniqueness  | Global (`uq_restaurant_slug`); a taken link returns `SLUG_CONFLICT` (409) on creation or change                                                                                      |
 | Link change      | Single-column update; the old `/r/{slug}` and its printed QR codes stop working at once, table QR codes stay valid. The link is never cleared, so turning online back on restores it |
 | Accepting orders | `ordering_enabled` belongs to dine-in only; the services write leaves it untouched                                                                                                   |
 
-The restaurant's own online settings (public phone, hours, pause) are in
+The restaurant's own online settings (public phone, hours, pause, delivery, coupons and payment mode) are in
 [online ordering](online-ordering.md). Both writes log the actor, use the usual management pending marker and sit behind the
 management confirmation dialog, which spells out the consequences. Without dine-in, opening, guest joining,
 guest code reads and QR orders return `DINE_IN_NOT_OFFERED` (409), and so does turning accepting-orders
@@ -330,7 +330,7 @@ changed it. A fresh reset requires another human confirmation against the latest
 Secret-bearing management writes use direct promises instead of Query/Mutation caches. Temporary
 passwords stay in component memory and clear on hiding, navigation, identity change or dismissal.
 Pages discard late results after lifecycle/identity changes. Subscription writes use a different
-[version-based recovery policy](restaurant-subscriptions.md#concurrency-and-unknown-results).
+[version-based recovery policy](restaurant-subscriptions.md#dates-amounts-and-collection).
 
 ## Verification entry points
 
@@ -341,7 +341,7 @@ Pages discard late results after lifecycle/identity changes. Subscription writes
   [Stripe connection tests](../../backend/TavoloFlow.Api.Tests/StripeConnectionTests.cs) and
   [pending payment tests](../../backend/TavoloFlow.Api.Tests/PendingPaymentsTests.cs), against
   the offline [fake Stripe](../../backend/TavoloFlow.Api.Tests/FakeStripeService.cs).
-- Frontend: [platform recovery tests](../../frontend/tests/platform.test.ts),
+- Frontend: [platform recovery and Stripe key tests](../../frontend/tests/platform.test.ts),
   [language/query-scope tests](../../frontend/tests/lib.test.ts) and
   [theme tests](../../frontend/tests/theme.test.ts).
 - Manual: log into Store and Platform in one browser; change/reset credentials from another device;

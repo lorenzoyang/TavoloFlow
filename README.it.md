@@ -6,7 +6,8 @@ Un'app di ordinazione al tavolo tramite QR per piccoli ristoranti, da installare
 che accetta anche ordini online da ritirare o da consegnare. I clienti scansionano il QR del tavolo e
 ordinano dal telefono; chi non è al ristorante ordina dal link del locale, e lo staff accetta ogni
 ordine online prima che arrivi in cucina. Cucina e pass vedono i piatti appena arrivano; il titolare
-chiude il conto dopo aver incassato alla cassa, al ritiro o alla consegna.
+chiude il conto dopo aver incassato alla cassa, al ritiro o alla consegna. Gli ordini online si possono
+anche pagare con la carta, sull'account Stripe del ristorante.
 
 [![CI](https://github.com/lorenzoyang/TavoloFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/lorenzoyang/TavoloFlow/actions/workflows/ci.yml)
 [![Licenza: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
@@ -23,8 +24,9 @@ dimostrativo con gli ordini disattivati, solo da sfogliare. Per provare tutta l'
 Tutte le interfacce (cliente, staff, amministratore) sono in italiano, inglese e cinese. L'area staff
 si installa come PWA su telefoni e tablet della cucina, e può ricevere le notifiche a schermo
 bloccato dei nuovi ordini online. L'area amministratore si installa come PWA per ricevere gli avvisi
-di rinnovo a schermo bloccato. L'app non gestisce pagamenti online e non sostituisce il registratore
-di cassa.
+di rinnovo a schermo bloccato. Il pagamento online è facoltativo: l'importo resta bloccato sulla carta
+del cliente e viene addebitato solo quando lo staff accetta l'ordine, sull'account Stripe del
+ristorante stesso. L'app non sostituisce il registratore di cassa.
 
 ## Cosa fa
 
@@ -36,12 +38,13 @@ di cassa.
   il costo prima di ordinare. Altrimenti vedono
   il listino per distanza e il ristorante conferma il costo quando accetta. Se il calcolo trova
   l'indirizzo fuori zona, la cassa blocca la consegna. I clienti possono usare un codice per uno
-  sconto percentuale sui piatti, pagare al ritiro o alla consegna e seguire l'ordine dalla pagina di
-  stato.
+  sconto percentuale sui piatti, pagare al ritiro o alla consegna oppure online con la carta, se il
+  ristorante lo offre, e seguire l'ordine dalla pagina di stato.
 - **Lo staff** apre i tavoli e prende le ordinazioni in Sala anche quando gli ordini via QR sono in pausa.
   Segue gli ordini in Cucina (raggruppati per piatto o per ordine,
   con un avviso sonoro e le categorie filtrate per schermo) e segna i piatti serviti dal Pass. Accetta
-  o rifiuta gli ordini online. Per gli ordini da preparare subito sceglie il tempo previsto e per un
+  o rifiuta gli ordini online; quelli già pagati online portano l'etichetta «Pagato» e vengono
+  addebitati quando li accetta. Per gli ordini da preparare subito sceglie il tempo previsto e per un
   ritiro programmato quando iniziare a prepararlo. Per le consegne senza preventivo sceglie anche
   la fascia. Finché ci sono ordini da accettare un banner suona in ogni pagina dello staff,
   e i dispositivi che le attivano ricevono anche le notifiche a schermo bloccato.
@@ -51,15 +54,16 @@ di cassa.
   l'incasso e consulta lo storico dei conti. Per gli ordini online imposta telefono, orari, preavviso
   per il ritiro programmato e regole di consegna. Ogni fascia di distanza può avere una soglia per la
   consegna gratuita, calcolata sui piatti dopo lo sconto. L'ordine minimo facoltativo vale per tutte
-  le consegne. Il titolare crea i codici sconto, corregge il costo di
-  consegna e chiude gli ordini ritirati o consegnati. Nella Home vede gli avvisi di abbonamento del
+  le consegne. Il titolare crea i codici sconto, sceglie come pagano i clienti online, corregge il
+  costo di consegna e chiude gli ordini ritirati o consegnati; se c'è qualcosa da rimborsare, il
+  rimborso parte da solo. Nella Home vede gli avvisi di abbonamento del
   proprio ristorante e può confermarne la lettura.
 - **L'amministratore della piattaforma** crea i ristoranti e i loro account, sceglie il tema di colori
   di ogni ristorante, attiva per ognuno l'ordinazione al tavolo con QR e gli ordini online con il loro
-  link. Imposta il canone mensile, registra anche più mesi in un unico periodo e conferma il pagamento
+  link, e collega l'account Stripe del ristorante per il pagamento online. Imposta il canone mensile, registra anche più mesi in un unico periodo e conferma il pagamento
   ricevuto fuori dall'app.
 
-Non ci sono stampa delle comande, pagamenti online, divisione del conto, gestione del magazzino,
+Non ci sono stampa delle comande, pagamento online al tavolo, divisione del conto, gestione del magazzino,
 programmi fedeltà né piattaforme di consegna esterne. Le consegne partono appena possibile. I
 [requisiti del prodotto](docs/reference/product-requirements.md), in inglese, descrivono tutto il
 perimetro.
@@ -136,6 +140,9 @@ flowchart LR
   C["Caddy<br>HTTPS e file della SPA"] -->|"/api/*"| A["API ASP.NET Core"]
   A --> D[("PostgreSQL")]
   A --> K["Chiavi di Data Protection"]
+  O -.->|"pagamento online"| T["Stripe"]
+  A --> T
+  T -->|"webhook"| C
 ```
 
 Una single-page app React e un'API ASP.NET Core condividono un'unica origine HTTPS dietro Caddy:
@@ -144,7 +151,8 @@ di utenti, e il percorso della richiesta decide quale cookie usare: `/api/public
 tavolo e online, `/api/platform` per gli amministratori, tutto il resto per lo staff del ristorante.
 L'API invia anche le notifiche a schermo bloccato attraverso i servizi push dei browser e, se
 configurati, calcola il costo di consegna con Geoapify e verifica gli ordini online con Cloudflare
-Turnstile.
+Turnstile. Per il pagamento online usa l'account Stripe di ogni ristorante: crea la pagina di
+pagamento, addebita all'accettazione, sblocca e rimborsa.
 
 Quasi tutte le scelte di progettazione rispondono a due domande: cosa succede quando due persone fanno
 qualcosa nello stesso momento, e cosa succede quando la rete cade a metà di una scrittura? Le

@@ -7,6 +7,7 @@ Feature documents describe implementation contracts; migrations define the deplo
 
 Qiao TavoloFlow is a dine-in QR ordering system for small restaurants.
 Guests order from their phones, staff operate the floor and kitchen, and owners confirm offline payment.
+Restaurants can also take pickup and delivery orders online, optionally paid by card through their own Stripe account.
 The system supports multiple restaurants within one deployment.
 
 The business application and API share one public HTTPS origin, for example `https://app.example.com`.
@@ -19,8 +20,8 @@ The technical project name, namespaces and internal identifiers remain TavoloFlo
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Guest                  | Browse without an account; join the current visit; order and view that table's submitted orders                                           |
 | STAFF                  | Open visits, manage incoming work, mark dishes served, toggle availability/ordering, read active bills and close qualifying zero bills    |
-| OWNER                  | All staff capabilities plus menu/table maintenance, payment confirmation, closed history, staff password reset and subscription reading   |
-| Platform administrator | Create/manage restaurants and store accounts, turn services on, select themes/join-code policy, manage service periods and fee collection |
+| OWNER                  | All staff capabilities plus menu/table maintenance, payment confirmation and mode, closed history, staff password reset and subscriptions |
+| Platform administrator | Create/manage restaurants and store accounts, turn services on, connect Stripe, select themes/join-code policy, manage periods and fees   |
 
 Each restaurant has at most one shared OWNER and one shared STAFF account.
 Multiple devices may use the same account; individual employee/device sessions are not managed.
@@ -35,10 +36,12 @@ Their language is a shared device preference; guests choose separately for each 
 The platform creates a suspended restaurant with ordering off and both store accounts atomically,
 choosing its services: QR dine-in, online ordering or both, with a readable online link
 when online ordering is on. Restaurants without dine-in have no floor or tables. Online ordering covers
-immediate or scheduled pickup and restaurant-run delivery, paid on collection or delivery. Staff
-accept each order first. Scheduled pickup enters the kitchen at the preparation time selected by
-staff. Staff devices can turn on lock-screen notifications of new orders
-(see [online ordering](online-ordering.md)).
+immediate or scheduled pickup and restaurant-run delivery, paid on collection or delivery or, where
+the owner chooses it, online: the card is held at checkout and charged only when staff accept, into
+the restaurant's own Stripe account, which the platform connects (see
+[online ordering](online-ordering.md#online-payment)). Staff accept each order first. Scheduled
+pickup enters the kitchen at the preparation time selected by staff. Staff devices can turn on
+lock-screen notifications of new orders (see [online ordering](online-ordering.md)).
 Temporary passwords are shown only in the successful response.
 The owner changes the initial password, prepares menu/allergens and creates tables with fixed QR codes.
 The platform activates service; staff explicitly enable ordering.
@@ -162,14 +165,17 @@ Stale or unsynchronized screens block writes; arrival sounds are subject to brow
 
 Staff can read the complete active bill; only the owner confirms offline collection.
 The system records that confirmation and cannot verify the actual transfer of money.
+An online order paid by card was charged on acceptance; its closure records the handover and any
+refund due (cancelled dishes, or everything for a voided bill), which the server makes through Stripe.
 The confirmation freezes the visit, bill version and amount; polling cannot silently replace them.
 The server recomputes and compares the bill atomically before closing.
 
-| Reason | Conditions                                                                                      | Role        |
-| ------ | ----------------------------------------------------------------------------------------------- | ----------- |
-| PAID   | Positive receivable, no NEW lines, matching version/amount, owner confirms collection           | OWNER       |
-| EMPTY  | No orders ever placed, zero amount, matching version, guests confirmed gone                     | STAFF/OWNER |
-| VOIDED | Existing orders with every line CANCELLED, zero amount, matching version, guests confirmed gone | STAFF/OWNER |
+| Reason  | Conditions                                                                                      | Role        |
+| ------- | ----------------------------------------------------------------------------------------------- | ----------- |
+| PAID    | Positive receivable, no NEW lines, matching version/amount, owner confirms collection           | OWNER       |
+| EMPTY   | No orders ever placed, zero amount, matching version, guests confirmed gone                     | STAFF/OWNER |
+| VOIDED  | Existing orders with every line CANCELLED, zero amount, matching version, guests confirmed gone | STAFF/OWNER |
+| NO_SHOW | Online orders only: PAID's conditions, the customer did not collect or refused the delivery     | OWNER       |
 
 Closure stores the final amount/time/reason and clears the encrypted code atomically.
 It also marks remaining unserved READY lines served; delivery is not a prerequisite for closing.
@@ -186,7 +192,7 @@ Payment never shifts agreed dates; renewals add periods.
 Paid agreements are immutable. The owner acknowledges billing notices in the app. Administrators can receive consolidated renewal reminders through the administrator PWA.
 Expiry and unpaid reminders warn without automatically suspending service or disabling ordering.
 Owners read only their own subscription; STAFF and guests receive no contact or fee information.
-Permanent deletion requires a suspended restaurant and removes all its tenant data after confirmation.
+Permanent deletion requires a suspended restaurant without pending online payments and removes all its tenant data after confirmation.
 
 ## Correctness and security boundaries
 
@@ -204,12 +210,13 @@ Permanent deletion requires a suspended restaurant and removes all its tenant da
 
 ## Out of scope
 
-Online payments/refunds, fiscal receipts, order printers, stock, third-party delivery platforms,
-reservations,
+Stripe Connect, payment methods other than cards and wallets on Stripe's page, online payment for QR
+dine-in, refunds issued from the app, fiscal receipts, order printers, stock, third-party delivery
+platforms, table reservations,
 membership and loyalty schemes, fixed-amount, per-customer or dine-in coupons, scheduled sales,
 all-you-can-eat rules, split bills and sales reports are outside this MVP.
 There is no shared cart, WebSocket delivery or offline business operation queue; push notifications
-are best-effort reminders of new online orders for staff devices and subscription renewals for administrator devices.
+are best-effort reminders of new online orders (once paid, for orders paid online) for staff devices and subscription renewals for administrator devices.
 There is no QR/code rotation, device-specific grant revocation, menu publishing workflow,
 staff entry of phone takeaway orders or complete audit-event history.
 The staff and administrator areas are installable PWAs. Guests and customers use the website.
@@ -232,6 +239,9 @@ The staff and administrator areas are installable PWAs. Guests and customers use
 | Deleted catalog rows                         | Historical names, prices, amounts and labels remain readable                          |
 | Account reset and expired cookies            | Old credentials rejected without disturbing unrelated identities                      |
 | Subscription edits and lost responses        | Version-protected changes, read-only recovery, reminders without automatic suspension |
+| Online payment held, rejected or expired     | Staff see only held payments; the hold is released, never charged                     |
+| Online payment accepted and closed           | Charged once on acceptance; closure refunds exactly the cancelled part, at most once  |
+| Stripe connection with payments pending      | Disconnection and deletion refused; only a key of the same Stripe account replaces it |
 
 Use real PostgreSQL integration tests for constraints and locking, pure frontend tests for recovery
 logic, and manual browser checks for the complete guest/staff flow. See the [documentation index](../README.md).

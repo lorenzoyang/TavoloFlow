@@ -6,7 +6,8 @@ A self-hostable QR table-ordering app for small restaurants, which can also take
 pickup or delivery. Guests scan the table's QR code and order from their phones; customers elsewhere
 order from the restaurant's own link, and staff accept each online order before it reaches the
 kitchen. The kitchen and the pass see the dishes as they arrive; the owner closes the bill after
-taking payment at the till, at pickup or on delivery.
+taking payment at the till, at pickup or on delivery. Online orders can also be paid by card, into
+the restaurant's own Stripe account.
 
 [![CI](https://github.com/lorenzoyang/TavoloFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/lorenzoyang/TavoloFlow/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
@@ -21,8 +22,9 @@ ordering turned off, for browsing only. To try the whole app, see the [quick dem
 
 Every interface (guest, staff, administrator) is available in English, Italian and Chinese. The staff
 area installs as a PWA on phones and kitchen tablets, and can show lock-screen notifications of new
-online orders. The administrator area installs as a PWA for lock-screen renewal reminders. The app
-does not process online payments and does not replace a fiscal cash register.
+online orders. The administrator area installs as a PWA for lock-screen renewal reminders. Online
+payment is optional: the amount is held on the customer's card and charged only when staff accept the
+order, into the restaurant's own Stripe account. The app does not replace a fiscal cash register.
 
 ## What it does
 
@@ -33,12 +35,13 @@ does not process online payments and does not replace a fiscal cash register.
   When checkout can calculate the fee for their address, they see it before ordering. Otherwise
   they see the price list by distance and the restaurant confirms the fee on acceptance. If the
   calculation finds the address is out of range, checkout blocks delivery. Customers can use a
-  coupon for a percentage off the dishes, pay on collection or delivery, and follow their order
-  on a status page.
+  coupon for a percentage off the dishes, pay on collection or delivery or online by card where the
+  restaurant offers it, and follow their order on a status page.
 - **Staff** open tables and take orders for guests on the Floor, even while guest QR ordering is paused.
   They follow orders in the Kitchen (grouped by dish or by order, with
   an alert sound and per-screen category filters), and mark dishes served on the Pass screen. They
-  accept or reject online orders, choosing the estimated time for immediate orders or when the
+  accept or reject online orders (those already paid online carry a "Paid" badge and are charged on
+  acceptance), choosing the estimated time for immediate orders or when the
   kitchen should start preparing a scheduled pickup. For deliveries without a quote they also choose
   the fee band. A banner rings on every staff page while orders wait, and devices that turn
   them on also get lock-screen notifications.
@@ -48,15 +51,16 @@ does not process online payments and does not replace a fiscal cash register.
   payment and browse the bill history. For online ordering they set the public phone, weekly hours,
   advance notice for scheduled pickup and delivery rules. Each distance band can waive its fee once
   the food subtotal after coupons reaches its threshold. A separate optional minimum applies to all
-  deliveries. Owners create coupon codes, correct delivery fees and
-  close collected or delivered orders. From Home, owners can read and acknowledge their restaurant's
+  deliveries. Owners create coupon codes, choose how online customers pay, correct delivery fees
+  and close collected or delivered orders; anything to refund is refunded automatically. From Home, owners can read and acknowledge their restaurant's
   subscription notices.
 - **Platform administrators** create restaurants and their accounts, choose each restaurant's color
-  theme, and turn QR dine-in and online ordering on for each restaurant with its online link. They set
+  theme, and turn QR dine-in and online ordering on for each restaurant with its online link, and
+  connect the restaurant's Stripe account for online payment. They set
   the monthly fee, register one or more months in a single period and confirm payments received
   outside the app.
 
-There are no order printers, online payments, split bills, stock management, loyalty programmes or
+There are no order printers, online payment at the table, split bills, stock management, loyalty programmes or
 third-party delivery platforms. Deliveries are prepared as soon as possible. The
 [product requirements](docs/reference/product-requirements.md) describe the full scope.
 
@@ -131,6 +135,9 @@ flowchart LR
   C["Caddy<br>HTTPS and SPA files"] -->|"/api/*"| A["ASP.NET Core API"]
   A --> D[("PostgreSQL")]
   A --> K["Data Protection keys"]
+  O -.->|"online payment"| T["Stripe"]
+  A --> T
+  T -->|"webhook"| C
 ```
 
 A React single-page app and an ASP.NET Core API share one HTTPS origin behind Caddy, so there is no
@@ -138,7 +145,9 @@ CORS and cookies never cross domains. One API process serves three kinds of user
 path decides which cookie identity applies: `/api/public` for guests and online customers,
 `/api/platform` for administrators, everything else for restaurant staff. The API also sends
 lock-screen notifications through the browsers' push services and, where configured, prices
-deliveries with Geoapify and checks online orders with Cloudflare Turnstile.
+deliveries with Geoapify and checks online orders with Cloudflare Turnstile. For online payment it
+uses each restaurant's own Stripe account: it creates the payment page, charges on acceptance,
+releases holds and makes refunds.
 
 Most design choices answer two questions: what happens when two people act at the same moment, and
 what happens when the network drops halfway through a write? The

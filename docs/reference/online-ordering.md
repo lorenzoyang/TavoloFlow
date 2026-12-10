@@ -8,7 +8,8 @@ the per-restaurant services and link, the restaurant's online settings, the data
 requests, the customer APIs (menu, submission, recovery and status), the customer pages, and the staff
 side: the pending banner and ringing, the online orders page, acceptance and rejection, and how
 accepted online orders appear in the kitchen, pass, bills and history, plus lock-screen push of new
-orders to staff devices.
+orders to staff devices and optional online payment by card hold through the restaurant's own Stripe
+account.
 
 ## Services and link
 
@@ -282,8 +283,9 @@ Online payment is built in steps 12–15 of design §17 (`docs/zh-CN/online-orde
 ([staff decisions](#staff-decisions)), releases the holds of orders that did not go ahead, refunds
 what a closed bill no longer charges ([payment settlement](#payment-settlement)) and keeps the Stripe
 connection while payments are pending ([pending payments](accounts-platform.md#pending-payments)).
-Step 15 (the privacy text, the guides and a full test-mode run on the real domain) remains before
-release. The platform connects the restaurant's own Stripe account
+Step 15 added the privacy text and the guides; its last part, a full test-mode run on the real domain
+with a demo restaurant, follows the release, and no restaurant connects a live key before it passes.
+Until a restaurant chooses otherwise every restaurant stays `OFFLINE_ONLY`. The platform connects the restaurant's own Stripe account
 ([accounts and platform](accounts-platform.md#stripe-connection)); the OWNER then chooses how
 customers pay for online orders.
 
@@ -605,6 +607,7 @@ with `Retry-After`, the ordinary error envelope and `Cache-Control: no-store`.
 | `ContextChecksPerIpPerMinute` | 120 |
 | `CouponChecksPerIpPerTenMinutes` | 30 |
 | `QuotesPerIpPerTenMinutes` | 10 |
+| `PaymentChecksPerIpPerTenMinutes` | 30 |
 
 Configure these through normal .NET configuration, for example
 `OnlineRateLimits__MaxWaitingPerIp=5` on the API process. With production Compose, pass an override
@@ -1027,6 +1030,27 @@ contact data is deleted by the restaurant's next successful online submission on
 passed, and backup copies remain for at most 7 more days (`deploy/backup.sh` keeps seven days). No
 scheduled cleanup is implemented; whether to add one is left to the pre-release privacy review.
 
+An online payment section follows map services and is always shown, like the other two, opening
+with "when the restaurant offers online payment and you choose it". It says the customer pays on
+Stripe's page (a card, Apple Pay or Google Pay) and the full card number and security code go only
+to Stripe; that the page asks for an email, the cardholder's name and the billing country, and
+Stripe also processes the IP address and browser and device details to complete the payment and
+prevent fraud; that TavoloFlow sends Stripe only the amount, one "Order #12" line, the page
+language, the request's random ID and the return addresses (the parameters `StripeClient` sends:
+never name, phone, address or dishes); that the money goes to the restaurant's own Stripe account,
+where the restaurant sees the payment with the email, cardholder name, card brand and last four
+digits, and Stripe emails a receipt if the restaurant turned receipts on; that the order keeps the
+payment method, amount, Stripe's payment ID and the hold, capture, release and refund times as the
+restaurant's records, but not the email or name typed on Stripe's page (the server never reads
+`customer_details`); and that Stripe processes this under its own privacy policy, possibly outside
+the EU, relying by its own account on the EU-U.S. Data Privacy Framework or standard contractual
+clauses. The summary adds that the card number is typed only on Stripe's page; collected data,
+purposes ("hold, capture and refund") and retention ("online payments also keep Stripe's payment
+ID") point to the section. The text states facts only: Stripe's legal role, whether it belongs in
+the restaurant's data processing agreement, the legal basis of the payment and of Stripe's own
+fraud checks, the transfer wording, keeping the payment ID and the no-refund-after-acceptance
+wording at checkout are questions for the pre-release privacy review.
+
 The global lock order is restaurant → table → session, restaurant → menu item, restaurant → online
 request, and restaurant → submission advisory lock → daily counter. Submission advisory locks are
 transaction-scoped and release on commit or rollback.
@@ -1186,18 +1210,23 @@ shows the dishes and the fee apart (the fee struck through once every dish is ca
 link and doorbell notes, and lets OWNER correct the fee before closure
 (`PATCH /api/owner/sessions/{id}/delivery-fee`, see
 [billing](billing-history.md#delivery-fee-correction)). Online orders close through the existing
-paths: PAID ("collected, check payment"; for delivery "delivered, check payment") and VOIDED (after
+paths: PAID ("collected, check payment"; for delivery "delivered, check payment"; a prepaid bill reads
+"Collected" or "Delivered" with nothing to collect) and VOIDED (after
 telling the customer), plus `NO_SHOW` ("customer didn't come"; for delivery "not delivered": refused
 or unreachable), OWNER-only through
 `POST /api/owner/sessions/{id}/close-no-show` with PAID's conditions (see
 [billing](billing-history.md#closure-conditions-and-transaction)); an online session always has its
-order, so EMPTY returns `SESSION_HAS_ORDERS`. Closed online
+order, so EMPTY returns `SESSION_HAS_ORDERS`. A prepaid bill's fee cannot be corrected
+(`SESSION_PREPAID`), and every closure of a prepaid bill stores the refund due, the payment less the
+final bill, which the [payment settlement](#payment-settlement) pays back (see
+[billing](billing-history.md#bill-responses)). Closed online
 orders appear in history as "Pickup #12" or "Delivery #12", with `NO_SHOW` worded by channel; the
 table filter does not match them.
 
 ## Lock-screen push
 
-Staff devices can receive a system notification for every new online request, so a locked phone or
+Staff devices can receive a system notification for every new online request (one paid online once
+its hold is recorded, see below), so a locked phone or
 a backgrounded app still hears about it; the page's own polling and ringing stay unchanged. Push is a
 reminder only: a lost notification is acceptable and nothing depends on delivery.
 
