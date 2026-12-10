@@ -400,10 +400,32 @@ intent, so the GET recovery finds the request `AWAITING` and the cart (also the 
 offers "Continue paying X €" (the payment check, then the page) and "Change order", which frees the
 intent and keeps the dishes; the unpaid request lapses on its own, and a payment still made on its
 page counts. `AUTHORIZED` clears the cart without leaving the menu, `LAPSED` frees the intent and says
-the order never reached the restaurant. `ordering-context` also returns `awaitingPayment`, this
-browser's latest request still awaiting payment; it blocks nothing, and the menu offers to continue
-paying or view it unless it is the cart's own or one given up on in this tab. The menu's "order in
-progress" link skips orders awaiting payment.
+the order never reached the restaurant. Both ways of freeing the intent refill checkout from it
+(`checkoutFormFromIntent`): fulfillment, payment method, name, phone, address and notes, coupon, pickup
+time and delivery quote. The intent keeps the quote's town and distance for this (the request body,
+`submissionBody`, leaves them out, since the server refuses unknown fields), so checkout shows the
+quote again and reprices the fee for changed dishes from the saved distance and the current bands,
+without asking Geoapify again; a changed address needs a new lookup, a quote past its 30 minutes is
+refused with `DELIVERY_QUOTE_INVALID` as usual, and a pickup time no longer offered asks for another.
+
+`ordering-context` also returns `awaitingPayment`: this browser's latest submission while it still
+awaits payment. Every successful submission, offline too, clears both linkage keys of the same
+browser's older requests still awaiting payment, in its own transaction, so an order the customer gave
+up on is never offered again once they have ordered anew, whether after "Change order", after closing
+the tab or from another tab. Clearing the keys is what makes this durable: a query for "no newer
+request from this browser" would fail once acceptance clears the newer request's keys. The old
+payment page stays open until it lapses; a hold the customer still places on it is recorded as usual
+and staff see the request, but it takes no browser or IP slot. `awaitingPayment` blocks nothing, and
+the menu offers to continue paying or view it unless it is the cart's own, one given up on in this tab
+or an order of this browser is waiting for staff (`otherUnpaidOrder`): paying it would put a second
+order before staff, and the device's remembered order link would point to the unpaid one. The menu's
+"order in progress" link skips orders awaiting payment.
+
+Still accepted: reloading after "Change order" without ordering again offers that unpaid order again
+(the customer holds no other); paying an old payment page still open in another tab counts, and staff
+can reject one of the two paid orders; a tab still showing its own frozen unpaid cart after the
+customer ordered from another tab still offers to continue paying it, since that tab reads its own
+request by ID.
 
 **Logs.** Keys, signing secrets, signatures, webhook bodies, payment URLs, amounts and customer data
 are never logged; failures log the restaurant, the operation and Stripe's status or error code.
@@ -492,7 +514,7 @@ CSRF issuance also initializes the independent browser marker described below.
 | Method and path                                                    | Result                                        |
 | ------------------------------------------------------------------ | --------------------------------------------- |
 | `GET /api/public/r/{slug}/bootstrap`                               | Restaurant, status, `nextOpensAt`, menu, `turnstile`, `pickupCalendar`, `pickupTimes`, `payment` |
-| `GET /api/public/r/{slug}/ordering-context` | `{ pending, awaitingPayment }`: this browser’s waiting submission and its latest one awaiting payment, each or null |
+| `GET /api/public/r/{slug}/ordering-context` | `{ pending, awaitingPayment }`: this browser’s waiting submission and its latest submission while it awaits payment, each or null |
 | `GET /api/public/r/{slug}/coupons/{code}`                          | `{ code, percentOff }`, or 404 `COUPON_INVALID` |
 | `POST /api/public/r/{slug}/delivery-quote`                         | `{ result, town, distanceMeters, feeCents, quote }` (see [automatic delivery quotes](#automatic-delivery-quotes)) |
 | `POST /api/public/r/{slug}/requests`                               | 201 first time, 200 repeat: submission result |
@@ -544,8 +566,9 @@ or both NULL (`ck_online_request_source`). The IP comes from `RemoteIpAddress` a
 processing, with IPv4-mapped IPv6 normalized; unavailable IPs share the `unknown` bucket. These are
 linkage keys, not anonymization guarantees. They are never returned or logged. Acceptance and
 rejection clear them in their own conditional update, because a decided request no longer occupies a
-waiting slot; an expired request keeps them until the contact cleanup of the next successful
-submission clears data older than 30 days. The existing waiting index bounds source checks; there are
+waiting slot; a request still awaiting payment loses them when the same browser submits again
+successfully (see [Back on the menu](#online-payment)); an expired request keeps them until the
+contact cleanup of the next successful submission clears data older than 30 days. The existing waiting index bounds source checks; there are
 no extra queue counters or cleanup jobs.
 
 After the existing request-ID duplicate check, inside the same restaurant submission transaction:
@@ -767,8 +790,8 @@ are available in Chinese, Italian and English.
 
 The version 4 cart lives in `sessionStorage` under `tavoloflow:cart:{restaurantId}:online`, separate
 from QR carts but subject to the same limits. Lines carry the dish's sale price. The pending intent
-holds the coupon, delivery quote, any requested pickup time, the payment method and, online, the
-payment page's language. Other versions are discarded as
+holds the coupon, delivery quote (with the town and distance checkout shows, never sent), any
+requested pickup time, the payment method and, online, the payment page's language. Other versions are discarded as
 damaged. The cart is a bottom sheet on phones and a
 side column from `lg`; checkout is a page of its own, `/r/{slug}/checkout`, at every width.
 "Checkout" rereads the bootstrap, requires `OPEN`, refreshes the lines' prices and choices and opens

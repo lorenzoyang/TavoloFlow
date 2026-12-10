@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   checkoutBlock,
   checkoutFields,
+  checkoutFormFromIntent,
   checkoutProblems,
   clearOrderToken,
   couponDiscountCents,
@@ -24,6 +25,7 @@ import {
   orderProgress,
   orderTokenKey,
   orderView,
+  otherUnpaidOrder,
   paymentChoice,
   paymentOptions,
   paymentPage,
@@ -34,6 +36,7 @@ import {
   restoreOnlineCart,
   saveOrderToken,
   statusCopy,
+  submissionBody,
   submissionFailure,
   submissionOutcome,
   type AddressQuote,
@@ -834,6 +837,8 @@ test("a delivery quote counts only for the address it was asked about", () => {
   assert.deepEqual(createOnlineIntent(filled(), form, requestId, offline).deliveryQuote, {
     quote: "signed-quote",
     feeCents: 200,
+    town: "Milano",
+    distanceMeters: 2500,
   });
   for (const other of [
     { ...form, fulfillment: "PICKUP" as const },
@@ -894,10 +899,173 @@ test("checkout reprices the matching band after a coupon and freezes the fee act
   );
   assert.equal(freeDeliveryShortfall(band!, discounted.totalCents), 240);
   const pending = createOnlineIntent(cart, form, requestId, offline, free.deliveryFeeCents!);
-  assert.deepEqual(pending.deliveryQuote, { quote: "signed-quote", feeCents: 0 });
+  assert.deepEqual(pending.deliveryQuote, {
+    quote: "signed-quote",
+    feeCents: 0,
+    town: "Milano",
+    distanceMeters: 2500,
+  });
   const restored = restoreOnlineCart(JSON.stringify({ ...cart, pending }), restaurant);
   assert.equal(onlineCartAmounts(restored, cart, withCoupon, tiers[2]).deliveryFeeCents, 0);
   assert.equal(submissionFailure(409, "DELIVERY_FEE_CHANGED", true), "editable");
+});
+
+test("the request body leaves the quote's town and distance in the tab", () => {
+  const cart = filled();
+  const intent = createOnlineIntent(cart, { ...delivery, quote: quoted }, requestId, online);
+  const { deliveryQuote, ...rest } = intent;
+  assert.deepEqual(deliveryQuote, {
+    quote: "signed-quote",
+    feeCents: 200,
+    town: "Milano",
+    distanceMeters: 2500,
+  });
+  assert.deepEqual(submissionBody(intent), {
+    ...rest,
+    deliveryQuote: { quote: "signed-quote", feeCents: 200 },
+  });
+  const pickup = createOnlineIntent(cart, form, requestId, offline);
+  assert.deepEqual(submissionBody(pickup), pickup);
+
+  // A town may be unknown; otherwise the saved town and distance must be as the server gave them.
+  const noTown = { ...intent, deliveryQuote: { ...deliveryQuote!, town: null } };
+  assert.deepEqual(
+    restoreOnlineCart(JSON.stringify({ ...cart, pending: noTown }), restaurant).pending,
+    noTown,
+  );
+  for (const quote of [
+    { ...deliveryQuote!, town: undefined },
+    { ...deliveryQuote!, town: "" },
+    { ...deliveryQuote!, town: 5 },
+    { ...deliveryQuote!, distanceMeters: undefined },
+    { ...deliveryQuote!, distanceMeters: 0 },
+    { ...deliveryQuote!, distanceMeters: 1.5 },
+    { ...deliveryQuote!, distanceMeters: "2500" },
+  ])
+    throwsIssue(
+      () =>
+        restoreOnlineCart(
+          JSON.stringify({ ...cart, pending: { ...intent, deliveryQuote: quote } }),
+          restaurant,
+        ),
+      "damaged",
+    );
+});
+
+test("freeing an unpaid intent refills checkout as the order was sent, its quote included", () => {
+  const cart = filled();
+  const sent = {
+    ...delivery,
+    payment: "ONLINE" as const,
+    coupon: { code: "EAT10", percentOff: 10 },
+    quote: quoted,
+  };
+  const tiers = [
+    { maxMeters: 2000, feeCents: 100, freeDeliveryMinCents: null },
+    { maxMeters: 4000, feeCents: 300, freeDeliveryMinCents: 3000 },
+  ];
+  // Two ramen less 10% stay below the band's free delivery.
+  const fee = onlineCartAmounts(
+    cart,
+    cart,
+    sent,
+    quotedDeliveryTier(sent, tiers),
+  ).deliveryFeeCents!;
+  assert.equal(fee, 300);
+  const intent = createOnlineIntent(cart, sent, requestId, online, fee);
+  const refilled = checkoutFormFromIntent(intent, null);
+  assert.deepEqual(refilled, {
+    fulfillment: "DELIVERY",
+    payment: "ONLINE",
+    name: "Marco Rossi",
+    phone: "+393331234567",
+    address: "Via Roma 1, Milano",
+    notes: "Citofono 3",
+    coupon: { code: "EAT10", percentOff: 10 },
+    quote: { ...quoted, feeCents: 300 },
+  });
+  // Checking out again unchanged sends the same request.
+  assert.deepEqual(createOnlineIntent(cart, refilled, requestId, online, fee), intent);
+
+  // The saved distance prices changed dishes with the current bands, without a new lookup.
+  assert.equal(feeStatus(refilled, true), "QUOTED");
+  assert.equal(currentQuote(refilled), refilled.quote);
+  assert.equal(quotedDeliveryTier(refilled, tiers), tiers[1]);
+  const more = addItem(cart, item);
+  assert.equal(onlineCartAmounts(more, more, refilled, tiers[1]).deliveryFeeCents, 0);
+  // Another address needs a lookup again.
+  assert.equal(feeStatus({ ...refilled, address: "Via Roma 10, Milano" }, true), "lookup");
+});
+
+test("a refilled reservation keeps its time while offered, and otherwise asks for another", () => {
+  const cart = filled();
+  const time = "2026-11-22T17:00:00Z";
+  const today = { date: "2026-11-21", periods: [["2026-11-21T17:00:00Z"]] };
+  const tomorrow = { date: "2026-11-22", periods: [["2026-11-22T16:45:00Z", time]] };
+  const calendar = { today: today.date, days: [today, tomorrow] };
+  const offered = calendar.days.flatMap((day) => day.periods.flat());
+  const scheduled = {
+    ...form,
+    payment: "ONLINE" as const,
+    pickupDate: tomorrow.date,
+    pickupTime: time,
+  };
+  const intent = createOnlineIntent(cart, scheduled, requestId, online);
+  const refilled = checkoutFormFromIntent(intent, calendar);
+  assert.deepEqual([refilled.pickupDate, refilled.pickupTime], [tomorrow.date, time]);
+  assert.equal(pickupTimeIssue(refilled, offered), null);
+  assert.deepEqual(
+    paymentOptions(
+      { mode: "EITHER", prepayScheduledPickup: true, testMode: true },
+      refilled,
+      "manual",
+    ),
+    ["ONLINE"],
+  );
+  assert.deepEqual(createOnlineIntent(cart, refilled, requestId, online), intent);
+
+  // The time is no longer offered: no day, and checkout asks for another time.
+  const stale = checkoutFormFromIntent(intent, { ...calendar, days: [today] });
+  assert.deepEqual([stale.pickupDate, stale.pickupTime], [undefined, time]);
+  assert.equal(pickupTimeIssue(stale, today.periods.flat()), "unavailable");
+
+  // An immediate pickup restores without a time.
+  assert.deepEqual(
+    checkoutFormFromIntent(createOnlineIntent(cart, form, requestId, online), calendar),
+    {
+      fulfillment: "PICKUP",
+      payment: "ONLINE",
+      name: "Marco Rossi",
+      phone: "+393331234567",
+      address: "",
+      notes: "",
+      coupon: null,
+      quote: null,
+    },
+  );
+});
+
+test("the menu offers paying another unpaid order only while nothing waits for the restaurant", () => {
+  const order = (token: string, number: number) => ({
+    statusToken: token.repeat(43),
+    number,
+    expiresAt: "2026-11-21T11:35:00Z",
+  });
+  const unpaid = order("a", 5);
+  const waiting = order("b", 6);
+  const none = { own: undefined, released: null };
+  assert.equal(otherUnpaidOrder(undefined, none), null);
+  assert.equal(otherUnpaidOrder({ pending: null, awaitingPayment: null }, none), null);
+  assert.equal(otherUnpaidOrder({ pending: null, awaitingPayment: unpaid }, none), unpaid);
+  assert.equal(otherUnpaidOrder({ pending: waiting, awaitingPayment: unpaid }, none), null);
+  // Never the cart's own order, nor one given up on in this tab.
+  const context = { pending: null, awaitingPayment: unpaid };
+  assert.equal(otherUnpaidOrder(context, { own: unpaid.statusToken, released: null }), null);
+  assert.equal(otherUnpaidOrder(context, { own: undefined, released: unpaid.statusToken }), null);
+  assert.equal(
+    otherUnpaidOrder(context, { own: "c".repeat(43), released: "d".repeat(43) }),
+    unpaid,
+  );
 });
 
 test("a quoted delivery must fit before discounts, including during unknown-result recovery", () => {
@@ -919,7 +1087,7 @@ test("a quoted delivery must fit before discounts, including during unknown-resu
   );
   assert.equal(createOnlineIntent(cart, form, requestId, offline, 0).deliveryQuote?.feeCents, 0);
 
-  const legacy = { ...good, deliveryQuote: { quote: quoted.quote!, feeCents: tooHigh.feeCents } };
+  const legacy = { ...good, deliveryQuote: { ...good.deliveryQuote!, feeCents: tooHigh.feeCents } };
   const restored = restoreOnlineCart(JSON.stringify({ ...cart, pending: legacy }), restaurant);
   assert.deepEqual(restored.pending, legacy);
   assert.equal(onlineCartAmounts(restored, null, form).payableCents, null);

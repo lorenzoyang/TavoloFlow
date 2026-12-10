@@ -7,7 +7,7 @@ import type { OnlineStatus } from "@/features/online/api";
 import type { DeliveryTier, ReservationCancelReason } from "@/features/online/state";
 import type { PublicMenu } from "@/features/public-menu/api";
 import type { OrderItemStatus } from "@/features/orders/api";
-import { orderEnded, type OnlineIntent } from "./state";
+import { orderEnded, submissionBody, type OnlineIntent } from "./state";
 
 export type { OnlineStatus };
 
@@ -191,7 +191,7 @@ export const submitOnlineRequest = (
 ) =>
   publicWrite<OnlineSubmission>(
     `${linkPath(slug)}/requests`,
-    { ...intent, turnstileToken },
+    { ...submissionBody(intent), turnstileToken },
     signal,
   );
 

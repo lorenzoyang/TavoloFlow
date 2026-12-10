@@ -32,6 +32,7 @@ import {
 } from "./api";
 import { onlineOrderError, type OnlineOrderMessage } from "./messages";
 import {
+  checkoutFormFromIntent,
   clearOrderToken,
   createOnlineIntent,
   currentQuote,
@@ -44,6 +45,7 @@ import {
   omitRefusedPickupTime,
   onlineCartAmounts,
   onlineCartKey,
+  otherUnpaidOrder,
   paymentChoice,
   paymentOptions,
   paymentPage,
@@ -137,14 +139,9 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
   const payment = paymentChoice(payOptions, form.payment);
   const waitingOrder = context.data?.pending;
   // Another unpaid order of this browser (another tab, or a cart since lost), which the menu offers to
-  // finish paying; never the cart's own submission or one given up on here.
-  const contextUnpaid = context.data?.awaitingPayment;
-  const otherUnpaid =
-    contextUnpaid &&
-    contextUnpaid.statusToken !== released &&
-    contextUnpaid.statusToken !== unpaid?.statusToken
-      ? contextUnpaid
-      : null;
+  // finish paying (otherUnpaidOrder). Never while an order waits for the restaurant, so the device
+  // never remembers it over the waiting one.
+  const otherUnpaid = otherUnpaidOrder(context.data, { own: unpaid?.statusToken, released });
   useEffect(() => {
     const storage = deviceStorage();
     if (!storage) return;
@@ -217,14 +214,17 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
   // for this restaurant and open it, except when a background read finds a payment completed on
   // Stripe, whose return already showed the status page: the customer came back to the menu on purpose.
   // Not paid yet: remember the link, keep the intent and open Stripe's page when there is one. Lapsed:
-  // nothing reached the restaurant, so the cart is free again with its dishes.
+  // nothing reached the restaurant, so the cart is free again with its dishes and checkout filled in
+  // as the order was sent.
   const success = useCallback(
     (result: OnlineSubmission, read = false) => {
       const outcome = submissionOutcome(result);
       const storage = deviceStorage();
       if (outcome === "lapsed") {
+        const pending = current.current.pending;
         setUnpaid(null);
         setReview(null);
+        if (pending) setForm(checkoutFormFromIntent(pending, live.current.pickupCalendar));
         remember({ ...current.current, pending: null });
         setMessage("paymentLapsed");
         return;
@@ -301,15 +301,17 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
     else void client.invalidateQueries({ queryKey: contextOptions.queryKey });
   }
 
-  // Gives up on the cart's unpaid order to change it: the dishes stay for a new checkout and the
-  // unpaid request lapses on its own, never reaching the restaurant. A payment made on its page
-  // meanwhile still counts; the menu's order link shows it.
+  // Gives up on the cart's unpaid order to change it: the dishes stay for a new checkout, filled in as
+  // the order was sent, and the unpaid request lapses on its own, never reaching the restaurant. A
+  // payment made on its page meanwhile still counts; the menu's order link shows it.
   function release() {
-    if (!unpaid || !current.current.pending || ops.running()) return;
+    const pending = current.current.pending;
+    if (!unpaid || !pending || ops.running()) return;
     setReleased(unpaid.statusToken);
     setUnpaid(null);
     setReview(null);
     setMessage(null);
+    setForm(checkoutFormFromIntent(pending, live.current.pickupCalendar));
     const storage = deviceStorage();
     if (storage) clearOrderToken(restaurantId, storage);
     remember({ ...current.current, pending: null });

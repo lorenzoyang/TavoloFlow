@@ -503,6 +503,116 @@ public sealed class OnlinePaymentTests(PostgreSqlFixture database)
     }
 
     [Fact]
+    public async Task Submit_NewOrder_StopsOfferingOlderUnpaidOrder()
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
+        using var customer = host.Browser();
+        using var other = host.Browser();
+        using var staff = await LoginAsync(host, shop.Staff);
+        async Task<OnlineOrderingContextResponse> ContextAsync(HttpClient client) =>
+            (
+                await client.GetFromJsonAsync<OnlineOrderingContextResponse>(
+                    $"/api/public/r/{shop.Slug}/ordering-context"
+                )
+            )!;
+
+        // The customer leaves an order unpaid; so does another browser.
+        var abandonedId = Guid.NewGuid();
+        var abandoned = await SubmittedAsync(
+            await SubmitAsync(customer, shop, Body(abandonedId, shop))
+        );
+        var othersId = Guid.NewGuid();
+        var others = await SubmittedAsync(await SubmitAsync(other, shop, Body(othersId, shop)));
+
+        // A refused submission rolls back and leaves the unpaid order offered.
+        host.Clock.Advance(TimeSpan.FromMinutes(1));
+        await AssertErrorAsync(
+            await SubmitAsync(
+                customer,
+                shop,
+                Body(Guid.NewGuid(), shop, coupon: new { code = "NOPE10", percentOff = 10 })
+            ),
+            HttpStatusCode.Conflict,
+            "COUPON_INVALID"
+        );
+        Assert.Equal(
+            abandoned.StatusToken,
+            (await ContextAsync(customer)).AwaitingPayment?.StatusToken
+        );
+
+        // A new order supersedes it: only the new one is offered, and the old one is no longer linked to
+        // the browser. The other browser's order is untouched.
+        var newerId = Guid.NewGuid();
+        var newer = await SubmittedAsync(await SubmitAsync(customer, shop, Body(newerId, shop)));
+        var context = await ContextAsync(customer);
+        Assert.Null(context.Pending);
+        Assert.Equal(newer.StatusToken, context.AwaitingPayment?.StatusToken);
+        var unlinked = await RequestAsync(database, abandonedId);
+        Assert.Null(unlinked.BrowserKey);
+        Assert.Null(unlinked.IpKey);
+        Assert.NotNull((await RequestAsync(database, newerId)).BrowserKey);
+        Assert.NotNull((await RequestAsync(database, othersId)).BrowserKey);
+        Assert.Equal(others.StatusToken, (await ContextAsync(other)).AwaitingPayment?.StatusToken);
+
+        // Paid, the new order waits for staff and still takes the browser's one slot.
+        host.StripeService.Complete(
+            (await RequestAsync(database, newerId)).CheckoutSessionId!,
+            host.Clock.GetUtcNow()
+        );
+        Assert.Null(await PaymentUrlAsync(customer, newer.StatusToken));
+        context = await ContextAsync(customer);
+        Assert.Equal(newer.StatusToken, context.Pending?.StatusToken);
+        Assert.Null(context.AwaitingPayment);
+        await AssertErrorAsync(
+            await SubmitAsync(customer, shop, Body(Guid.NewGuid(), shop, "OFFLINE")),
+            HttpStatusCode.Conflict,
+            "ONLINE_BROWSER_PENDING"
+        );
+
+        // Accepting it clears its own keys; the old unpaid order still does not come back.
+        var pending = (
+            await staff.GetFromJsonAsync<OnlinePendingPage>("/api/staff/online/pending")
+        )!;
+        var accepted = Assert.Single(pending.Items);
+        Assert.Equal(newer.Number, accepted.Number);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await PostAsync(
+                    staff,
+                    $"/api/staff/online/requests/{accepted.Id}/accept",
+                    new { estimatedMinutes = 20 }
+                )
+            ).StatusCode
+        );
+        context = await ContextAsync(customer);
+        Assert.Null(context.Pending);
+        Assert.Null(context.AwaitingPayment);
+
+        // Its own page still works: a payment the customer makes there is recorded and reaches staff.
+        Assert.NotNull(await PaymentUrlAsync(customer, abandoned.StatusToken));
+        host.StripeService.Complete(unlinked.CheckoutSessionId!, host.Clock.GetUtcNow());
+        Assert.Null(await PaymentUrlAsync(customer, abandoned.StatusToken));
+        Assert.NotNull((await RequestAsync(database, abandonedId)).AuthorizedAt);
+        Assert.Equal(
+            [abandoned.Number],
+            (
+                await staff.GetFromJsonAsync<OnlinePendingPage>("/api/staff/online/pending")
+            )!.Items.Select(i => i.Number)
+        );
+
+        // An offline order supersedes an unpaid one too.
+        await SubmittedAsync(await SubmitAsync(other, shop, Body(Guid.NewGuid(), shop, "OFFLINE")));
+        context = await ContextAsync(other);
+        Assert.NotNull(context.Pending);
+        Assert.Null(context.AwaitingPayment);
+        Assert.Null((await RequestAsync(database, othersId)).BrowserKey);
+    }
+
+    [Fact]
     public async Task AwaitingPayment_TakesNoWaitingSlotButKeepsOnlineOrderingOn()
     {
         using var host = new AccountTestHost(

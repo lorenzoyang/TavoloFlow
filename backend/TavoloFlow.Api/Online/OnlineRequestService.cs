@@ -164,6 +164,7 @@ public sealed class OnlineRequestService(
         };
         db.OnlineRequests.Add(request);
         await db.SaveChangesAsync(ct);
+        await ForgetUnpaidAsync(restaurantId, browserKey, request.Id, submittedAt, ct);
         await ClearExpiredContactsAsync(restaurantId, submittedAt, ct);
         // Read back PostgreSQL's timestamp precision, so a repeat returns exactly the same response.
         var saved = await StoredAsync(restaurantId, r => r.Id == request.Id, ct);
@@ -340,6 +341,28 @@ public sealed class OnlineRequestService(
             throw OnlineErrors.CouponInvalid();
     }
 
+    // A new order from this browser supersedes its older ones still awaiting payment: their linkage keys go
+    // (both, as ck_online_request_source requires), so the ordering context offers only this browser's
+    // latest submission, and an acceptance clearing that one's keys cannot bring an older one back. Their
+    // payment pages stay open; a hold the customer still places on one is recorded as usual, without a
+    // browser or IP slot. Rows only: a hold being recorded meanwhile wins, as the update rechecks the row.
+    private async Task ForgetUnpaidAsync(
+        Guid restaurantId,
+        string browserKey,
+        Guid submittedId,
+        DateTime now,
+        CancellationToken ct
+    ) =>
+        await db
+            .OnlineRequests.AwaitingPayment(restaurantId, now)
+            .Where(r => r.BrowserKey == browserKey && r.Id != submittedId)
+            .ExecuteUpdateAsync(
+                u =>
+                    u.SetProperty(r => r.BrowserKey, (string?)null)
+                        .SetProperty(r => r.IpKey, (string?)null),
+                ct
+            );
+
     private async Task ClearExpiredContactsAsync(
         Guid restaurantId,
         DateTime submittedAt,
@@ -381,6 +404,8 @@ public sealed class OnlineRequestService(
             ?? throw OnlineErrors.LinkNotFound();
         var browserKey = OnlineSubmissionSource.Key(restaurantId, browserId);
         var now = clock.GetUtcNow().UtcDateTime;
+        // Every submission unlinks this browser's older unpaid requests (ForgetUnpaidAsync), so a linked
+        // one is its latest submission.
         var awaiting = await db
             .OnlineRequests.AsNoTracking()
             .AwaitingPayment(restaurantId, now)

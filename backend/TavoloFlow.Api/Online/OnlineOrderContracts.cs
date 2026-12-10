@@ -138,8 +138,8 @@ public sealed record OnlineSubmissionResponse(string StatusToken, int Number, Da
 }
 
 // Pending is this browser's request waiting for staff, which blocks another submission. AwaitingPayment
-// is its latest request whose online payment is not done yet; it blocks nothing, and the menu offers to
-// finish paying it.
+// is its latest submission while that one's online payment is not done yet (a newer submission
+// supersedes older unpaid ones); it blocks nothing, and the menu offers to finish paying it.
 public sealed record OnlineOrderingContextResponse(
     OnlineSubmissionResponse? Pending,
     OnlineSubmissionResponse? AwaitingPayment

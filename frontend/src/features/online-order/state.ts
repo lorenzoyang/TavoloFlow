@@ -5,6 +5,7 @@ import type {
   DeliveryQuote,
   OnlineMenu,
   OnlineOrder,
+  OnlineOrderingContext,
   OnlineSubmission,
   PickupCalendar,
 } from "./api.ts";
@@ -32,12 +33,13 @@ import {
 export type Fulfillment = "PICKUP" | "DELIVERY";
 export type PaymentMethod = "OFFLINE" | "ONLINE";
 
-// What the tab sends; saved and read back before the POST, so a lost result is recovered by GET.
-// The address and notes are delivery only and null for pickup. The coupon carries the percentage the
-// customer saw, which the server checks like a line's expected price; null without one. The delivery
-// quote is the signed fee the customer saw for this address, null when the restaurant confirms it.
-// An online payment also carries the customer's language, which the payment page speaks; null when
-// paying the restaurant.
+// What the tab sends (submissionBody); saved and read back before the POST, so a lost result is
+// recovered by GET. The address and notes are delivery only and null for pickup. The coupon carries the
+// percentage the customer saw, which the server checks like a line's expected price; null without one.
+// The delivery quote is the signed distance and the fee the customer saw for this address, null when
+// the restaurant confirms the fee; its town and distance stay in the tab, so freeing an unpaid intent
+// can refill checkout without a new lookup (checkoutFormFromIntent). An online payment also carries
+// the customer's language, which the payment page speaks; null when paying the restaurant.
 export type OnlineIntent = {
   clientRequestId: string;
   fulfillment: Fulfillment;
@@ -48,14 +50,19 @@ export type OnlineIntent = {
   deliveryNotes: string | null;
   items: OrderLineInput[];
   coupon: CouponPreview | null;
-  deliveryQuote: { quote: string; feeCents: number } | null;
+  deliveryQuote: {
+    quote: string;
+    feeCents: number;
+    town: string | null;
+    distanceMeters: number | null;
+  } | null;
   paymentMethod: PaymentMethod;
   language: Language | null;
 };
 
 // The online cart of one restaurant in this tab. A pending submission freezes the lines. Version 4:
-// lines carry the dish's sale price and the pending intent its coupon, delivery quote and payment
-// method; other versions are damaged.
+// lines carry the dish's sale price and the pending intent its coupon, delivery quote (with its town
+// and distance) and payment method; other versions are damaged.
 export type OnlineCart = {
   version: 4;
   restaurantId: string;
@@ -183,11 +190,17 @@ export function paymentChoice(
   return chosen && options.includes(chosen) ? chosen : "choose";
 }
 
-// The signed distance for the current address and the final fee shown, or null.
+// The signed distance for the current address and the final fee shown, or null; with the town and
+// distance checkout shows.
 function intentQuote(form: QuoteForm, finalFeeCents?: number): OnlineIntent["deliveryQuote"] {
   const quote = form.fulfillment === "DELIVERY" ? currentQuote(form) : null;
   return quote?.result === "QUOTED" && quote.quote && quote.feeCents !== null
-    ? { quote: quote.quote, feeCents: finalFeeCents ?? quote.feeCents }
+    ? {
+        quote: quote.quote,
+        feeCents: finalFeeCents ?? quote.feeCents,
+        town: quote.town,
+        distanceMeters: quote.distanceMeters,
+      }
     : null;
 }
 
@@ -242,7 +255,10 @@ const validQuote = (quote: OnlineIntent["deliveryQuote"]) =>
     quote.quote.length > 0 &&
     quote.quote.length <= 4096 &&
     Number.isSafeInteger(quote.feeCents) &&
-    quote.feeCents >= 0);
+    quote.feeCents >= 0 &&
+    (quote.town === null || (typeof quote.town === "string" && quote.town.length > 0)) &&
+    (quote.distanceMeters === null ||
+      (Number.isSafeInteger(quote.distanceMeters) && quote.distanceMeters > 0)));
 
 const validCoupon = (coupon: CouponPreview | null) =>
   coupon === null ||
@@ -415,6 +431,55 @@ function checkoutIntent(
   };
 }
 
+// The request body: the intent without its quote's town and distance, which only checkout shows (the
+// server refuses fields it does not know).
+export function submissionBody({ deliveryQuote, ...intent }: OnlineIntent) {
+  return {
+    ...intent,
+    deliveryQuote: deliveryQuote && {
+      quote: deliveryQuote.quote,
+      feeCents: deliveryQuote.feeCents,
+    },
+  };
+}
+
+// The checkout form an intent was made from, so freeing an unpaid intent never makes the customer fill
+// checkout again: the choices and contact details as sent, the coupon and the delivery quote, whose
+// saved distance reprices the fee for changed dishes without a new lookup (its fee is the one the order
+// sent, but checkout always prices from the distance and the current bands). The pickup date is the
+// calendar day that still offers the saved time; a time no longer offered gets none, and checkout's
+// pickupTimeIssue asks for another.
+export function checkoutFormFromIntent(
+  intent: OnlineIntent,
+  calendar: PickupCalendar | null,
+): CheckoutForm {
+  const time = intent.requestedPickupAt;
+  const date = time
+    ? calendar?.days.find((day) => day.periods.some((times) => times.includes(time)))?.date
+    : undefined;
+  const address = intent.deliveryAddress ?? "";
+  const quote = intent.deliveryQuote;
+  return {
+    fulfillment: intent.fulfillment,
+    payment: intent.paymentMethod,
+    ...(date ? { pickupDate: date } : {}),
+    ...(time !== undefined ? { pickupTime: time } : {}),
+    name: intent.customerName,
+    phone: intent.customerPhone,
+    address,
+    notes: intent.deliveryNotes ?? "",
+    coupon: intent.coupon,
+    quote: quote && {
+      address,
+      result: "QUOTED",
+      town: quote.town,
+      distanceMeters: quote.distanceMeters,
+      feeCents: quote.feeCents,
+      quote: quote.quote,
+    },
+  };
+}
+
 const validTime = (value: unknown): value is string =>
   typeof value === "string" && Number.isFinite(Date.parse(value));
 
@@ -434,31 +499,10 @@ export function restoreOnlineCart(raw: string | null, restaurantId: string): Onl
     if (value.pending !== null) {
       const p = value.pending;
       if (!p || !isUuid(p.clientRequestId)) throw new Error();
-      const expected = checkoutIntent(
-        cart,
-        {
-          fulfillment: p.fulfillment,
-          payment: p.paymentMethod,
-          pickupTime: p.requestedPickupAt,
-          name: p.customerName ?? "",
-          phone: p.customerPhone ?? "",
-          address: p.deliveryAddress ?? "",
-          notes: p.deliveryNotes ?? "",
-          coupon: p.coupon ?? null,
-          quote: p.deliveryQuote
-            ? {
-                address: p.deliveryAddress ?? "",
-                result: "QUOTED",
-                town: null,
-                distanceMeters: null,
-                feeCents: p.deliveryQuote.feeCents,
-                quote: p.deliveryQuote.quote,
-              }
-            : null,
-        },
-        p.clientRequestId,
-        { method: p.paymentMethod, language: p.language },
-      );
+      const expected = checkoutIntent(cart, checkoutFormFromIntent(p, null), p.clientRequestId, {
+        method: p.paymentMethod,
+        language: p.language,
+      });
       if (
         JSON.stringify(expected) !==
         JSON.stringify({
@@ -480,6 +524,8 @@ export function restoreOnlineCart(raw: string | null, restaurantId: string): Onl
           deliveryQuote: p.deliveryQuote && {
             quote: p.deliveryQuote.quote,
             feeCents: p.deliveryQuote.feeCents,
+            town: p.deliveryQuote.town,
+            distanceMeters: p.deliveryQuote.distanceMeters,
           },
           paymentMethod: p.paymentMethod,
           language: p.language,
@@ -561,6 +607,18 @@ export function submissionOutcome(
 ): SubmissionOutcome {
   if (result.paymentStatus === "AWAITING") return paymentPage(result.paymentUrl) ? "pay" : "unpaid";
   return result.paymentStatus === "LAPSED" ? "lapsed" : "placed";
+}
+
+// The unpaid order of this browser that the menu offers to finish paying (the ordering context's
+// awaitingPayment): never the cart's own, never one given up on in this tab, and never while an order of
+// this browser waits for the restaurant, since paying it would put a second one before staff.
+export function otherUnpaidOrder(
+  context: OnlineOrderingContext | undefined,
+  skip: { own: string | undefined; released: string | null },
+): OnlineSubmission | null {
+  const unpaid = context?.awaitingPayment;
+  if (!unpaid || context.pending) return null;
+  return unpaid.statusToken === skip.own || unpaid.statusToken === skip.released ? null : unpaid;
 }
 
 // The status link of the customer's latest order at a restaurant, kept on the device so reopening the
