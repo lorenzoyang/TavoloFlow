@@ -129,6 +129,7 @@ const zh = {
   goPay: (amount: string) => `去付款 ${amount}`,
   paymentHeld: (amount: string) => `已在银行卡上冻结 ${amount}，餐厅接单时才扣款。`,
   paymentReleased: (amount: string) => `冻结的 ${amount} 会自动解除，不会扣款。`,
+  paymentPaid: (amount: string) => `已在线付款 ${amount}。`,
   // Submission problems; each notice also offers the restaurant's phone
   changed: "菜单有变化，请检查最新的价格和供应情况，再提交。",
   closed: "现在不在线上接单时间内，订单没有提交。",
@@ -389,6 +390,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     paymentHeld: (amount) =>
       `${amount} bloccati sulla carta: l’addebito avviene solo quando il ristorante accetta.`,
     paymentReleased: (amount) => `Il blocco di ${amount} si annulla da solo: nessun addebito.`,
+    paymentPaid: (amount) => `Pagato online: ${amount}.`,
     changed: "Il menu è cambiato: controlla prezzi e disponibilità aggiornati, poi invia di nuovo.",
     closed: "Ora siamo fuori dall’orario degli ordini online: l’ordine non è stato inviato.",
     linkGone: "Questo link per ordinare online non vale più: l’ordine non è stato inviato.",
@@ -659,6 +661,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       `${amount} held on your card, charged only when the restaurant accepts.`,
     paymentReleased: (amount) =>
       `The ${amount} hold is released automatically: nothing is charged.`,
+    paymentPaid: (amount) => `Paid online: ${amount}.`,
     changed: "The menu has changed. Check the latest prices and availability, then send again.",
     closed: "Online ordering is outside its hours right now; the order wasn’t sent.",
     linkGone: "This online ordering link no longer works; the order wasn’t sent.",

@@ -187,6 +187,7 @@ function HistoryContent({ account, search, navigate }: Props & { account: Curren
                   <Badge variant={closeBadges[row.closeReason!]}>
                     {closeLabel(language, row.closeReason!, row.channel)}
                   </Badge>
+                  {row.online?.payment && <Badge variant="outline">{m.online.paidBadge}</Badge>}
                 </span>
                 <span className="block text-sm text-muted-foreground">
                   {m.closedAt(formatDateTime(row.closedAt!, language, head?.timeZone))}

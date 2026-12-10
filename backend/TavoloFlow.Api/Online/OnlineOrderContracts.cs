@@ -192,9 +192,15 @@ public sealed record OnlineOrderLineResponse(
             .ToArray();
 }
 
-// An online payment as the customer's status page shows it: AmountCents is held (and, from acceptance,
-// captured); Authorized says whether the hold is placed. TestMode marks a Stripe test-mode connection.
-public sealed record OnlineOrderPaymentResponse(long AmountCents, bool Authorized, bool TestMode);
+// An online payment as the customer's status page shows it: AmountCents is held, then captured on
+// acceptance; Authorized says whether the hold is placed and Captured whether it was charged. TestMode
+// marks a Stripe test-mode connection.
+public sealed record OnlineOrderPaymentResponse(
+    long AmountCents,
+    bool Authorized,
+    bool Captured,
+    bool TestMode
+);
 
 // The customer's status page. Phase is AWAITING_PAYMENT, WAITING, EXPIRED, REJECTED or ACCEPTED
 // (OnlineRequestState); Payment is null for offline requests.

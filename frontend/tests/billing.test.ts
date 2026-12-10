@@ -139,6 +139,7 @@ test("an online order the owner could check out may instead close as not collect
       deliveryAddress: null,
       deliveryNotes: null,
       coupon: null,
+      payment: null,
     },
   };
   assert.equal(noShowAllowed(online, "OWNER"), true);
@@ -197,6 +198,25 @@ test("a delivery bill splits into dishes and a fee that stops counting once ever
   assert.equal(canEditDeliveryFee(delivery, "STAFF"), false);
   assert.equal(canEditDeliveryFee({ ...delivery, status: "CLOSED" }, "OWNER"), false);
   assert.equal(canEditDeliveryFee({ ...delivery, channel: "PICKUP" }, "OWNER"), false);
+  // Paid online with its fee on acceptance: the fee can no longer change.
+  const prepaid: BillSummary = {
+    ...delivery,
+    online: {
+      number: 4,
+      customerName: "Marco",
+      customerPhone: "+393331234567",
+      estimatedAt: "2026-10-23T12:30:00Z",
+      deliveryAddress: "Via Roma 1",
+      deliveryNotes: null,
+      coupon: null,
+      payment: { paidCents: 1500 },
+    },
+  };
+  assert.equal(canEditDeliveryFee(prepaid, "OWNER"), false);
+  assert.equal(
+    canEditDeliveryFee({ ...prepaid, online: { ...prepaid.online!, payment: null } }, "OWNER"),
+    true,
+  );
   assert.deepEqual(deliveryFeeRequest({ ...delivery, billVersion: 3 }, 150), {
     path: `/api/owner/sessions/${delivery.sessionId}/delivery-fee`,
     body: { expectedBillVersion: 3, deliveryFeeCents: 150 },
@@ -213,6 +233,7 @@ test("an online coupon comes off the dishes, never the fee, and the bill total a
     deliveryAddress: "Via Roma 1",
     deliveryNotes: null,
     coupon,
+    payment: null,
   };
   // 24.00 € of dishes, 2.40 € off and a 3.00 € fee.
   const delivery: BillSummary = {

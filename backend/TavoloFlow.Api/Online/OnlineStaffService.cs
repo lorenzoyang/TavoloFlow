@@ -3,6 +3,7 @@ using TavoloFlow.Api.Common;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Dining;
 using TavoloFlow.Api.Entities;
+using TavoloFlow.Api.Payments;
 
 namespace TavoloFlow.Api.Online;
 
@@ -10,7 +11,11 @@ namespace TavoloFlow.Api.Online;
 // order and the order items; from then on the kitchen, pass and bill treat it like any other session.
 // Neither decision persists a pending marker in the browser: both are conditional on the request still
 // waiting, so a repeat only gets ONLINE_REQUEST_CHANGED and the pending list shows what happened.
-public sealed class OnlineStaffService(ApplicationDbContext db, TimeProvider clock)
+public sealed class OnlineStaffService(
+    ApplicationDbContext db,
+    OnlinePayments payments,
+    TimeProvider clock
+)
 {
     // The fixed estimated-time choices: ready to collect, or delivered.
     public static readonly int[] PickupMinutes = OnlinePickup.PreparationChoices;
@@ -82,6 +87,11 @@ public sealed class OnlineStaffService(ApplicationDbContext db, TimeProvider clo
     // Pause, hours, sold-out and delivery switches are not checked: the request was valid when submitted,
     // and the lines keep their submitted snapshot and prices. Delivery adds the fee of the band whoever
     // accepts picked.
+    // A request paid online is captured first, outside any transaction like every Stripe call, after an
+    // unlocked check of everything that could still refuse the acceptance: a capture without an order can
+    // only be refunded, and Stripe keeps its fee on refunds. The transaction then checks it all again.
+    // If it fails anyway, the request either still waits (accepting again replays the same capture) or
+    // has ended, and the settlement refunds the capture.
     public async Task<OnlineActiveOrderResponse> AcceptAsync(
         Guid restaurantId,
         Guid id,
@@ -89,6 +99,42 @@ public sealed class OnlineStaffService(ApplicationDbContext db, TimeProvider clo
         CancellationToken ct
     )
     {
+        var submitted =
+            await db
+                .OnlineRequests.AsNoTracking()
+                .SingleOrDefaultAsync(r => r.RestaurantId == restaurantId && r.Id == id, ct)
+            ?? throw OnlineErrors.RequestMissing();
+        var captured = false;
+        if (submitted.PaymentMethod == OnlinePaymentMethod.Online)
+        {
+            var current =
+                await db
+                    .Restaurants.AsNoTracking()
+                    .SingleOrDefaultAsync(r => r.Id == restaurantId, ct)
+                ?? throw DiningErrors.RestaurantNotFound();
+            _ = await PlanAsync(current, submitted, input, clock.GetUtcNow().UtcDateTime, ct);
+            if (
+                !await payments.CaptureAsync(
+                    restaurantId,
+                    id,
+                    submitted.PaymentIntentId!,
+                    submitted.PaymentAmountCents!.Value,
+                    ct
+                )
+            )
+            {
+                // The settlement may have released the hold of a request that ended meanwhile.
+                var latest = await db
+                    .OnlineRequests.AsNoTracking()
+                    .SingleAsync(r => r.Id == id, ct);
+                throw OnlineRequestState.Phase(latest, clock.GetUtcNow().UtcDateTime)
+                == OnlineRequestPhase.Waiting
+                    ? OnlineErrors.CaptureFailed()
+                    : OnlineErrors.RequestChanged();
+            }
+            captured = true;
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var restaurant =
             await RowLocks.RestaurantAsync(db, restaurantId, RowLock.Share, ct)
@@ -97,30 +143,9 @@ public sealed class OnlineStaffService(ApplicationDbContext db, TimeProvider clo
             await RowLocks.OnlineRequestAsync(db, restaurantId, id, RowLock.Update, ct)
             ?? throw OnlineErrors.RequestMissing();
         var now = clock.GetUtcNow().UtcDateTime;
-        if (OnlineRequestState.Phase(request, now) != OnlineRequestPhase.Waiting)
+        var plan = await PlanAsync(restaurant, request, input, now, ct);
+        if (captured != (request.PaymentMethod == OnlinePaymentMethod.Online))
             throw OnlineErrors.RequestChanged();
-        // Like opening a table: a suspended restaurant starts no new work.
-        if (restaurant.ServiceStatus != RestaurantServiceStatus.Active)
-            throw OnlineErrors.Suspended();
-        var delivery = request.Fulfillment == OnlineFulfillment.Delivery;
-        var choices = delivery ? DeliveryMinutes : PickupMinutes;
-        if (input.EstimatedMinutes is not { } minutes || !choices.Contains(minutes))
-            throw ApiException.Validation(
-                $"Choose {string.Join(", ", choices)} minutes.",
-                "estimatedMinutes",
-                "Invalid time."
-            );
-        DateTime? kitchenStartsAt = null;
-        if (request.RequestedPickupAt is { } pickup)
-        {
-            var hours = await OnlineAvailability.HoursAsync(db, restaurantId, ct);
-            var zone = TimeZoneInfo.FindSystemTimeZoneById(restaurant.TimeZone);
-            kitchenStartsAt =
-                OnlinePickup.PreparationStart(hours, zone, pickup, minutes, now)
-                ?? throw OnlineErrors.PickupPrepTimeUnavailable();
-        }
-        var estimatedAt = request.RequestedPickupAt ?? now.AddMinutes(minutes);
-        var fee = await DeliveryFeeAsync(request, input, ct);
 
         var dishIds = request.Lines.Select(line => line.MenuItemId).Distinct().ToArray();
         var existing = (
@@ -133,9 +158,14 @@ public sealed class OnlineStaffService(ApplicationDbContext db, TimeProvider clo
         {
             Id = Guid.CreateVersion7(),
             RestaurantId = restaurantId,
-            Channel = delivery ? SessionChannel.Delivery : SessionChannel.Pickup,
-            DeliveryFeeCents = fee,
+            Channel =
+                request.Fulfillment == OnlineFulfillment.Delivery
+                    ? SessionChannel.Delivery
+                    : SessionChannel.Pickup,
+            DeliveryFeeCents = plan.DeliveryFeeCents,
             OpenedAt = now,
+            // The capture took the whole hold, which equals the bill at acceptance.
+            OnlinePaidCents = captured ? request.PaymentAmountCents : null,
         };
         // Creation records acceptance. The kitchen uses a separate entry time for reservations.
         var order = new Order
@@ -147,7 +177,7 @@ public sealed class OnlineStaffService(ApplicationDbContext db, TimeProvider clo
             TotalAmountCents = request.ItemsTotalCents,
             DefaultLanguageSnapshot = request.DefaultLanguageSnapshot,
             CreatedAt = now,
-            KitchenStartsAt = kitchenStartsAt,
+            KitchenStartsAt = plan.KitchenStartsAt,
         };
         foreach (var line in request.Lines)
             order.Items.Add(line.ToOrderItem(restaurantId, existing.Contains(line.MenuItemId)));
@@ -156,6 +186,7 @@ public sealed class OnlineStaffService(ApplicationDbContext db, TimeProvider clo
         await db.SaveChangesAsync(ct);
         // A decided request no longer occupies a waiting slot, so its source digests have no use;
         // rejection clears them too.
+        DateTime? capturedAt = captured ? now : null;
         var accepted = await db
             .OnlineRequests.Where(r =>
                 r.RestaurantId == restaurantId
@@ -166,8 +197,9 @@ public sealed class OnlineStaffService(ApplicationDbContext db, TimeProvider clo
             .ExecuteUpdateAsync(
                 u =>
                     u.SetProperty(r => r.AcceptedAt, now)
-                        .SetProperty(r => r.EstimatedAt, estimatedAt)
+                        .SetProperty(r => r.EstimatedAt, plan.EstimatedAt)
                         .SetProperty(r => r.SessionId, session.Id)
+                        .SetProperty(r => r.CapturedAt, capturedAt)
                         .SetProperty(r => r.BrowserKey, (string?)null)
                         .SetProperty(r => r.IpKey, (string?)null),
                 ct
@@ -177,6 +209,51 @@ public sealed class OnlineStaffService(ApplicationDbContext db, TimeProvider clo
         var result = (await ActiveOrdersAsync(restaurantId, session.Id, ct)).Single();
         await transaction.CommitAsync(ct);
         return result;
+    }
+
+    private sealed record AcceptancePlan(
+        DateTime? KitchenStartsAt,
+        DateTime EstimatedAt,
+        long? DeliveryFeeCents
+    );
+
+    // Everything that can refuse an acceptance, run before a capture without locks and again inside the
+    // transaction, with the time read after the locks.
+    private async Task<AcceptancePlan> PlanAsync(
+        Restaurant restaurant,
+        OnlineRequest request,
+        OnlineAcceptInput input,
+        DateTime now,
+        CancellationToken ct
+    )
+    {
+        if (OnlineRequestState.Phase(request, now) != OnlineRequestPhase.Waiting)
+            throw OnlineErrors.RequestChanged();
+        // Like opening a table: a suspended restaurant starts no new work.
+        if (restaurant.ServiceStatus != RestaurantServiceStatus.Active)
+            throw OnlineErrors.Suspended();
+        var choices =
+            request.Fulfillment == OnlineFulfillment.Delivery ? DeliveryMinutes : PickupMinutes;
+        if (input.EstimatedMinutes is not { } minutes || !choices.Contains(minutes))
+            throw ApiException.Validation(
+                $"Choose {string.Join(", ", choices)} minutes.",
+                "estimatedMinutes",
+                "Invalid time."
+            );
+        DateTime? kitchenStartsAt = null;
+        if (request.RequestedPickupAt is { } pickup)
+        {
+            var hours = await OnlineAvailability.HoursAsync(db, restaurant.Id, ct);
+            var zone = TimeZoneInfo.FindSystemTimeZoneById(restaurant.TimeZone);
+            kitchenStartsAt =
+                OnlinePickup.PreparationStart(hours, zone, pickup, minutes, now)
+                ?? throw OnlineErrors.PickupPrepTimeUnavailable();
+        }
+        return new(
+            kitchenStartsAt,
+            request.RequestedPickupAt ?? now.AddMinutes(minutes),
+            await DeliveryFeeAsync(request, input, ct)
+        );
     }
 
     private async Task<long?> DeliveryFeeAsync(

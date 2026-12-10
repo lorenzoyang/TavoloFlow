@@ -254,6 +254,15 @@ public static class OnlineErrors
             "The payment page is temporarily unavailable. The order is saved: try paying again shortly."
         );
 
+    // Staff: Stripe refused or could not capture the hold, so nothing was accepted and the request still
+    // waits. Accepting again cannot capture twice; staff may also reject or call the customer.
+    public static ApiException CaptureFailed() =>
+        new(
+            503,
+            "ONLINE_PAYMENT_CAPTURE_FAILED",
+            "The payment could not be captured, so the order was not accepted. Try again, reject it or call the customer."
+        );
+
     public static ApiException Suspended() =>
         new(409, "SERVICE_SUSPENDED", "The restaurant's service is suspended.");
 

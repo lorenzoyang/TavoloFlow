@@ -75,6 +75,15 @@ public sealed record StripePaymentIntent(
     DateTime? AuthorizedAt
 );
 
+// A payment intent as Stripe reports it after a write: Status is succeeded once captured, and
+// AmountReceived is what was captured.
+public sealed record StripePaymentState(
+    string Id,
+    string Status,
+    long? Amount,
+    long? AmountReceived
+);
+
 // Stripe's REST API with each restaurant's own restricted key, sent per request and never as a default
 // header. The named HttpClient has no default loggers and follows no redirects, and every call pins the
 // API version measured in the sandbox (design §12, step 12), so responses keep their shape when the
@@ -91,6 +100,7 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
     public const string CheckoutComplete = "complete";
     public const string CheckoutOpen = "open";
     public const string RequiresCapture = "requires_capture";
+    public const string CapturedStatus = "succeeded";
 
     // Each probe writes with deliberately invalid parameters, so nothing is ever created. Stripe checks
     // the key's permission before the parameters and the object (measured in the sandbox): 403 without
@@ -310,6 +320,38 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
             Text(reply.Body, "url"),
             intent
         );
+    }
+
+    // Captures the whole hold when staff accept. The idempotency key is the request's, so a retry after a
+    // lost answer or a failed acceptance returns the first capture instead of failing or capturing twice.
+    public async Task<StripePaymentState> CaptureAsync(
+        string key,
+        string paymentIntentId,
+        Guid requestId,
+        Guid restaurantId,
+        CancellationToken ct
+    )
+    {
+        var reply = await SendAsync(
+            HttpMethod.Post,
+            $"/v1/payment_intents/{Uri.EscapeDataString(paymentIntentId)}/capture",
+            key,
+            [],
+            ct,
+            $"capture:{requestId:D}"
+        );
+        if (
+            Succeeded(reply)
+            && Text(reply.Body, "id") is { } id
+            && Text(reply.Body, "status") is { } status
+        )
+            return new(
+                id,
+                status,
+                Number(reply.Body, "amount"),
+                Number(reply.Body, "amount_received")
+            );
+        throw Fail(reply, "capture", restaurantId);
     }
 
     private async Task<Reply> SendAsync(

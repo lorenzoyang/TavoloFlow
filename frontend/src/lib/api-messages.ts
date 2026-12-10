@@ -59,6 +59,7 @@ const zhErrors = {
   ONLINE_RESERVATION_CHANGED: "这笔预约已无法在备餐前取消，请查看订单。",
   KITCHEN_ORDER_NOT_RELEASED: "这笔预约还未到备餐时间。",
   ONLINE_REQUEST_CHANGED: "这个线上订单已被处理或已超时，请刷新列表。",
+  ONLINE_PAYMENT_CAPTURE_FAILED: "扣款没有成功，订单还没接下：可以再试一次、拒单或打电话给顾客。",
   DELIVERY_TOTAL_TOO_LARGE: "菜品与配送费合计超过支持的金额上限。",
   DELIVERY_FEE_CHANGED: "配送设置有变化，请刷新后重新选择档位。",
   ONLINE_REQUEST_NOT_FOUND: "线上订单不存在。",
@@ -86,6 +87,7 @@ const zhErrors = {
   SESSION_NOT_FOUND: "用餐记录不存在。",
   SESSION_NOT_ONLINE: "只有线上订单可以按未取关闭。",
   SESSION_NOT_DELIVERY: "只有配送单有配送费。",
+  SESSION_PREPAID: "这单已在线付款（含配送费），配送费不能再改。",
   SESSION_NOT_PAYABLE: "零账单应按空桌或全部取消关闭，不记录为收款或未取。",
   SESSION_NOT_VOIDABLE: "只有本轮已有订单且所有菜品均已取消时，才能按零账单关闭。",
   SLUG_CONFLICT: "这个线上链接已被其他餐厅使用，请换一个。",
@@ -149,6 +151,8 @@ export const errorTranslations: Record<Language, Record<keyof typeof zhErrors, s
       "Non puoi più annullare il ritiro prima della preparazione. Controlla l’ordine.",
     KITCHEN_ORDER_NOT_RELEASED: "La preparazione di questo ritiro non è ancora prevista.",
     ONLINE_REQUEST_CHANGED: "L’ordine online è già stato gestito o è scaduto: aggiorna l’elenco.",
+    ONLINE_PAYMENT_CAPTURE_FAILED:
+      "L’addebito non è riuscito e l’ordine non è stato accettato: riprova, rifiutalo o chiama il cliente.",
     DELIVERY_TOTAL_TOO_LARGE: "Il totale dei piatti e della consegna supera il limite consentito.",
     DELIVERY_FEE_CHANGED: "La consegna è cambiata. Aggiorna l’elenco e scegli di nuovo la fascia.",
     ONLINE_REQUEST_NOT_FOUND: "Ordine online non trovato.",
@@ -180,6 +184,8 @@ export const errorTranslations: Record<Language, Record<keyof typeof zhErrors, s
     SESSION_NOT_FOUND: "Visita inesistente.",
     SESSION_NOT_ONLINE: "Solo gli ordini online si chiudono come non ritirati.",
     SESSION_NOT_DELIVERY: "Solo le consegne hanno un costo di consegna.",
+    SESSION_PREPAID:
+      "Questo ordine è stato pagato online insieme alla consegna: il costo non si può più cambiare.",
     SESSION_NOT_PAYABLE:
       "Un conto a zero si chiude come tavolo vuoto o annullato, non come incassato o non ritirato.",
     SESSION_NOT_VOIDABLE:
@@ -247,6 +253,8 @@ export const errorTranslations: Record<Language, Record<keyof typeof zhErrors, s
     KITCHEN_ORDER_NOT_RELEASED: "This reservation is not due for preparation yet.",
     ONLINE_REQUEST_CHANGED:
       "This online order was already handled or has expired: refresh the list.",
+    ONLINE_PAYMENT_CAPTURE_FAILED:
+      "The charge didn’t go through, so the order isn’t accepted: try again, decline it or call the customer.",
     DELIVERY_TOTAL_TOO_LARGE: "The dishes and delivery fee exceed the supported amount.",
     DELIVERY_FEE_CHANGED: "Delivery settings changed. Refresh the list and choose the band again.",
     ONLINE_REQUEST_NOT_FOUND: "Online order not found.",
@@ -278,6 +286,7 @@ export const errorTranslations: Record<Language, Record<keyof typeof zhErrors, s
     SESSION_NOT_FOUND: "Visit not found.",
     SESSION_NOT_ONLINE: "Only online orders close as not collected.",
     SESSION_NOT_DELIVERY: "Only delivery orders have a delivery fee.",
+    SESSION_PREPAID: "This order was paid online with its delivery fee: the fee can’t change.",
     SESSION_NOT_PAYABLE:
       "A zero bill closes as an empty or voided table, not as paid or not collected.",
     SESSION_NOT_VOIDABLE:

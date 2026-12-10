@@ -21,7 +21,115 @@ internal static class PaymentTestData
     // Monday 12:00 in Rome, inside the test shop's hours.
     public static readonly DateTimeOffset MondayNoon = new(2026, 11, 16, 11, 0, 0, TimeSpan.Zero);
 
+    public const string Address = "Via Roma 1, Prato";
+
     public sealed record Connection(string Key, string? WebhookSecret);
+
+    // A request paid online whose hold the return check recorded: it waits for staff.
+    public sealed record Paid(
+        HttpClient Customer,
+        OnlineSubmissionResponse Submitted,
+        OnlineRequest Request
+    ) : IDisposable
+    {
+        public void Dispose() => Customer.Dispose();
+    }
+
+    public static async Task<Paid> PaidAsync(
+        PostgreSqlFixture database,
+        AccountTestHost host,
+        OnlineShop shop,
+        Func<Guid, object>? body = null
+    )
+    {
+        var customer = host.Browser();
+        var id = Guid.NewGuid();
+        var submitted = await SubmittedAsync(
+            await SubmitAsync(customer, shop, body?.Invoke(id) ?? Body(id, shop))
+        );
+        host.StripeService.Complete(
+            (await RequestAsync(database, id)).CheckoutSessionId!,
+            host.Clock.GetUtcNow()
+        );
+        Assert.Null(await PaymentUrlAsync(customer, submitted.StatusToken));
+        var request = await RequestAsync(database, id);
+        Assert.NotNull(request.AuthorizedAt);
+        return new(customer, submitted, request);
+    }
+
+    public static Task<HttpResponseMessage> AcceptAsync(
+        HttpClient staff,
+        Guid requestId,
+        int minutes = 20
+    ) =>
+        PostAsync(
+            staff,
+            $"/api/staff/online/requests/{requestId}/accept",
+            new { estimatedMinutes = minutes }
+        );
+
+    public static object Quote(AccountTestHost host, OnlineShop shop) =>
+        new
+        {
+            quote = host
+                .Services.GetRequiredService<DeliveryQuotes>()
+                .Sign(
+                    shop.RestaurantId,
+                    OnlineDelivery.NormalizeAddress(Address)!,
+                    43.880153m,
+                    11.096122m,
+                    2000,
+                    host.Clock.GetUtcNow().UtcDateTime + DeliveryQuotes.Lifetime
+                ),
+            feeCents = 200L,
+        };
+
+    // 2 € within 3 km, 4 € within 6 km.
+    public static async Task EnableDeliveryAsync(PostgreSqlFixture database, OnlineShop shop)
+    {
+        await using var db = database.CreateContext();
+        db.DeliveryTiers.AddRange(
+            new DeliveryTier
+            {
+                RestaurantId = shop.RestaurantId,
+                MaxMeters = 3000,
+                FeeCents = 200,
+            },
+            new DeliveryTier
+            {
+                RestaurantId = shop.RestaurantId,
+                MaxMeters = 6000,
+                FeeCents = 400,
+            }
+        );
+        await db.SaveChangesAsync();
+        await db
+            .Restaurants.Where(r => r.Id == shop.RestaurantId)
+            .ExecuteUpdateAsync(u =>
+                u.SetProperty(r => r.DeliveryEnabled, true)
+                    .SetProperty(r => r.DeliveryOriginLat, 43.880153m)
+                    .SetProperty(r => r.DeliveryOriginLng, 11.096122m)
+            );
+    }
+
+    public static async Task SeedCouponAsync(
+        PostgreSqlFixture database,
+        OnlineShop shop,
+        string code,
+        int percentOff
+    )
+    {
+        await using var db = database.CreateContext();
+        db.OnlineCoupons.Add(
+            new OnlineCoupon
+            {
+                RestaurantId = shop.RestaurantId,
+                Code = code,
+                PercentOff = percentOff,
+            }
+        );
+        await db.SaveChangesAsync();
+    }
 
     // A test-mode connection with the fake service's key, and the payment mode set. With a webhook it
     // stores a signing secret, as an HTTPS connection does.

@@ -151,6 +151,23 @@ const zh = {
     saveFee: "保存配送费",
     feeSaved: (fee: string, total: string) => `配送费已改为 ${fee}，应收 ${total}。`,
     feeUnknown: "配送费是否已修改待确认，账单已刷新：请核对当前配送费再决定。",
+    // Paid online: captured on acceptance, nothing left to collect.
+    billTotal: "账单合计",
+    paidOnline: (amount: string) => `已在线付款 ${amount}`,
+    paidBadge: "在线付款",
+    prepaidButton: "已取餐",
+    prepaidDeliveredButton: "已送达",
+    prepaidTitle: "确认已取餐",
+    confirmPrepaid: "顾客已在线付款，无需收款。请确认顾客已取餐，再关闭这一单。",
+    confirmPrepaidLabel: "已取餐，关闭",
+    checkedPrepaid: "已核对单号，顾客已取餐",
+    prepaidDeliveredTitle: "确认已送达",
+    confirmPrepaidDelivered: "顾客已在线付款，无需收款。请确认已送到顾客手中，再关闭这一单。",
+    confirmPrepaidDeliveredLabel: "已送达，关闭",
+    checkedPrepaidDelivered: "已核对单号，已送到顾客手中",
+    confirmPrepaidNoShow: "这一单按「未取」关闭：顾客已在线付款，钱不退回。请先打电话联系顾客。",
+    confirmPrepaidNotDelivered:
+      "这一单按「未送达」关闭：顾客已在线付款，钱不退回。请先打电话联系顾客。",
   },
   // History.
   historyTitle: "历史账单",
@@ -330,6 +347,25 @@ export const billingMessages: Record<Language, typeof zh> = {
       feeSaved: (fee, total) => `Consegna ${fee}, da incassare ${total}.`,
       feeUnknown:
         "Esito da verificare, conto aggiornato: controlla il costo di consegna attuale prima di riprovare.",
+      billTotal: "Totale del conto",
+      paidOnline: (amount) => `Pagato online ${amount}`,
+      paidBadge: "Pagato online",
+      prepaidButton: "Ritirato",
+      prepaidDeliveredButton: "Consegnato",
+      prepaidTitle: "Conferma ritiro",
+      confirmPrepaid:
+        "Il cliente ha già pagato online: non c’è niente da incassare. Conferma che ha ritirato l’ordine, poi chiudilo.",
+      confirmPrepaidLabel: "Ritirato, chiudi",
+      checkedPrepaid: "Ho controllato il numero: il cliente ha ritirato",
+      prepaidDeliveredTitle: "Conferma consegna",
+      confirmPrepaidDelivered:
+        "Il cliente ha già pagato online: non c’è niente da incassare. Conferma che l’ordine è stato consegnato, poi chiudilo.",
+      confirmPrepaidDeliveredLabel: "Consegnato, chiudi",
+      checkedPrepaidDelivered: "Ho controllato il numero: consegnato al cliente",
+      confirmPrepaidNoShow:
+        "L’ordine si chiude come non ritirato: il cliente ha pagato online e non viene rimborsato. Prima prova a chiamarlo.",
+      confirmPrepaidNotDelivered:
+        "L’ordine si chiude come non consegnato: il cliente ha pagato online e non viene rimborsato. Prima prova a chiamarlo.",
     },
     historyTitle: "Storico conti",
     historyDescription:
@@ -499,6 +535,25 @@ export const billingMessages: Record<Language, typeof zh> = {
       feeSaved: (fee, total) => `Delivery fee now ${fee}, ${total} due.`,
       feeUnknown:
         "Result unconfirmed, bill refreshed: check the current delivery fee before trying again.",
+      billTotal: "Bill total",
+      paidOnline: (amount) => `Paid online ${amount}`,
+      paidBadge: "Paid online",
+      prepaidButton: "Collected",
+      prepaidDeliveredButton: "Delivered",
+      prepaidTitle: "Confirm collection",
+      confirmPrepaid:
+        "The customer already paid online: there is nothing to collect. Confirm they collected the order, then close it.",
+      confirmPrepaidLabel: "Collected, close",
+      checkedPrepaid: "I checked the number; the customer collected",
+      prepaidDeliveredTitle: "Confirm delivery",
+      confirmPrepaidDelivered:
+        "The customer already paid online: there is nothing to collect. Confirm the order reached them, then close it.",
+      confirmPrepaidDeliveredLabel: "Delivered, close",
+      checkedPrepaidDelivered: "I checked the number; delivered to the customer",
+      confirmPrepaidNoShow:
+        "The order closes as not collected: the customer paid online and is not refunded. Try calling them first.",
+      confirmPrepaidNotDelivered:
+        "The order closes as not delivered: the customer paid online and is not refunded. Try calling them first.",
     },
     historyTitle: "Bill history",
     historyDescription:

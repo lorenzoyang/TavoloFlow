@@ -78,7 +78,7 @@ public sealed class BillingService(ApplicationDbContext db, TimeProvider clock)
     // OWNER corrects a delivery fee before closure. Like a cancellation it changes the bill, so it takes
     // only the session UPDATE lock, requires the confirmed version and increments it; the version alone
     // makes a lost or repeated request harmless, so the browser persists no marker. An unchanged fee
-    // writes nothing and keeps the version.
+    // writes nothing and keeps the version. A delivery paid online keeps its fee (SESSION_PREPAID).
     public async Task<BillSummaryResponse> SetDeliveryFeeAsync(
         Guid restaurantId,
         Guid id,
@@ -101,6 +101,13 @@ public sealed class BillingService(ApplicationDbContext db, TimeProvider clock)
             throw BillingErrors.Conflict(
                 "SESSION_NOT_DELIVERY",
                 "Only delivery orders have a delivery fee.",
+                bill
+            );
+        // The customer paid the quoted fee online; the captured amount can only be refunded, never raised.
+        if (session.OnlinePaidCents is not null)
+            throw BillingErrors.Conflict(
+                "SESSION_PREPAID",
+                "This delivery was paid online with its fee: the fee can't change.",
                 bill
             );
         if (fee == session.DeliveryFeeCents)

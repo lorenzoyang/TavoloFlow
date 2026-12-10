@@ -7,14 +7,15 @@ using TavoloFlow.Api.Push;
 
 namespace TavoloFlow.Api.Payments;
 
-// The customer side of an online payment (design §17.4): the Stripe payment page that holds the amount,
-// and the one conditional write that records the hold, shared by Stripe's webhook and the status page's
-// return check. Stripe is always called outside transactions, with the restaurant's own key. Staff see
-// the request only once the hold is recorded, and have ten minutes from its authorization.
+// An online payment (design §17.4, §17.5): the Stripe payment page that holds the amount, the one
+// conditional write that records the hold, shared by Stripe's webhook and the status page's return check,
+// and the capture when staff accept. Stripe is always called outside transactions, with the restaurant's
+// own key. Staff see the request only once the hold is recorded, and have ten minutes from its
+// authorization.
 public sealed class OnlinePayments(
     ApplicationDbContext db,
     StripeClient stripe,
-    StripeSecrets secrets,
+    StripeAccess access,
     IOptions<StripeOptions> options,
     TimeProvider clock,
     PushQueue push,
@@ -71,14 +72,7 @@ public sealed class OnlinePayments(
         {
             var created = await CallAsync(
                 connection,
-                restaurantId,
-                () =>
-                    stripe.CreateCheckoutAsync(
-                        connection.Key,
-                        CheckoutInput(request),
-                        restaurantId,
-                        ct
-                    )
+                key => stripe.CreateCheckoutAsync(key, CheckoutInput(request), restaurantId, ct)
             );
             // A repeat with the same key returns the same page, so whichever call stores it stores the same.
             await db
@@ -88,8 +82,7 @@ public sealed class OnlinePayments(
         }
         var checkout = await CallAsync(
             connection,
-            restaurantId,
-            () => stripe.GetCheckoutAsync(connection.Key, checkoutId, restaurantId, ct)
+            key => stripe.GetCheckoutAsync(key, checkoutId, restaurantId, ct)
         );
         if (checkout.Status == StripeClient.CheckoutOpen)
             return checkout.Url;
@@ -124,10 +117,48 @@ public sealed class OnlinePayments(
         var connection = await ConnectionAsync(restaurantId, ct);
         var checkout = await CallAsync(
             connection,
-            restaurantId,
-            () => stripe.GetCheckoutAsync(connection.Key, checkoutId, restaurantId, ct)
+            key => stripe.GetCheckoutAsync(key, checkoutId, restaurantId, ct)
         );
         await RecordAsync(restaurantId, requestId, checkout, ct);
+    }
+
+    // Captures the whole hold of an authorized request before acceptance creates its order. False when
+    // Stripe refused or could not be reached (StripeClient logged it) or did not confirm the capture:
+    // the request then still waits and staff may try again, because the idempotency key returns the
+    // first capture instead of a second one.
+    public async Task<bool> CaptureAsync(
+        Guid restaurantId,
+        Guid requestId,
+        string paymentIntentId,
+        long amountCents,
+        CancellationToken ct
+    )
+    {
+        if (await access.ConnectionAsync(restaurantId, ct) is not { } connection)
+            return false;
+        StripePaymentState state;
+        try
+        {
+            state = await access.CallAsync(
+                connection,
+                key => stripe.CaptureAsync(key, paymentIntentId, requestId, restaurantId, ct)
+            );
+        }
+        catch (StripeException)
+        {
+            return false;
+        }
+        if (
+            state.Id == paymentIntentId
+            && state.Status == StripeClient.CapturedStatus
+            && state.AmountReceived == amountCents
+        )
+            return true;
+        logger.LogWarning(
+            "Stripe capture for restaurant {RestaurantId} did not confirm the whole hold.",
+            restaurantId
+        );
+        return false;
     }
 
     // The hold is recorded only for a completed page of this request whose payment intent waits for
@@ -241,55 +272,26 @@ public sealed class OnlinePayments(
         );
     }
 
-    private async Task<Connection> ConnectionAsync(Guid restaurantId, CancellationToken ct)
-    {
-        var account =
-            await db
-                .StripeAccounts.AsNoTracking()
-                .Where(a => a.RestaurantId == restaurantId)
-                .Select(a => new { a.RestrictedKeyCiphertext, a.FailedAt })
-                .SingleOrDefaultAsync(ct)
-            ?? throw OnlineErrors.PaymentUnavailable();
-        var key = secrets.UnprotectKey(restaurantId, account.RestrictedKeyCiphertext);
-        if (key is null)
-        {
-            logger.LogWarning(
-                "The Stripe key of restaurant {RestaurantId} no longer decrypts; the platform must connect it again.",
-                restaurantId
-            );
-            throw OnlineErrors.PaymentUnavailable();
-        }
-        return new(key, account.FailedAt is not null);
-    }
+    private async Task<StripeAccess.Connection> ConnectionAsync(
+        Guid restaurantId,
+        CancellationToken ct
+    ) => await access.ConnectionAsync(restaurantId, ct) ?? throw OnlineErrors.PaymentUnavailable();
 
-    // Stripe refusing the key marks the connection failed for the platform page; the next success clears
-    // it. Every failure reaches the customer as ONLINE_PAYMENT_UNAVAILABLE; StripeClient already logged it.
-    private async Task<T> CallAsync<T>(Connection connection, Guid restaurantId, Func<Task<T>> call)
+    // Every failure reaches the customer as ONLINE_PAYMENT_UNAVAILABLE; StripeClient already logged it.
+    private async Task<T> CallAsync<T>(
+        StripeAccess.Connection connection,
+        Func<string, Task<T>> call
+    )
     {
-        T result;
         try
         {
-            result = await call();
+            return await access.CallAsync(connection, call);
         }
-        catch (StripeException error)
+        catch (StripeException)
         {
-            if (error.Failure == StripeFailure.KeyRefused)
-            {
-                var now = clock.GetUtcNow().UtcDateTime;
-                await db
-                    .StripeAccounts.Where(a => a.RestaurantId == restaurantId && a.FailedAt == null)
-                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.FailedAt, now));
-            }
             throw OnlineErrors.PaymentUnavailable();
         }
-        if (connection.Failed)
-            await db
-                .StripeAccounts.Where(a => a.RestaurantId == restaurantId && a.FailedAt != null)
-                .ExecuteUpdateAsync(u => u.SetProperty(a => a.FailedAt, (DateTime?)null));
-        return result;
     }
-
-    private sealed record Connection(string Key, bool Failed);
 
     private sealed record Payable(
         Guid Id,

@@ -582,6 +582,12 @@ const ordersZh = {
   bannerPaid: (count: number) => `其中 ${count} 个已付款`,
   paid: "已付款",
   view: "查看",
+  heldAmount: (amount: string) => `已冻结 ${amount}，接单时扣款`,
+  paidOnline: (amount: string) => `已在线付款 ${amount}`,
+  captureTitle: (number: number) => `接单 #${number} 并扣款`,
+  captureHint: (amount: string) =>
+    `确认后从顾客的银行卡扣款 ${amount}。之后取消菜品或预约会给顾客退款，但 Stripe 的手续费不退。`,
+  captureConfirm: "接单并扣款",
   tapForSound: "点一下页面以启用提醒音",
   soundUnsupported: "此浏览器不能播放提醒音",
 };
@@ -657,6 +663,12 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     bannerPaid: (count) => (count === 1 ? "1 pagato" : `${count} pagati`),
     paid: "Pagato",
     view: "Apri",
+    heldAmount: (amount) => `${amount} bloccati, addebitati all’accettazione`,
+    paidOnline: (amount) => `Pagato online ${amount}`,
+    captureTitle: (number) => `Accetta #${number} e addebita`,
+    captureHint: (amount) =>
+      `Confermando addebiti ${amount} sulla carta del cliente. Se poi annulli piatti o il ritiro programmato, il cliente viene rimborsato, ma Stripe trattiene la sua commissione.`,
+    captureConfirm: "Accetta e addebita",
     tapForSound: "Tocca la pagina per attivare la suoneria",
     soundUnsupported: "Questo browser non riproduce la suoneria",
   },
@@ -729,6 +741,12 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     bannerPaid: (count) => `${count} paid`,
     paid: "Paid",
     view: "View",
+    heldAmount: (amount) => `${amount} held, charged on acceptance`,
+    paidOnline: (amount) => `Paid online ${amount}`,
+    captureTitle: (number) => `Accept #${number} and charge`,
+    captureHint: (amount) =>
+      `Confirming charges ${amount} to the customer’s card. Cancelling dishes or the reservation later refunds the customer, but Stripe keeps its fee.`,
+    captureConfirm: "Accept and charge",
     tapForSound: "Tap the page to turn on the ringing",
     soundUnsupported: "This browser can’t play the ringing",
   },

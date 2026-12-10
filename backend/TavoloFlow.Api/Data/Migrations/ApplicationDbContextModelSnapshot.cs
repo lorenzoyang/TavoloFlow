@@ -93,6 +93,10 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("join_code_ciphertext");
 
+                    b.Property<long?>("OnlinePaidCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("online_paid_cents");
+
                     b.Property<DateTime>("OpenedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamptz")
@@ -164,6 +168,8 @@ namespace TavoloFlow.Api.Data.Migrations
                             t.HasCheckConstraint("ck_session_lifecycle", "(status = 'ACTIVE' AND closed_at IS NULL AND close_reason IS NULL AND closed_total_cents IS NULL) OR (status = 'CLOSED' AND closed_at IS NOT NULL AND close_reason IS NOT NULL AND closed_total_cents IS NOT NULL AND join_code_ciphertext IS NULL)");
 
                             t.HasCheckConstraint("ck_session_online", "channel = 'DINE_IN' OR (table_id IS NULL AND table_label_snapshot IS NULL AND join_code_ciphertext IS NULL)");
+
+                            t.HasCheckConstraint("ck_session_online_payment", "online_paid_cents IS NULL OR (channel <> 'DINE_IN' AND online_paid_cents BETWEEN 1 AND 9007199254740991)");
 
                             t.HasCheckConstraint("ck_session_reservation_cancel_reason", "reservation_cancel_reason IS NULL OR (channel = 'PICKUP' AND status = 'CLOSED' AND close_reason = 'VOIDED' AND reservation_cancel_reason IN ('SOLD_OUT', 'CANNOT_PREPARE_ON_TIME', 'CUSTOMER_REQUEST'))");
 
@@ -604,6 +610,10 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("business_date");
 
+                    b.Property<DateTime?>("CapturedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("captured_at");
+
                     b.Property<string>("CheckoutSessionId")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
@@ -849,7 +859,7 @@ namespace TavoloFlow.Api.Data.Migrations
 
                             t.HasCheckConstraint("ck_online_request_number", "number > 0");
 
-                            t.HasCheckConstraint("ck_online_request_payment", "(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL) OR (payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL AND payment_amount_cents BETWEEN 1 AND 9007199254740991 AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') AND (fulfillment = 'PICKUP' OR delivery_fee_cents IS NOT NULL) AND ((authorized_at IS NULL AND payment_intent_id IS NULL) OR (authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL))");
+                            t.HasCheckConstraint("ck_online_request_payment", "(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL AND captured_at IS NULL) OR (payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL AND payment_amount_cents BETWEEN 1 AND 9007199254740991 AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') AND (fulfillment = 'PICKUP' OR delivery_fee_cents IS NOT NULL) AND ((authorized_at IS NULL AND payment_intent_id IS NULL) OR (authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL) AND (captured_at IS NULL OR authorized_at IS NOT NULL) AND (accepted_at IS NULL OR captured_at IS NOT NULL))");
 
                             t.HasCheckConstraint("ck_online_request_phone", "customer_phone IS NULL OR customer_phone ~ '^\\+?[0-9]{6,15}$'");
 

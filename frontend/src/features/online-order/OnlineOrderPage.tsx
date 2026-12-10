@@ -24,6 +24,7 @@ import {
   orderEnded,
   orderProgress,
   orderView,
+  paymentLine,
   paymentPage,
   statusCopy,
   type OrderStep,
@@ -171,7 +172,8 @@ function OrderContent({
   const step = orderProgress(view);
   const ended = orderEnded(order);
   const payment = usePayment(token, view === "awaitingPayment", refresh);
-  const held = order.payment?.authorized ? formatMoney(order.payment.amountCents, language) : null;
+  const paid = paymentLine(order);
+  const paidAmount = order.payment ? formatMoney(order.payment.amountCents, language) : "";
   const phone = order.restaurant.publicPhone;
   // When the order did not go ahead, calling the restaurant is the customer's next step.
   const callFirst = view === "expired" || view === "rejected" || view === "allCancelled";
@@ -307,13 +309,11 @@ function OrderContent({
                 {payment.failure && <Notice tone="warning">{m[payment.failure]}</Notice>}
               </div>
             )}
-            {/* The hold until the restaurant decides; step 14 adds the charge and refunds. */}
-            {held && view === "waiting" && (
-              <p className="text-sm leading-6">{m.paymentHeld(held)}</p>
+            {paid === "held" && <p className="text-sm leading-6">{m.paymentHeld(paidAmount)}</p>}
+            {paid === "released" && (
+              <p className="text-sm leading-6">{m.paymentReleased(paidAmount)}</p>
             )}
-            {held && (view === "expired" || view === "rejected") && (
-              <p className="text-sm leading-6">{m.paymentReleased(held)}</p>
-            )}
+            {paid === "paid" && <p className="text-sm leading-6">{m.paymentPaid(paidAmount)}</p>}
             {order.payment?.testMode && !ended && (
               <p className="text-sm text-muted-foreground">{m.testMode}</p>
             )}

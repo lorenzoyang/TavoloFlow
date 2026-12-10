@@ -48,8 +48,9 @@ public sealed record OnlinePendingRequestResponse(
     int? DeliveryDistanceMeters,
     DateTime? RequestedPickupAt,
     int[]? AvailablePreparationMinutes,
-    // Paid online: the card hold is placed, and acceptance captures it.
-    bool Paid
+    // Paid online: the card hold is placed, and acceptance captures HeldCents, the whole hold.
+    bool Paid,
+    long? HeldCents
 )
 {
     public static OnlinePendingRequestResponse From(OnlineRequest request, int[]? minutes) =>
@@ -75,7 +76,8 @@ public sealed record OnlinePendingRequestResponse(
             request.DeliveryDistanceMeters,
             request.RequestedPickupAt,
             minutes,
-            request.AuthorizedAt is not null
+            request.AuthorizedAt is not null,
+            request.AuthorizedAt is not null ? request.PaymentAmountCents : null
         );
 }
 
@@ -116,7 +118,9 @@ public sealed record OnlineActiveOrderResponse(
     long TotalAmountCents,
     DateTime? RequestedPickupAt,
     DateTime? KitchenStartsAt,
-    bool AwaitingPreparation
+    bool AwaitingPreparation,
+    // Set when the customer paid online: the rider collects nothing.
+    long? PaidCents
 )
 {
     public static OnlineActiveOrderResponse From(BillSummaryResponse bill, DateTime now)
@@ -142,7 +146,8 @@ public sealed record OnlineActiveOrderResponse(
             bill.TotalAmountCents,
             online.RequestedPickupAt,
             online.KitchenStartsAt,
-            online.KitchenStartsAt > now
+            online.KitchenStartsAt > now,
+            online.Payment?.PaidCents
         );
     }
 }
@@ -170,7 +175,8 @@ public sealed record OnlineTicketResponse(
 
 // The bill adds the phone, so the owner can call a customer who has not come, and for delivery the
 // address and doorbell notes. Coupon is the one used at submission, with its discount on the dishes
-// still charged; the bill's TotalAmountCents already takes it off.
+// still charged; the bill's TotalAmountCents already takes it off. Payment is set when the customer paid
+// online: nothing is left to collect.
 public sealed record OnlineBillResponse(
     int Number,
     string? CustomerName,
@@ -180,5 +186,9 @@ public sealed record OnlineBillResponse(
     string? DeliveryNotes,
     CouponDiscountResponse? Coupon,
     DateTime? RequestedPickupAt = null,
-    DateTime? KitchenStartsAt = null
+    DateTime? KitchenStartsAt = null,
+    OnlineBillPaymentResponse? Payment = null
 );
+
+// PaidCents was captured on acceptance and equals the bill then; the bill can only go down afterwards.
+public sealed record OnlineBillPaymentResponse(long PaidCents);

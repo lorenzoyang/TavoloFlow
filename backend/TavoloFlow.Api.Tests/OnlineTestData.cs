@@ -50,12 +50,21 @@ internal static class OnlineTestData
         new(
             db,
             new StripeClient(new NoHttpClients(), NullLogger<StripeClient>.Instance),
-            new StripeSecrets(new EphemeralDataProtectionProvider()),
+            new StripeAccess(
+                db,
+                new StripeSecrets(new EphemeralDataProtectionProvider()),
+                clock,
+                NullLogger<StripeAccess>.Instance
+            ),
             Options.Create(new StripeOptions()),
             clock,
             NoPush,
             NullLogger<OnlinePayments>.Instance
         );
+
+    // Staff decisions on offline requests, built outside the host: Stripe is never called.
+    public static OnlineStaffService Staff(ApplicationDbContext db, TimeProvider clock) =>
+        new(db, NoPayments(db, clock), clock);
 
     private sealed class NoHttpClients : IHttpClientFactory
     {

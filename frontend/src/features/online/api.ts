@@ -115,8 +115,10 @@ export type OnlinePendingRequest = {
   deliveryDistanceMeters: number | null;
   requestedPickupAt: string | null;
   availablePreparationMinutes: number[] | null;
-  // Paid online: the card hold is placed (requests still awaiting payment never appear here).
+  // Paid online: the card hold is placed (requests still awaiting payment never appear here), and
+  // acceptance captures heldCents, the whole hold.
   paid: boolean;
+  heldCents: number | null;
 };
 // Set while a delivery request waits: whoever accepts picks one of the restaurant's current fee bands,
 // judging the distance on the route drawn from its coordinates.
@@ -154,6 +156,8 @@ export type OnlineActiveOrder = {
   // coupon.
   deliveryFeeCents: number | null;
   totalAmountCents: number;
+  // Paid online: captured on acceptance, so the rider collects nothing.
+  paidCents: number | null;
 };
 
 export const onlinePendingKey = (account: AccountScope) => storeKey("online-pending", account);

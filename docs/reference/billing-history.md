@@ -43,9 +43,11 @@ table. Active and historical bill details show this in the order header alongsid
 `tableId`, `closedAt` and `closeReason` may be null as appropriate. `channel` is `DINE_IN`, `PICKUP` or
 `DELIVERY`. Dine-in visits have `tableLabel` and a null `online`; accepted online orders have no table
 and `online: { number, customerName, customerPhone, estimatedAt, deliveryAddress, deliveryNotes,
-coupon, requestedPickupAt, kitchenStartsAt }`. For scheduled pickup the final two fields give the
-agreed pickup time and kitchen start. Contact and address become null once contact data is cleared.
-The `coupon` is `{ code, percentOff, discountCents }` when the customer used one, else null.
+coupon, requestedPickupAt, kitchenStartsAt, payment }`. For scheduled pickup `requestedPickupAt` and
+`kitchenStartsAt` give the agreed pickup time and kitchen start. Contact and address become null once
+contact data is cleared. The `coupon` is `{ code, percentOff, discountCents }` when the customer used
+one, else null. `payment` is `{ paidCents }` when the customer paid online, the amount captured on
+acceptance (`dining_sessions.online_paid_cents`, equal to the bill total at that moment), else null.
 `deliveryFeeCents` is set
 on delivery sessions only. It is the fee from the quote or the band confirmed on acceptance, with any
 later owner correction. The active list reads only open sessions through the partial index
@@ -62,6 +64,10 @@ visit's lines no longer change, so it still matches the stored total. Closed tot
 order's own amounts never include the fee or the discount, which belong to the session. The bills page
 shows the dishes, the coupon line and the fee under the total, and the closure confirmation repeats the
 coupon's discount, because the restaurant's till issues the receipt and needs the same discount.
+A prepaid bill keeps the same total, labelled "Bill total", with "Paid online X €" under it in the
+success colour, on the bills page, in its closure confirmation and in history; the bills list marks it
+"Paid online" once nothing waits in the kitchen, and history rows mark it too. Refunds of a
+difference (dishes cancelled after the capture) arrive with the rest of design §17 step 14.
 
 Orders reuse the [kitchen DTO](kitchen-pass.md#kitchen-apis-and-transactions): original amount,
 remaining payable amount, status and immutable line snapshots with READY/cancellation timestamps.
@@ -93,7 +99,10 @@ check payment" and VOIDED as closing after telling the customer, and offers "cus
 (NO_SHOW) beside checkout whenever checkout is possible. Like every closure, NO_SHOW stamps the remaining
 READY lines served, so the pass index keeps only open visits; the history filter keeps NO_SHOW
 available even after online ordering is turned off.
-The owner confirms money received outside the app; no payment provider verifies it.
+For a prepaid online order checkout reads "Collected" or "Delivered", and its confirmation says the
+customer already paid online, so there is nothing to collect; NO_SHOW's confirmation says the payment
+is kept and asks the owner to call the customer first. Otherwise the owner confirms money received
+outside the app; no payment provider verifies it.
 
 All reasons share `BillingService.CloseAsync`:
 
@@ -134,7 +143,9 @@ the bill version for the cancellation and records the closure in the same transa
 OWNER can correct an ACTIVE delivery's fee before closing it, for example after agreeing a new fee
 by phone. The write takes only the session UPDATE lock, like closures and cancellations. It returns
 `SESSION_NOT_FOUND`, `SESSION_CLOSED`, `BILL_CHANGED` (with `currentBill`) for a version other than the
-current one, and `SESSION_NOT_DELIVERY` (409, with `currentBill`) for pickup and dine-in sessions. The
+current one, `SESSION_NOT_DELIVERY` (409, with `currentBill`) for pickup and dine-in sessions and
+`SESSION_PREPAID` (409, with `currentBill`) for a delivery paid online, whose fee was charged with the
+dishes on acceptance; the bills page offers no edit there (`canEditDeliveryFee`). The
 fee is whole cents, 0 for free, and every ordered item plus the fee stays a safe integer
 (`VALIDATION_FAILED`). A changed fee increments `bill_version`, so a confirmation frozen before it can
 no longer close the bill; the same fee writes nothing and keeps the version.
@@ -208,7 +219,8 @@ Sources: [BillingController](../../backend/TavoloFlow.Api/Controllers/BillingCon
 [pending markers](../../frontend/src/lib/usePendingMarkers.ts).
 
 Tests: [billing integration](../../backend/TavoloFlow.Api.Tests/BillingTests.cs),
-[online bills and the delivery fee](../../backend/TavoloFlow.Api.Tests/OnlineStaffTests.cs) and
+[online bills and the delivery fee](../../backend/TavoloFlow.Api.Tests/OnlineStaffTests.cs),
+[prepaid bills](../../backend/TavoloFlow.Api.Tests/OnlinePaymentCaptureTests.cs) and
 [frontend confirmation/recovery and delivery amounts](../../frontend/tests/billing.test.ts).
 Manual checks: NEW blocks checkout; a concurrent addition invalidates a frozen amount; distinct zero
 closures; lost checkout response followed by GET-only recovery; guest invalidation; multi-page bills;

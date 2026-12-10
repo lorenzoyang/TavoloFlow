@@ -85,6 +85,10 @@ public sealed class OnlineRequest
     public string? PaymentIntentId { get; set; }
     public DateTime? AuthorizedAt { get; set; }
 
+    // When the server learned that the hold was captured: written with acceptance, which captures before
+    // it creates the order.
+    public DateTime? CapturedAt { get; set; }
+
     // Written together on acceptance.
     public DateTime? AcceptedAt { get; set; }
     public DateTime? EstimatedAt { get; set; }

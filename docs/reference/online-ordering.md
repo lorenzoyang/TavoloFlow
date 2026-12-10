@@ -277,8 +277,9 @@ the owner deletes them when they want. Turning online ordering off keeps the cou
 
 Online payment is built in steps 12–15 of design §17 (`docs/zh-CN/online-ordering-design.md`). Steps
 12 and 13 are done: the mode reaches checkout and customers can hold the amount on their card
-([online payment](#online-payment)); capture on acceptance, releasing holds and refunds (step 14) do
-not exist yet. The platform connects the restaurant's own Stripe account
+([online payment](#online-payment)). Step 14 captures the hold on acceptance
+([staff decisions](#staff-decisions)); releasing holds and refunds, the rest of step 14, do not exist
+yet. The platform connects the restaurant's own Stripe account
 ([accounts and platform](accounts-platform.md#stripe-connection)); the OWNER then chooses how
 customers pay for online orders.
 
@@ -493,12 +494,15 @@ foreign key, so deleting or expiring the coupon never changes requests or bills.
 `ck_online_request_payment` keeps them all NULL offline, requires the amount (positive, within
 JavaScript's safe range), a language and, for delivery, a quoted fee online, sets `authorized_at` and
 `payment_intent_id` together and only with a page ID, and lets only authorized online requests be
-accepted or rejected.
+accepted or rejected. `captured_at` records when acceptance captured the hold: NULL offline, only
+after `authorized_at`, and required on every accepted online request.
 
 `online_counters` holds each restaurant-day's last number. Accepted online orders become
 `dining_sessions` rows with `channel` `PICKUP` or `DELIVERY` (dine-in visits are `DINE_IN`): no table,
 table label or join code, `delivery_fee_cents` required for delivery only, and `NO_SHOW` as their own
-closure reason while `EMPTY` stays dine-in only. Every new table cascades from the restaurant; the
+closure reason while `EMPTY` stays dine-in only. `online_paid_cents` is the amount captured on
+acceptance, the request's `payment_amount_cents`; `ck_session_online_payment` allows it only on online
+channels, between 1 and JavaScript's safe range. Every new table cascades from the restaurant; the
 request's session link is a composite `(session_id, restaurant_id)` key.
 
 ## Customer APIs
@@ -730,8 +734,9 @@ unknown token). It returns `restaurant { id, name, slug, currencyCode, defaultLa
 `REJECTED` or `ACCEPTED`, from `OnlineRequestState`), `rejectReason`, `estimatedAt`, `sessionStatus` and
 `closeReason` once accepted, `items`, `coupon` (`{ code, percentOff, discountCents }` or null),
 `deliveryFeeCents` (a quoted fee before acceptance, the session's after), `totalAmountCents`,
-`requestedPickupAt`, `awaitingPreparation`, `pickupTimeReached` and the nullable
-`reservationCancelReason`. Before
+`requestedPickupAt`, `awaitingPreparation`, `pickupTimeReached`, the nullable
+`reservationCancelReason` and `payment` (`{ amountCents, authorized, captured, testMode }` for an online
+payment, null offline: the amount, whether the hold is placed and whether acceptance captured it). Before
 acceptance the items are the submitted snapshot (`status` null) and the total is the submitted item
 total less the coupon's discount (`OnlineCoupons.DiscountCents`, rounded down) plus any quoted fee; after acceptance they are the order items with their status and the
 total is the session's bill amount (`SessionSummaries`, with the fee while any dish counts and the
@@ -929,7 +934,9 @@ closure shows every step done and the neutral "order completed".
 A delivery order names itself "Delivery · name"; while it has no fee yet (waiting without a quote) its
 total is labelled as the items total with "delivery fee to be confirmed" below it, and once quoted or
 accepted the fee appears above the total
-(struck through and not charged when every dish is cancelled). When the order did not go ahead (expired, rejected, all cancelled) the phone moves from the header
+(struck through and not charged when every dish is cancelled). An online payment adds one line once
+the card is held (`paymentLine`): the held amount while the restaurant decides, "Paid online X €" once
+accepted and captured, and the automatic release after a rejection or expiry. When the order did not go ahead (expired, rejected, all cancelled) the phone moves from the header
 into the status card. Customers cannot cancel; the page says to call instead.
 
 The privacy page opens with a few plain lines "in short" (only for this order, no analytics or
@@ -971,7 +978,7 @@ The pending list reads `OnlineRequestState.Waiting` with the time from `TimeProv
 ten-minute window keep it small, so it has no paging and no limit, and `now` is the server's clock for
 the page's countdown. It is ordered by `expires_at`, then ID: a paid request's ten minutes start at its
 hold, so submission order would misplace it. Each item carries `paid` (the hold is placed), shown as a
-green "Paid" badge beside the number. Each pending item carries the number, fulfillment, name, phone, delivery address
+green "Paid" badge beside the number, and `heldCents`, the held amount (null until the hold). Each pending item carries the number, fulfillment, name, phone, delivery address
 and notes, submission and expiry times, the default language, the submitted lines (the status page's
 line shape), the item total, `coupon` (`{ code, percentOff, discountCents }` on that total, or
 null) and, for an accepted automatic quote, `deliveryFeeCents` and `deliveryDistanceMeters` (both null
@@ -984,7 +991,8 @@ built from the sessions' bill summaries (`SessionSummaries.Project`), so their a
 own, and carry the number, channel, contact and address, acceptance (the session's opening) and
 estimated times, line counts (`itemCount`, `newItemCount`, `readyItemCount`), `coupon` (the bill's,
 discount on the dishes still charged), `deliveryFeeCents` (delivery only), `totalAmountCents` (the
-amount to collect), `requestedPickupAt`, `kitchenStartsAt` and `awaitingPreparation`.
+amount to collect), `paidCents` (captured on acceptance, null offline), `requestedPickupAt`,
+`kitchenStartsAt` and `awaitingPreparation`.
 
 Acceptance locks restaurant SHARE, then the request row UPDATE (`RowLocks.OnlineRequestAsync`; global
 order restaurant → online request), and requires the request to be still waiting at the current time,
@@ -1008,6 +1016,28 @@ default language) and the items through `OrderLineSnapshot.ToOrderItem` (a delet
 and clears the source digests. Immediate orders use acceptance plus the chosen minutes as their
 estimate and enter the kitchen at acceptance. Scheduled pickup keeps the requested time as its
 estimate and enters the kitchen at its stored preparation time.
+
+**Prepaid acceptance.** An online payment (always a pickup or a quoted delivery, so staff never pick a
+band for it) is captured before its order exists, because a refusal after the capture could only be
+refunded, and Stripe keeps its fee on refunds:
+
+1. Without locks, `PlanAsync` checks everything that could still refuse: the request still waiting,
+   the restaurant not suspended, the minutes among the choices, the reservation's preparation start
+   and the delivery fields.
+2. Outside any transaction, `OnlinePayments.CaptureAsync` captures the whole hold
+   (`POST /v1/payment_intents/{id}/capture`, idempotency key `capture:{requestId}`, since the page
+   already uses `checkout:{requestId}` and Stripe's keys are account-wide). It counts only `succeeded`
+   with exactly `payment_amount_cents` received; anything else logs one warning without amounts.
+3. The transaction above runs `PlanAsync` again under its locks, creates the order and writes
+   `captured_at` with the acceptance and `online_paid_cents` on the session.
+
+A failed capture (Stripe unavailable, the key refused, a lost answer, an unexpected result) rereads the
+phase: an ended request returns `ONLINE_REQUEST_CHANGED`, a waiting one `ONLINE_PAYMENT_CAPTURE_FAILED`
+(503), which the page treats as definitive because nothing was written. A refused key sets
+`stripe_accounts.failed_at`, and the next successful call clears it. When the capture succeeds but the
+transaction refuses (the restaurant was suspended meanwhile, say), the request keeps waiting and
+accepting again repeats the same capture, which Stripe answers with the first. A request that ended
+during the capture keeps the captured money until the settlement task (the rest of step 14) refunds it.
 
 Rejection owns a transaction and locks only the request row UPDATE. It then reads time from
 `TimeProvider`, checks `OnlineRequestState.Phase` and conditionally updates the still-waiting row with
@@ -1052,12 +1082,16 @@ says to call the customer or reject. Changes to the selected band clear the sele
 message appears in the card), then
 shows "subtotal + delivery fee = total" ("subtotal − discount + delivery fee = total" with a coupon), and only then enables 30, 45, 60 and
 90 minutes, two by two on phones (one tap accepts); until a band is picked, the line above the times
-says to pick the band first. Reject opens `ConfirmDialog` with an optional reason; "outside the delivery area" is
+says to pick the band first. A paid request shows "X € held, charged on acceptance" instead of the
+amount to collect, and a tap on its time opens `ConfirmDialog` ("Accept #12 and charge", naming the
+amount and the time) because it charges the card; offline requests keep one tap. A failed capture
+shows on its card, like a changed fee, with retry, reject or call as the ways on. Reject opens `ConfirmDialog` with an optional reason; "outside the delivery area" is
 offered for delivery only (`rejectReasons`). Writes are blocked while
 the list is failed, stale or not refreshed since resume (`syncIsFresh`); every outcome rereads the
 pending, active, kitchen, pass and bills views, and an unknown result says to check the refreshed list.
 Below, the In progress list shows each accepted order's number, name, estimated or agreed time, the
-amount to collect (with the delivery fee it includes, while it counts, and a "coupon taken off" line),
+amount to collect (with the delivery fee it includes, while it counts, and a "coupon taken off" line)
+or "Paid online X €",
 phone, delivery address, the same call and map buttons (a plain search)
 and progress (cooking, ready or all cancelled): the only place STAFF see an accepted customer's
 phone and address, and what a rider collects, since the kitchen and pass never show them and STAFF have
@@ -1070,8 +1104,8 @@ These reservations appear after other active orders, in pickup-time order.
 Kitchen orders, pass items and bill summaries carry `channel` (`DINE_IN`, `PICKUP`, `DELIVERY`) and a
 nullable `tableLabel`. Kitchen and pass add `online: { number, customerName, estimatedAt, requestedPickupAt }` (never the
 phone or address); bill summaries add `online: { number, customerName, customerPhone, estimatedAt,
-deliveryAddress, deliveryNotes, coupon, requestedPickupAt, kitchenStartsAt }` and `deliveryFeeCents`; the bill total already takes the
-coupon off (see the billing reference).
+deliveryAddress, deliveryNotes, coupon, requestedPickupAt, kitchenStartsAt, payment }` and `deliveryFeeCents`; the bill total already takes the
+coupon off (see the billing reference) and `payment` is `{ paidCents }` once paid online.
 `lib/session-label.ts` names every session in one place: "Table 5", or "Pickup #12" with the customer
 name and estimated time (`SessionName` puts them on a second, truncated line, and the cards holding it
 take `min-w-0` so a long name never widens a 360px grid). The kitchen
@@ -1249,6 +1283,14 @@ discarded.
   a hold learned too late and an unpaid page never reaching staff, lapsing to `LAPSED`; a page that
   cannot be created (503, kept for a retry that gets the same page) and `failed_at` set and cleared;
   awaiting payment taking no browser slot but keeping online ordering on.
+- `OnlinePaymentCaptureTests`: acceptance capturing once before the order (a coupon and a quoted
+  delivery fee in the captured total, the bill's `payment`, the active list's `paidCents`, the status
+  page's `captured`), offline acceptance never calling Stripe, a Stripe outage and a revoked key
+  answering `ONLINE_PAYMENT_CAPTURE_FAILED` with the request still waiting and `failed_at` set then
+  cleared, a lost capture answer retried without a second capture, refusals before the capture (minutes,
+  suspended, expired) never capturing, a capture refused under the locks accepted later without
+  capturing twice, a rejection or expiry during the capture creating no order, and
+  `SESSION_PREPAID` for a prepaid delivery's fee.
 - `StripeWebhookTests`: a signed completion recorded once, repeats and ignored events answering 204;
   missing, malformed, foreign, changed, old and future signatures and restaurants without a connection
   refused; pages still open, short or uncapturable holds writing nothing and a Stripe outage answering

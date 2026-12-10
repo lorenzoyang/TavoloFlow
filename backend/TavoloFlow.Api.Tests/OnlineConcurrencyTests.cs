@@ -233,12 +233,9 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
         );
         var gate = new CommandGate("FROM online_requests ", hold: false);
         await using var rejectDb = OnlineTestData.Intercepted(database, gate);
-        var rejecting = new OnlineStaffService(rejectDb, clock).RejectAsync(
-            shop.RestaurantId,
-            request.Id,
-            new(null),
-            default
-        );
+        var rejecting = OnlineTestData
+            .Staff(rejectDb, clock)
+            .RejectAsync(shop.RestaurantId, request.Id, new(null), default);
         try
         {
             await gate.Attempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -284,12 +281,9 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
         await using var firstDb = OnlineTestData.Intercepted(database, gate);
         await using var secondDb = OnlineTestData.Intercepted(database, waiting);
         async Task<object> Accept() =>
-            await new OnlineStaffService(acceptFirst ? firstDb : secondDb, clock).AcceptAsync(
-                shop.RestaurantId,
-                request.Id,
-                new(10),
-                default
-            );
+            await OnlineTestData
+                .Staff(acceptFirst ? firstDb : secondDb, clock)
+                .AcceptAsync(shop.RestaurantId, request.Id, new(10), default);
         async Task<object> TurnOff() =>
             await Administration(acceptFirst ? secondDb : firstDb, clock)
                 .SetServicesAsync(shop.RestaurantId, new(true, false), Guid.NewGuid(), default);
@@ -345,12 +339,9 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
         try
         {
             await gate.Acquired.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            accepting = new OnlineStaffService(acceptDb, clock).AcceptAsync(
-                shop.RestaurantId,
-                request.Id,
-                new(10),
-                default
-            );
+            accepting = OnlineTestData
+                .Staff(acceptDb, clock)
+                .AcceptAsync(shop.RestaurantId, request.Id, new(10), default);
             await waiting.Attempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(accepting.IsCompleted);
             clock.Advance(TimeSpan.FromSeconds(1));
@@ -385,12 +376,9 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
         await using var firstDb = OnlineTestData.Intercepted(database, gate);
         await using var secondDb = OnlineTestData.Intercepted(database, waiting);
         async Task<object> Accept() =>
-            await new OnlineStaffService(acceptFirst ? firstDb : secondDb, clock).AcceptAsync(
-                shop.RestaurantId,
-                request.Id,
-                new(10),
-                default
-            );
+            await OnlineTestData
+                .Staff(acceptFirst ? firstDb : secondDb, clock)
+                .AcceptAsync(shop.RestaurantId, request.Id, new(10), default);
         async Task<object> Suspend() =>
             await Administration(acceptFirst ? secondDb : firstDb, clock)
                 .SetStatusAsync(shop.RestaurantId, "SUSPENDED", Guid.NewGuid(), default);
@@ -435,12 +423,9 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
         if (!acceptFirst)
         {
             // Suspension still permits staff to refuse the waiting request.
-            await new OnlineStaffService(check, clock).RejectAsync(
-                shop.RestaurantId,
-                request.Id,
-                new(null),
-                default
-            );
+            await OnlineTestData
+                .Staff(check, clock)
+                .RejectAsync(shop.RestaurantId, request.Id, new(null), default);
             Assert.NotNull(
                 (
                     await check.OnlineRequests.AsNoTracking().SingleAsync(r => r.Id == request.Id)

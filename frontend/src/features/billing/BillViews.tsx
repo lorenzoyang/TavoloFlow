@@ -147,7 +147,13 @@ function BillTotal({ bill, timeZone }: { bill: BillSummary; timeZone: string }) 
     <div className="space-y-2 rounded-2xl bg-secondary p-4">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          {bill.status === "CLOSED" ? m.closedAmount : online ? m.online.totalDue : m.totalDue}
+          {bill.status === "CLOSED"
+            ? m.closedAmount
+            : online?.payment
+              ? m.online.billTotal
+              : online
+                ? m.online.totalDue
+                : m.totalDue}
         </p>
         <Badge variant={bill.closeReason ? closeBadges[bill.closeReason] : "secondary"}>
           {bill.closeReason
@@ -160,6 +166,11 @@ function BillTotal({ bill, timeZone }: { bill: BillSummary; timeZone: string }) 
       <p className="text-3xl font-semibold tabular-nums">
         {formatMoney(bill.totalAmountCents, language)}
       </p>
+      {online?.payment && (
+        <p className="text-sm font-medium text-success tabular-nums">
+          {m.online.paidOnline(formatMoney(online.payment.paidCents, language))}
+        </p>
+      )}
       {(amounts.fee !== null || amounts.coupon) && (
         <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-sm">
           <dt className="text-muted-foreground">{m.online.itemsAmount}</dt>
@@ -299,48 +310,66 @@ export function ActiveBillPanel({
   const confirming = confirmation?.kind ?? "VOIDED";
   const online = !!confirmation?.bill.online;
   const delivery = confirmation?.bill.channel === "DELIVERY";
+  // Paid online: nothing to collect, and a customer who never came is not refunded.
+  const prepaid = !!confirmation?.bill.online?.payment;
   const copy =
     confirming === "NO_SHOW"
       ? delivery
         ? {
             title: m.online.notDeliveredTitle,
-            description: m.online.confirmNotDelivered,
+            description: prepaid
+              ? m.online.confirmPrepaidNotDelivered
+              : m.online.confirmNotDelivered,
             label: m.online.confirmNotDeliveredLabel,
             checked: m.online.checkedNotDelivered,
           }
         : {
             title: m.confirmTitle.NO_SHOW,
-            description: m.online.confirmNoShow,
+            description: prepaid ? m.online.confirmPrepaidNoShow : m.online.confirmNoShow,
             label: m.online.confirmNoShowLabel,
             checked: m.online.checkedNoShow,
           }
-      : confirming === "PAID"
+      : confirming === "PAID" && prepaid
         ? delivery
           ? {
-              title: m.online.deliveredTitle,
-              description: m.online.confirmDelivered,
-              label: m.online.confirmDeliveredLabel,
-              checked: m.online.checkedDelivered,
+              title: m.online.prepaidDeliveredTitle,
+              description: m.online.confirmPrepaidDelivered,
+              label: m.online.confirmPrepaidDeliveredLabel,
+              checked: m.online.checkedPrepaidDelivered,
             }
-          : online
+          : {
+              title: m.online.prepaidTitle,
+              description: m.online.confirmPrepaid,
+              label: m.online.confirmPrepaidLabel,
+              checked: m.online.checkedPrepaid,
+            }
+        : confirming === "PAID"
+          ? delivery
             ? {
-                title: m.online.paidTitle,
-                description: m.online.confirmPaid,
-                label: m.online.confirmPaidLabel,
-                checked: m.online.checkedPaid,
+                title: m.online.deliveredTitle,
+                description: m.online.confirmDelivered,
+                label: m.online.confirmDeliveredLabel,
+                checked: m.online.checkedDelivered,
               }
-            : {
-                title: m.confirmTitle.PAID,
-                description: m.confirmPaid,
-                label: m.confirmPaidLabel,
-                checked: m.checkedPaid,
-              }
-        : {
-            title: m.confirmTitle[confirming],
-            description: online ? m.online.confirmZero : m.confirmZero,
-            label: m.confirmZeroLabel,
-            checked: online ? m.online.checkedZero : m.checkedZero,
-          };
+            : online
+              ? {
+                  title: m.online.paidTitle,
+                  description: m.online.confirmPaid,
+                  label: m.online.confirmPaidLabel,
+                  checked: m.online.checkedPaid,
+                }
+              : {
+                  title: m.confirmTitle.PAID,
+                  description: m.confirmPaid,
+                  label: m.confirmPaidLabel,
+                  checked: m.checkedPaid,
+                }
+          : {
+              title: m.confirmTitle[confirming],
+              description: online ? m.online.confirmZero : m.confirmZero,
+              label: m.confirmZeroLabel,
+              checked: online ? m.online.checkedZero : m.checkedZero,
+            };
   function confirm(next: CloseKind) {
     closure.clearFeedback();
     fees.clearNotice();
@@ -479,11 +508,15 @@ export function ActiveBillPanel({
               disabled={!model.fresh || locked}
               onClick={() => confirm(kind)}
             >
-              {kind === "PAID" && bill?.channel === "DELIVERY"
-                ? m.online.deliveredButton
-                : kind === "PAID" && bill?.online
-                  ? m.online.paidButton
-                  : m.closeButton[kind]}
+              {kind === "PAID" && bill?.online?.payment
+                ? bill.channel === "DELIVERY"
+                  ? m.online.prepaidDeliveredButton
+                  : m.online.prepaidButton
+                : kind === "PAID" && bill?.channel === "DELIVERY"
+                  ? m.online.deliveredButton
+                  : kind === "PAID" && bill?.online
+                    ? m.online.paidButton
+                    : m.closeButton[kind]}
             </Button>
           )}
           {bill && noShowAllowed(bill, account.role) && (
@@ -534,6 +567,13 @@ export function ActiveBillPanel({
                 <p className="text-2xl font-semibold tabular-nums">
                   {m.checkAmount(formatMoney(confirmation.bill.totalAmountCents, language))}
                 </p>
+                {confirmation.bill.online?.payment && (
+                  <p className="text-sm font-medium text-success tabular-nums">
+                    {m.online.paidOnline(
+                      formatMoney(confirmation.bill.online.payment.paidCents, language),
+                    )}
+                  </p>
+                )}
                 {confirmation.bill.deliveryFeeCents !== null &&
                   billAmounts(confirmation.bill).feeCounted && (
                     <p className="text-sm text-muted-foreground tabular-nums">

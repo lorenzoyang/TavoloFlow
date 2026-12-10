@@ -107,8 +107,10 @@ function BillingContent({ account, sessionId, select }: Props & { account: Curre
               >
                 <span className="flex items-start justify-between gap-3">
                   <SessionName session={bill} className="min-w-0 text-xl font-semibold" />
-                  {bill.newItemCount > 0 && (
+                  {bill.newItemCount > 0 ? (
                     <Badge variant="warning">{m.pendingBadge(bill.newItemCount)}</Badge>
+                  ) : (
+                    bill.online?.payment && <Badge variant="success">{m.online.paidBadge}</Badge>
                   )}
                 </span>
                 <span className="block text-2xl font-semibold tabular-nums">

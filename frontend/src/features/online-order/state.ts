@@ -767,6 +767,18 @@ export function orderView(order: ViewInput): OrderView {
   return order.items.some((item) => item.status === "NEW") ? "preparing" : "ready";
 }
 
+// What the status page says about an online payment once the card is held: the hold while the
+// restaurant decides, the charge once it accepted, and the automatic release when the order did not
+// go ahead. Null for offline orders and before the hold.
+export type PaymentLine = "held" | "paid" | "released";
+
+export function paymentLine(order: ViewInput): PaymentLine | null {
+  if (!order.payment?.authorized) return null;
+  if (order.phase === "ACCEPTED") return order.payment.captured ? "paid" : null;
+  if (order.phase === "WAITING") return "held";
+  return order.phase === "EXPIRED" || order.phase === "REJECTED" ? "released" : null;
+}
+
 // Ended orders stop polling and no longer show as "in progress" on the menu.
 export const orderEnded = (order: ViewInput) =>
   ["unpaid", "expired", "rejected", "collected", "closed"].includes(orderView(order));

@@ -116,7 +116,12 @@ public sealed class OnlineOrderStatusService(ApplicationDbContext db, TimeProvid
                 ? ApiEnum.Text(cancelReason)
                 : null,
             request.PaymentAmountCents is { } held
-                ? new(held, request.AuthorizedAt is not null, testMode)
+                ? new(
+                    held,
+                    request.AuthorizedAt is not null,
+                    request.CapturedAt is not null,
+                    testMode
+                )
                 : null
         );
     }

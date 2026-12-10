@@ -19,15 +19,13 @@ namespace TavoloFlow.Api.Tests;
 public sealed class OnlinePaymentTests(PostgreSqlFixture database)
     : IClassFixture<PostgreSqlFixture>
 {
-    private const string Address = "Via Roma 1, Prato";
-
     [Fact]
     public async Task Submit_PaymentMethods_FollowModeScheduleAndQuote()
     {
         using var host = new AccountTestHost(database);
         host.Clock.Set(MondayNoon);
         var shop = await SeedShopAsync(database);
-        await EnableDeliveryAsync(shop);
+        await EnableDeliveryAsync(database, shop);
         await using (var db = database.CreateContext())
             await db
                 .Restaurants.Where(r => r.Id == shop.RestaurantId)
@@ -140,8 +138,8 @@ public sealed class OnlinePaymentTests(PostgreSqlFixture database)
         using var host = new AccountTestHost(database, push: true);
         host.Clock.Set(MondayNoon);
         var shop = await SeedShopAsync(database);
-        await EnableDeliveryAsync(shop);
-        await SeedCouponAsync(shop, "PIZZA10", 10);
+        await EnableDeliveryAsync(database, shop);
+        await SeedCouponAsync(database, shop, "PIZZA10", 10);
         var connection = await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
         using var device = new TestDevice();
         using (var staff = await LoginAsync(host, shop.Staff))
@@ -237,7 +235,7 @@ public sealed class OnlinePaymentTests(PostgreSqlFixture database)
         );
         var status = await StatusAsync(customer, first.StatusToken);
         Assert.Equal("AWAITING_PAYMENT", status.Phase);
-        Assert.Equal(new OnlineOrderPaymentResponse(2360, false, true), status.Payment);
+        Assert.Equal(new OnlineOrderPaymentResponse(2360, false, false, true), status.Payment);
         // The menu offers to finish paying, and the browser may still order something else.
         var context = (
             await customer.GetFromJsonAsync<OnlineOrderingContextResponse>(
@@ -309,7 +307,7 @@ public sealed class OnlinePaymentTests(PostgreSqlFixture database)
         Assert.Equal([false, true], pending.Items.Select(i => i.Paid));
         var status = await StatusAsync(customer, submitted.StatusToken);
         Assert.Equal("WAITING", status.Phase);
-        Assert.Equal(new OnlineOrderPaymentResponse(2400, true, true), status.Payment);
+        Assert.Equal(new OnlineOrderPaymentResponse(2400, true, false, true), status.Payment);
         var paid = (await host.PushService.WaitForAsync(2))[1];
         Assert.Equal(
             """{"number":1,"language":"zh","paid":true}""",
@@ -669,63 +667,5 @@ public sealed class OnlinePaymentTests(PostgreSqlFixture database)
                 await PlatformAccountTests.WriteAsync(admin, services, off, HttpMethod.Patch)
             ).StatusCode
         );
-    }
-
-    private static object Quote(AccountTestHost host, OnlineShop shop) =>
-        new
-        {
-            quote = host
-                .Services.GetRequiredService<DeliveryQuotes>()
-                .Sign(
-                    shop.RestaurantId,
-                    OnlineDelivery.NormalizeAddress(Address)!,
-                    43.880153m,
-                    11.096122m,
-                    2000,
-                    host.Clock.GetUtcNow().UtcDateTime + DeliveryQuotes.Lifetime
-                ),
-            feeCents = 200L,
-        };
-
-    // 2 € within 3 km, 4 € within 6 km.
-    private async Task EnableDeliveryAsync(OnlineShop shop)
-    {
-        await using var db = database.CreateContext();
-        db.DeliveryTiers.AddRange(
-            new DeliveryTier
-            {
-                RestaurantId = shop.RestaurantId,
-                MaxMeters = 3000,
-                FeeCents = 200,
-            },
-            new DeliveryTier
-            {
-                RestaurantId = shop.RestaurantId,
-                MaxMeters = 6000,
-                FeeCents = 400,
-            }
-        );
-        await db.SaveChangesAsync();
-        await db
-            .Restaurants.Where(r => r.Id == shop.RestaurantId)
-            .ExecuteUpdateAsync(u =>
-                u.SetProperty(r => r.DeliveryEnabled, true)
-                    .SetProperty(r => r.DeliveryOriginLat, 43.880153m)
-                    .SetProperty(r => r.DeliveryOriginLng, 11.096122m)
-            );
-    }
-
-    private async Task SeedCouponAsync(OnlineShop shop, string code, int percentOff)
-    {
-        await using var db = database.CreateContext();
-        db.OnlineCoupons.Add(
-            new OnlineCoupon
-            {
-                RestaurantId = shop.RestaurantId,
-                Code = code,
-                PercentOff = percentOff,
-            }
-        );
-        await db.SaveChangesAsync();
     }
 }

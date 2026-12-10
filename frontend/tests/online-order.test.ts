@@ -28,6 +28,7 @@ import {
   otherUnpaidOrder,
   paymentChoice,
   paymentOptions,
+  paymentLine,
   paymentPage,
   pickupTimeIssue,
   readOrderToken,
@@ -553,7 +554,7 @@ test("the status page follows the phase, then the session and its dishes", () =>
       {
         phase: "AWAITING_PAYMENT",
         sessionStatus: null,
-        payment: { amountCents: 2400, authorized: false, testMode: false },
+        payment: { amountCents: 2400, authorized: false, captured: false, testMode: false },
       },
       "awaitingPayment",
       "awaitingPayment",
@@ -564,7 +565,7 @@ test("the status page follows the phase, then the session and its dishes", () =>
       {
         phase: "EXPIRED",
         sessionStatus: null,
-        payment: { amountCents: 2400, authorized: false, testMode: false },
+        payment: { amountCents: 2400, authorized: false, captured: false, testMode: false },
       },
       "unpaid",
       "unpaid",
@@ -575,7 +576,7 @@ test("the status page follows the phase, then the session and its dishes", () =>
       {
         phase: "EXPIRED",
         sessionStatus: null,
-        payment: { amountCents: 2400, authorized: true, testMode: false },
+        payment: { amountCents: 2400, authorized: true, captured: false, testMode: false },
       },
       "expired",
       "expired",
@@ -638,6 +639,40 @@ test("the status page follows the phase, then the session and its dishes", () =>
     assert.equal(statusCopy(value), copy, JSON.stringify(patch));
     assert.equal(orderEnded(value), ended, JSON.stringify(patch));
   }
+});
+
+// The card is held while the restaurant decides, charged on acceptance and released otherwise.
+test("the payment line follows the hold, the charge and the release", () => {
+  const paid = (authorized: boolean, captured: boolean) => ({
+    payment: { amountCents: 2400, authorized, captured, testMode: false },
+  });
+  const unaccepted = { sessionStatus: null, items: [line(null)] };
+  assert.equal(paymentLine(order({})), null);
+  assert.equal(
+    paymentLine(order({ phase: "AWAITING_PAYMENT", ...unaccepted, ...paid(false, false) })),
+    null,
+  );
+  assert.equal(
+    paymentLine(order({ phase: "EXPIRED", ...unaccepted, ...paid(false, false) })),
+    null,
+  );
+  assert.equal(
+    paymentLine(order({ phase: "WAITING", ...unaccepted, ...paid(true, false) })),
+    "held",
+  );
+  assert.equal(
+    paymentLine(order({ phase: "EXPIRED", ...unaccepted, ...paid(true, false) })),
+    "released",
+  );
+  assert.equal(
+    paymentLine(order({ phase: "REJECTED", ...unaccepted, ...paid(true, false) })),
+    "released",
+  );
+  assert.equal(paymentLine(order(paid(true, true))), "paid");
+  assert.equal(
+    paymentLine(order({ sessionStatus: "CLOSED", closeReason: "PAID", ...paid(true, true) })),
+    "paid",
+  );
 });
 
 // Three steps (sent, accepted, ready); a collected order is past the last one, every step done.

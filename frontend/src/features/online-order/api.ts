@@ -119,9 +119,14 @@ export type OnlineOrder = {
   deliveryFeeCents: number | null;
   // Already less the coupon.
   totalAmountCents: number;
-  // An online payment: the amount held on the card and whether the hold is placed; null when the
-  // customer pays the restaurant.
-  payment: { amountCents: number; authorized: boolean; testMode: boolean } | null;
+  // An online payment: the amount held on the card, whether the hold is placed and whether it was
+  // charged (on acceptance); null when the customer pays the restaurant.
+  payment: {
+    amountCents: number;
+    authorized: boolean;
+    captured: boolean;
+    testMode: boolean;
+  } | null;
 };
 
 // Both keys use the public prefix: they belong to no identity and survive staff sign-in and sign-out.

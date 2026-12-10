@@ -12,7 +12,8 @@ namespace TavoloFlow.Api.Tests;
 // the object, a webhook's signing secret appears only in its creation response, and error messages name
 // the key's last characters and the account, so tests can prove neither reaches the logs. Step 13 adds
 // payment pages with manual capture and idempotency keys: a key repeats the first answer for the same
-// endpoint and parameters and is refused otherwise; step 14 adds captures and refunds.
+// endpoint and parameters and is refused otherwise. Step 14 adds captures: a payment intent captures
+// once from requires_capture, and any other state is payment_intent_unexpected_state.
 public sealed class FakeStripeService : HttpMessageHandler
 {
     public sealed class Account
@@ -32,6 +33,7 @@ public sealed class FakeStripeService : HttpMessageHandler
         public string? PaymentIntentId { get; set; }
         public string IntentStatus { get; set; } = "requires_capture";
         public long? CapturableCents { get; set; }
+        public long ReceivedCents { get; set; }
         public DateTimeOffset? AuthorizedAt { get; set; }
         public long AmountCents => long.Parse(Form["line_items[0][price_data][unit_amount]"]);
         public string Currency => Form["line_items[0][price_data][currency]"];
@@ -75,6 +77,16 @@ public sealed class FakeStripeService : HttpMessageHandler
 
     // Fails a matching call before it reaches Stripe, like a network error.
     public Func<Call, bool>? NetworkError { get; set; }
+
+    // Runs while Stripe handles a matching call, after the key checks: a test can change the database or
+    // the clock in the middle of an acceptance.
+    public Func<Call, Task>? During { get; set; }
+
+    // Stripe handles a matching call (and keeps its idempotent answer) but the answer never arrives.
+    public Func<Call, bool>? LoseResponse { get; set; }
+
+    // Payment intents actually captured, once each; idempotent repeats are not counted.
+    public ConcurrentQueue<string> Captures { get; } = new();
 
     // Stripe's clock, for payment pages' minimum lifetime; AccountTestHost sets the test clock.
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
@@ -181,6 +193,8 @@ public sealed class FakeStripeService : HttpMessageHandler
                         "Keys for idempotent requests can only be used with the same parameters."
                     );
         }
+        if (During is not null)
+            await During(call);
         var response = Route(request.Method.Method, segments, form, uri.Query, info.Account);
         if (idempotencyKey is not null)
             info.Account.Idempotency[idempotencyKey] = new(
@@ -189,6 +203,8 @@ public sealed class FakeStripeService : HttpMessageHandler
                 response.StatusCode,
                 await response.Content.ReadAsStringAsync(ct)
             );
+        if (LoseResponse?.Invoke(call) == true)
+            throw new HttpRequestException("Simulated lost response.");
         return response;
     }
 
@@ -221,7 +237,7 @@ public sealed class FakeStripeService : HttpMessageHandler
                     CheckoutBody(checkout, query.Contains("payment_intent.latest_charge"))
                 )
                 : Missing("checkout.session", id),
-            ("POST", ["v1", "payment_intents", var id, "capture"]) => Missing("payment_intent", id),
+            ("POST", ["v1", "payment_intents", var id, "capture"]) => Capture(account, id),
             ("POST", ["v1", "refunds"]) => Missing(
                 "payment_intent",
                 form.GetValueOrDefault("payment_intent") ?? ""
@@ -290,6 +306,47 @@ public sealed class FakeStripeService : HttpMessageHandler
         return Json(HttpStatusCode.OK, CheckoutBody(checkout, false));
     }
 
+    // A hold captures once and in full; the permission probe's intent does not exist.
+    private HttpResponseMessage Capture(Account account, string id)
+    {
+        if (
+            account.Checkouts.Values.SingleOrDefault(c => c.PaymentIntentId == id)
+            is not { } checkout
+        )
+            return Missing("payment_intent", id);
+        if (checkout.IntentStatus != "requires_capture")
+            return Error(
+                HttpStatusCode.BadRequest,
+                "invalid_request_error",
+                "payment_intent_unexpected_state",
+                $"This PaymentIntent could not be captured because it has a status of {checkout.IntentStatus}."
+            );
+        checkout.IntentStatus = "succeeded";
+        checkout.ReceivedCents = checkout.AmountCents;
+        checkout.CapturableCents = 0;
+        Captures.Enqueue(id);
+        return Json(HttpStatusCode.OK, IntentBody(checkout, false));
+    }
+
+    private static object IntentBody(Checkout checkout, bool expanded) =>
+        new
+        {
+            id = checkout.PaymentIntentId,
+            @object = "payment_intent",
+            status = checkout.IntentStatus,
+            amount = checkout.AmountCents,
+            amount_capturable = checkout.CapturableCents,
+            amount_received = checkout.ReceivedCents,
+            currency = checkout.Currency,
+            latest_charge = expanded
+                ? new
+                {
+                    id = "ch_" + checkout.PaymentIntentId![3..],
+                    created = checkout.AuthorizedAt!.Value.ToUnixTimeSeconds(),
+                }
+                : (object)("ch_" + checkout.PaymentIntentId![3..]),
+        };
+
     private static object CheckoutBody(Checkout checkout, bool expanded) =>
         new
         {
@@ -305,21 +362,7 @@ public sealed class FakeStripeService : HttpMessageHandler
                 ? new { email = "customer@example.test", name = "Test Customer" }
                 : null,
             payment_intent = checkout.PaymentIntentId is not { } intent ? null
-            : expanded
-                ? new
-                {
-                    id = intent,
-                    @object = "payment_intent",
-                    status = checkout.IntentStatus,
-                    amount = checkout.AmountCents,
-                    amount_capturable = checkout.CapturableCents,
-                    currency = checkout.Currency,
-                    latest_charge = new
-                    {
-                        id = "ch_" + intent[3..],
-                        created = checkout.AuthorizedAt!.Value.ToUnixTimeSeconds(),
-                    },
-                }
+            : expanded ? IntentBody(checkout, true)
             : (object)intent,
         };
 

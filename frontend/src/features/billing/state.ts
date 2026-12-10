@@ -14,6 +14,8 @@ export type BillSummary = SessionNaming & {
         deliveryNotes: string | null;
         // The coupon used at checkout; the total already takes its discount off the dishes.
         coupon: CouponDiscount | null;
+        // Paid online: captured on acceptance, when it equalled the bill; nothing is left to collect.
+        payment: { paidCents: number } | null;
       })
     | null;
   status: "ACTIVE" | "CLOSED";
@@ -83,9 +85,12 @@ export function billAmounts(
   };
 }
 
-// OWNER corrects an active delivery's fee before closing it.
+// OWNER corrects an active delivery's fee before closing it, unless the customer paid it online.
 export const canEditDeliveryFee = (bill: BillSummary, role: "OWNER" | "STAFF") =>
-  role === "OWNER" && bill.status === "ACTIVE" && bill.channel === "DELIVERY";
+  role === "OWNER" &&
+  bill.status === "ACTIVE" &&
+  bill.channel === "DELIVERY" &&
+  !bill.online?.payment;
 
 // What the bill would ask for with another fee; the coupon never applies to the fee.
 export function totalWithFee(bill: BillSummary, fee: number) {

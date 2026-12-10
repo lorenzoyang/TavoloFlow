@@ -57,6 +57,12 @@ internal sealed class DiningSessionConfiguration : IEntityTypeConfiguration<Dini
                     "ck_session_closed_total",
                     "closed_total_cents IS NULL OR closed_total_cents >= 0"
                 );
+                // Captured on acceptance of an online order paid online; dine-in never has it.
+                table.HasCheckConstraint(
+                    "ck_session_online_payment",
+                    "online_paid_cents IS NULL OR "
+                        + "(channel <> 'DINE_IN' AND online_paid_cents BETWEEN 1 AND 9007199254740991)"
+                );
                 table.HasCheckConstraint(
                     "ck_session_close_time",
                     "closed_at IS NULL OR closed_at >= opened_at"
@@ -134,6 +140,8 @@ internal sealed class DiningSessionConfiguration : IEntityTypeConfiguration<Dini
             .HasConversion<UppercaseEnumConverter<ReservationCancelReason>>();
 
         builder.Property(session => session.ClosedTotalCents).HasColumnName("closed_total_cents");
+
+        builder.Property(session => session.OnlinePaidCents).HasColumnName("online_paid_cents");
 
         builder.HasIndex(session => new { session.TableId, session.Status });
 
