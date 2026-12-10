@@ -12,6 +12,7 @@ using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Guests;
 using TavoloFlow.Api.Kitchen;
 using TavoloFlow.Api.Ordering;
+using TavoloFlow.Api.Payments;
 using static TavoloFlow.Api.Tests.AccountTestHost;
 
 namespace TavoloFlow.Api.Tests;
@@ -564,7 +565,7 @@ public sealed class BillingTests(PostgreSqlFixture database) : IClassFixture<Pos
         await kitchen.ReadyAsync(s.RestaurantId, a.Id, a.Items.Single().Id, default);
         await kitchen.ReadyAsync(s.RestaurantId, b.Id, b.Items.Single().Id, default);
         var queries = new BillQueries(db, host.Clock);
-        var closed = await new BillingService(db, host.Clock).CheckoutAsync(
+        var closed = await new BillingService(db, host.Clock, new SettlementSignal()).CheckoutAsync(
             s.RestaurantId,
             s.Id,
             new(3, 1400),
@@ -681,7 +682,7 @@ public sealed class BillingTests(PostgreSqlFixture database) : IClassFixture<Pos
                 ),
             };
         Task Close() =>
-            new BillingService(closer, host.Clock).CheckoutAsync(
+            new BillingService(closer, host.Clock, new SettlementSignal()).CheckoutAsync(
                 s.RestaurantId,
                 s.Id,
                 new(2, 700),
@@ -741,12 +742,11 @@ public sealed class BillingTests(PostgreSqlFixture database) : IClassFixture<Pos
         async Task<BillSummaryResponse> Attempt()
         {
             await using var context = database.CreateContext();
-            return await new BillingService(context, host.Clock).CheckoutAsync(
-                s.RestaurantId,
-                s.Id,
-                new(2, 700),
-                default
-            );
+            return await new BillingService(
+                context,
+                host.Clock,
+                new SettlementSignal()
+            ).CheckoutAsync(s.RestaurantId, s.Id, new(2, 700), default);
         }
         var results = await Task.WhenAll(Attempt(), Attempt());
         Assert.Equal(results[0], results[1]);
@@ -768,7 +768,7 @@ public sealed class BillingTests(PostgreSqlFixture database) : IClassFixture<Pos
         else
             await kitchen.ReadyAsync(s.RestaurantId, order.Id, order.Items.Single().Id, default);
         await using var db = Intercepted(new FailClose());
-        var billing = new BillingService(db, host.Clock);
+        var billing = new BillingService(db, host.Clock, new SettlementSignal());
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             voided
                 ? billing.CloseVoidAsync(s.RestaurantId, s.Id, new(3, 0, true), default)
@@ -798,7 +798,7 @@ public sealed class BillingTests(PostgreSqlFixture database) : IClassFixture<Pos
             default
         );
         host.Clock.Advance(TimeSpan.FromMinutes(-10));
-        var closed = await new BillingService(db, host.Clock).CheckoutAsync(
+        var closed = await new BillingService(db, host.Clock, new SettlementSignal()).CheckoutAsync(
             s.RestaurantId,
             s.Id,
             new(2, 700),
@@ -849,7 +849,7 @@ public sealed class BillingTests(PostgreSqlFixture database) : IClassFixture<Pos
         );
         host.Clock.Advance(TimeSpan.FromMinutes(-20));
 
-        var billing = new BillingService(db, host.Clock);
+        var billing = new BillingService(db, host.Clock, new SettlementSignal());
         var closed = await billing.CheckoutAsync(s.RestaurantId, s.Id, new(3, 1400), default);
         Assert.Equal(originalServedAt ?? ready.ProcessedAt, closed.ClosedAt);
         Assert.Equal("PAID", closed.CloseReason);

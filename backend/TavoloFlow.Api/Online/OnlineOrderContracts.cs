@@ -193,13 +193,19 @@ public sealed record OnlineOrderLineResponse(
 }
 
 // An online payment as the customer's status page shows it: AmountCents is held, then captured on
-// acceptance; Authorized says whether the hold is placed and Captured whether it was charged. TestMode
-// marks a Stripe test-mode connection.
+// acceptance; Authorized says whether the hold is placed and Captured whether it was charged. Released
+// says the hold of an order that did not go ahead is gone without a charge. RefundCents is what goes
+// back to the card: once the accepted order closed, the payment less the final bill (0 when nothing
+// goes back), or the whole capture of an order that never came to exist; null otherwise. Refunded
+// says Stripe accepted that refund. TestMode marks a Stripe test-mode connection.
 public sealed record OnlineOrderPaymentResponse(
     long AmountCents,
     bool Authorized,
     bool Captured,
-    bool TestMode
+    bool TestMode,
+    bool Released = false,
+    long? RefundCents = null,
+    bool Refunded = false
 );
 
 // The customer's status page. Phase is AWAITING_PAYMENT, WAITING, EXPIRED, REJECTED or ACCEPTED

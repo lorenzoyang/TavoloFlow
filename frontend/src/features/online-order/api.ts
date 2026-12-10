@@ -7,7 +7,7 @@ import type { OnlineStatus } from "@/features/online/api";
 import type { DeliveryTier, ReservationCancelReason } from "@/features/online/state";
 import type { PublicMenu } from "@/features/public-menu/api";
 import type { OrderItemStatus } from "@/features/orders/api";
-import { orderEnded, submissionBody, type OnlineIntent } from "./state";
+import { orderEnded, paymentSettling, submissionBody, type OnlineIntent } from "./state";
 
 export type { OnlineStatus };
 
@@ -120,12 +120,17 @@ export type OnlineOrder = {
   // Already less the coupon.
   totalAmountCents: number;
   // An online payment: the amount held on the card, whether the hold is placed and whether it was
-  // charged (on acceptance); null when the customer pays the restaurant.
+  // charged (on acceptance); null when the customer pays the restaurant. released: the hold of an
+  // order that did not go ahead is gone. refundCents: what goes back, set at closure (0 when nothing
+  // does) or in full for a charge whose order was never created; refunded once Stripe has made it.
   payment: {
     amountCents: number;
     authorized: boolean;
     captured: boolean;
     testMode: boolean;
+    released: boolean;
+    refundCents: number | null;
+    refunded: boolean;
   } | null;
 };
 
@@ -221,7 +226,8 @@ export const readOnlineOrder = (token: string, signal?: AbortSignal) =>
   publicRequest<OnlineOrder>(`/api/public/online-orders/${encodeURIComponent(token)}`, { signal });
 
 // Every 10 seconds while the page is visible and online (React Query pauses in the background and
-// offline), until the order has ended. Null means the link is unknown or no longer valid.
+// offline), until the order has ended and its hold or refund is settled. Null means the link is unknown
+// or no longer valid.
 export const onlineOrderQuery = (token: string) =>
   queryOptions({
     queryKey: onlineOrderKey(token),
@@ -229,7 +235,7 @@ export const onlineOrderQuery = (token: string) =>
       query: Query<OnlineOrder | null, Error, OnlineOrder | null, OnlineOrderKey>,
     ) => {
       const data = query.state.data;
-      return data === null || (data && orderEnded(data)) ? false : 10_000;
+      return data === null || (data && orderEnded(data) && !paymentSettling(data)) ? false : 10_000;
     },
     queryFn: async ({ signal }): Promise<OnlineOrder | null> => {
       try {

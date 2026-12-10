@@ -115,14 +115,38 @@ public sealed class OnlineOrderStatusService(ApplicationDbContext db, TimeProvid
             request.Session?.ReservationCancelReason is { } cancelReason
                 ? ApiEnum.Text(cancelReason)
                 : null,
-            request.PaymentAmountCents is { } held
-                ? new(
-                    held,
-                    request.AuthorizedAt is not null,
-                    request.CapturedAt is not null,
-                    testMode
-                )
-                : null
+            request.PaymentAmountCents is { } held ? Payment(request, held, testMode) : null
+        );
+    }
+
+    // Before acceptance the settlement either released the hold or, when a failed acceptance had already
+    // captured it, refunds the whole amount; afterwards the closed session says what goes back.
+    private static OnlineOrderPaymentResponse Payment(
+        OnlineRequest request,
+        long held,
+        bool testMode
+    )
+    {
+        var authorized = request.AuthorizedAt is not null;
+        var captured = request.CapturedAt is not null;
+        if (request.Session is { } session)
+            return new(
+                held,
+                authorized,
+                captured,
+                testMode,
+                RefundCents: session.RefundDueCents,
+                Refunded: session.RefundedAt is not null
+            );
+        var settled = request.PaymentSettledAt is not null;
+        return new(
+            held,
+            authorized,
+            captured,
+            testMode,
+            Released: authorized && !captured && settled,
+            RefundCents: captured ? held : null,
+            Refunded: captured && settled
         );
     }
 }

@@ -13,7 +13,9 @@ namespace TavoloFlow.Api.Tests;
 // the key's last characters and the account, so tests can prove neither reaches the logs. Step 13 adds
 // payment pages with manual capture and idempotency keys: a key repeats the first answer for the same
 // endpoint and parameters and is refused otherwise. Step 14 adds captures: a payment intent captures
-// once from requires_capture, and any other state is payment_intent_unexpected_state.
+// once from requires_capture, and any other state is payment_intent_unexpected_state; a hold is
+// released (canceled) only from requires_capture; refunds need a captured intent and never exceed what
+// is left of it, and the intent's latest charge reports the refunded total.
 public sealed class FakeStripeService : HttpMessageHandler
 {
     public sealed class Account
@@ -34,6 +36,7 @@ public sealed class FakeStripeService : HttpMessageHandler
         public string IntentStatus { get; set; } = "requires_capture";
         public long? CapturableCents { get; set; }
         public long ReceivedCents { get; set; }
+        public long RefundedCents { get; set; }
         public DateTimeOffset? AuthorizedAt { get; set; }
         public long AmountCents => long.Parse(Form["line_items[0][price_data][unit_amount]"]);
         public string Currency => Form["line_items[0][price_data][currency]"];
@@ -88,6 +91,13 @@ public sealed class FakeStripeService : HttpMessageHandler
     // Payment intents actually captured, once each; idempotent repeats are not counted.
     public ConcurrentQueue<string> Captures { get; } = new();
 
+    // Holds actually released and refunds actually made; idempotent repeats are not counted.
+    public ConcurrentQueue<string> Cancels { get; } = new();
+    public ConcurrentQueue<(string PaymentIntentId, long Cents)> Refunds { get; } = new();
+
+    // What Stripe answers for a new refund: succeeded, or pending, failed or canceled.
+    public string RefundStatus { get; set; } = "succeeded";
+
     // Stripe's clock, for payment pages' minimum lifetime; AccountTestHost sets the test clock.
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
 
@@ -111,6 +121,16 @@ public sealed class FakeStripeService : HttpMessageHandler
         checkout.CapturableCents = checkout.AmountCents;
         checkout.AuthorizedAt = authorizedAt;
     }
+
+    // Stripe lapsed the payment page unpaid.
+    public void Expire(string checkoutId) => CheckoutOf(checkoutId).Status = "expired";
+
+    // The restaurant refunded part of a captured payment in Stripe's dashboard.
+    public void RefundByHand(string paymentIntentId, long cents) =>
+        IntentOf(paymentIntentId).RefundedCents += cents;
+
+    public Checkout IntentOf(string paymentIntentId) =>
+        AllCheckouts().Single(c => c.PaymentIntentId == paymentIntentId);
 
     public string AddKey(
         Account? account = null,
@@ -238,10 +258,14 @@ public sealed class FakeStripeService : HttpMessageHandler
                 )
                 : Missing("checkout.session", id),
             ("POST", ["v1", "payment_intents", var id, "capture"]) => Capture(account, id),
-            ("POST", ["v1", "refunds"]) => Missing(
-                "payment_intent",
-                form.GetValueOrDefault("payment_intent") ?? ""
-            ),
+            ("POST", ["v1", "payment_intents", var id, "cancel"]) => Cancel(account, id),
+            ("GET", ["v1", "payment_intents", var id]) => account.Checkouts.Values.SingleOrDefault(
+                c => c.PaymentIntentId == id
+            )
+                is { } held
+                ? Json(HttpStatusCode.OK, IntentBody(held, query.Contains("latest_charge")))
+                : Missing("payment_intent", id),
+            ("POST", ["v1", "refunds"]) => Refund(account, form),
             ("POST", ["v1", "webhook_endpoints"]) => CreateWebhook(webhooks, form),
             ("GET", ["v1", "webhook_endpoints"]) => Json(
                 HttpStatusCode.OK,
@@ -328,6 +352,72 @@ public sealed class FakeStripeService : HttpMessageHandler
         return Json(HttpStatusCode.OK, IntentBody(checkout, false));
     }
 
+    // A hold is released only while it waits for capture.
+    private HttpResponseMessage Cancel(Account account, string id)
+    {
+        if (
+            account.Checkouts.Values.SingleOrDefault(c => c.PaymentIntentId == id)
+            is not { } checkout
+        )
+            return Missing("payment_intent", id);
+        if (checkout.IntentStatus != "requires_capture")
+            return Error(
+                HttpStatusCode.BadRequest,
+                "invalid_request_error",
+                "payment_intent_unexpected_state",
+                $"You cannot cancel this PaymentIntent because it has a status of {checkout.IntentStatus}."
+            );
+        checkout.IntentStatus = "canceled";
+        checkout.CapturableCents = 0;
+        Cancels.Enqueue(id);
+        return Json(HttpStatusCode.OK, IntentBody(checkout, false));
+    }
+
+    // Only a captured payment refunds, at most what is left of it; the permission probe's intent does
+    // not exist.
+    private HttpResponseMessage Refund(Account account, Dictionary<string, string> form)
+    {
+        var id = form.GetValueOrDefault("payment_intent") ?? "";
+        if (
+            account.Checkouts.Values.SingleOrDefault(c => c.PaymentIntentId == id)
+            is not { } checkout
+        )
+            return Missing("payment_intent", id);
+        if (checkout.IntentStatus != "succeeded")
+            return Error(
+                HttpStatusCode.BadRequest,
+                "invalid_request_error",
+                "charge_not_captured",
+                "This charge has not been captured."
+            );
+        var amount = form.TryGetValue("amount", out var text)
+            ? long.Parse(text)
+            : checkout.ReceivedCents - checkout.RefundedCents;
+        if (amount <= 0 || amount > checkout.ReceivedCents - checkout.RefundedCents)
+            return Error(
+                HttpStatusCode.BadRequest,
+                "invalid_request_error",
+                checkout.RefundedCents >= checkout.ReceivedCents ? "charge_already_refunded" : null,
+                "Refund amount is greater than the unrefunded amount on the charge."
+            );
+        if (RefundStatus is "succeeded" or "pending")
+        {
+            checkout.RefundedCents += amount;
+            Refunds.Enqueue((id, amount));
+        }
+        return Json(
+            HttpStatusCode.OK,
+            new
+            {
+                id = "re_" + Random(24),
+                @object = "refund",
+                amount,
+                payment_intent = id,
+                status = RefundStatus,
+            }
+        );
+    }
+
     private static object IntentBody(Checkout checkout, bool expanded) =>
         new
         {
@@ -343,6 +433,9 @@ public sealed class FakeStripeService : HttpMessageHandler
                 {
                     id = "ch_" + checkout.PaymentIntentId![3..],
                     created = checkout.AuthorizedAt!.Value.ToUnixTimeSeconds(),
+                    amount_refunded = checkout.RefundedCents,
+                    refunded = checkout.RefundedCents > 0
+                        && checkout.RefundedCents >= checkout.ReceivedCents,
                 }
                 : (object)("ch_" + checkout.PaymentIntentId![3..]),
         };

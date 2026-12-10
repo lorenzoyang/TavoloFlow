@@ -135,6 +135,8 @@ builder.Services.AddScoped<StripeAccess>();
 builder.Services.AddScoped<StripeConnections>();
 builder.Services.AddScoped<OnlinePayments>();
 builder.Services.AddScoped<StripeWebhooks>();
+builder.Services.AddScoped<StripeSettlement>();
+builder.Services.AddSingleton<SettlementSignal>();
 builder
     .Services.AddHttpClient(
         StripeClient.HttpClientName,
@@ -166,6 +168,7 @@ builder
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddHostedService<PushSender>();
 builder.Services.AddHostedService<SubscriptionReminderWorker>();
+builder.Services.AddHostedService<StripeSettlementWorker>();
 builder.Services.AddScoped<DemoSeeder>();
 
 var app = builder.Build();

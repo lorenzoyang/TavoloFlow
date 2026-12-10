@@ -8,10 +8,10 @@ using TavoloFlow.Api.Push;
 namespace TavoloFlow.Api.Payments;
 
 // An online payment (design §17.4, §17.5): the Stripe payment page that holds the amount, the one
-// conditional write that records the hold, shared by Stripe's webhook and the status page's return check,
-// and the capture when staff accept. Stripe is always called outside transactions, with the restaurant's
-// own key. Staff see the request only once the hold is recorded, and have ten minutes from its
-// authorization.
+// conditional write that records the hold, shared by Stripe's webhook, the status page's return check
+// and the settlement, and the capture when staff accept. Stripe is always called outside transactions,
+// with the restaurant's own key. Staff see the request only once the hold is recorded, and have ten
+// minutes from its authorization. Releases and refunds belong to StripeSettlement.
 public sealed class OnlinePayments(
     ApplicationDbContext db,
     StripeClient stripe,
@@ -75,9 +75,20 @@ public sealed class OnlinePayments(
                 key => stripe.CreateCheckoutAsync(key, CheckoutInput(request), restaurantId, ct)
             );
             // A repeat with the same key returns the same page, so whichever call stores it stores the same.
-            await db
-                .OnlineRequests.Where(r => r.Id == request.Id && r.CheckoutSessionId == null)
+            // A request the settlement closed meanwhile (it expired during the call) keeps no page.
+            var stored = await db
+                .OnlineRequests.Where(r =>
+                    r.Id == request.Id && r.CheckoutSessionId == null && r.PaymentSettledAt == null
+                )
                 .ExecuteUpdateAsync(u => u.SetProperty(r => r.CheckoutSessionId, created.Id), ct);
+            if (
+                stored == 0
+                && await db.OnlineRequests.AnyAsync(
+                    r => r.Id == request.Id && r.PaymentSettledAt != null,
+                    ct
+                )
+            )
+                return null;
             return created.Url;
         }
         var checkout = await CallAsync(
@@ -165,8 +176,9 @@ public sealed class OnlinePayments(
     // capture with exactly the request's amount and currency. Authorization comes from Stripe's charge,
     // kept within [submission, now] so clock differences cannot break the row's checks; staff then have
     // ten minutes from it. A hold learned too late is recorded already expired, so staff never see it
-    // and step 14's settlement releases it.
-    private async Task RecordAsync(
+    // and the settlement releases it; the settlement also calls this for a notice that never came. A
+    // request the settlement already closed stays closed, so it can never wait for staff again.
+    internal async Task RecordAsync(
         Guid restaurantId,
         Guid requestId,
         StripeCheckout checkout,
@@ -187,6 +199,7 @@ public sealed class OnlinePayments(
             || request.AuthorizedAt is not null
             || request.AcceptedAt is not null
             || request.RejectedAt is not null
+            || request.PaymentSettledAt is not null
         )
             return;
         var currency = await db

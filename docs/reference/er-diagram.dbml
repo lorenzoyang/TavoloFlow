@@ -207,7 +207,8 @@ Table online_requests {
   checkout_session_id varchar(255) [note: 'Stripe payment page ID once created; its URL is never stored']
   payment_intent_id varchar(255) [note: 'Set with authorized_at']
   authorized_at timestamptz [note: 'When the hold was placed (the charge time); the request then waits for staff']
-  captured_at timestamptz [note: 'When acceptance captured the hold; written with accepted_at']
+  captured_at timestamptz [note: 'When the hold was captured: written with accepted_at, or by the settlement for a capture whose order was never created']
+  payment_settled_at timestamptz [note: 'Online, ended unaccepted: when the settlement released the hold, saw the page lapse or refunded the capture']
 
   Indexes {
     (id, restaurant_id) [unique, name: 'uq_online_requests_id_tenant']
@@ -216,6 +217,7 @@ Table online_requests {
     (session_id, restaurant_id) [unique, name: 'uq_online_request_session']
     (restaurant_id, expires_at) [name: 'ix_online_requests_waiting', note: 'WHERE accepted_at IS NULL AND rejected_at IS NULL']
     (restaurant_id, submitted_at) [name: 'ix_online_requests_contact', note: 'WHERE customer_phone IS NOT NULL']
+    (restaurant_id, expires_at) [name: 'ix_online_requests_unsettled', note: 'Partial: WHERE payment_method = ONLINE AND accepted_at IS NULL AND payment_settled_at IS NULL (settlement candidates)']
   }
   Checks {
     `(browser_key IS NULL AND ip_key IS NULL) OR (browser_key IS NOT NULL AND ip_key IS NOT NULL AND browser_key ~ '^[0-9a-f]{64}$' AND ip_key ~ '^[0-9a-f]{64}$')` [name: 'ck_online_request_source']
@@ -227,7 +229,7 @@ Table online_requests {
     `customer_phone IS NULL OR customer_phone ~ '^\+?[0-9]{6,15}$'` [name: 'ck_online_request_phone']
     `fulfillment = 'DELIVERY' OR (delivery_address IS NULL AND delivery_notes IS NULL)` [name: 'ck_online_request_pickup_address']
     `expires_at > submitted_at` [name: 'ck_online_request_expiry']
-    `(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL AND captured_at IS NULL) OR (payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL AND payment_amount_cents BETWEEN 1 AND 9007199254740991 AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') AND (fulfillment = 'PICKUP' OR delivery_fee_cents IS NOT NULL) AND ((authorized_at IS NULL AND payment_intent_id IS NULL) OR (authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL) AND (captured_at IS NULL OR authorized_at IS NOT NULL) AND (accepted_at IS NULL OR captured_at IS NOT NULL))` [name: 'ck_online_request_payment']
+    `(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL AND captured_at IS NULL AND payment_settled_at IS NULL) OR (payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL AND payment_amount_cents BETWEEN 1 AND 9007199254740991 AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') AND (fulfillment = 'PICKUP' OR delivery_fee_cents IS NOT NULL) AND ((authorized_at IS NULL AND payment_intent_id IS NULL) OR (authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL) AND (captured_at IS NULL OR authorized_at IS NOT NULL) AND (accepted_at IS NULL OR captured_at IS NOT NULL) AND (payment_settled_at IS NULL OR (accepted_at IS NULL AND (rejected_at IS NOT NULL OR expires_at <= payment_settled_at))))` [name: 'ck_online_request_payment']
     `requested_pickup_at IS NULL OR (fulfillment = 'PICKUP' AND requested_pickup_at > submitted_at AND (estimated_at IS NULL OR estimated_at = requested_pickup_at))` [name: 'ck_online_request_pickup_time']
     `(delivery_fee_cents IS NULL AND delivery_distance_meters IS NULL) OR (delivery_fee_cents IS NOT NULL AND delivery_distance_meters IS NOT NULL AND fulfillment = 'DELIVERY' AND delivery_fee_cents BETWEEN 0 AND 9007199254740991 AND delivery_distance_meters BETWEEN 1 AND 30000)` [name: 'ck_online_request_delivery_quote']
     `(coupon_code IS NULL AND coupon_percent_off IS NULL) OR (coupon_code IS NOT NULL AND coupon_percent_off IS NOT NULL AND coupon_percent_off BETWEEN 1 AND 50)` [name: 'ck_online_request_coupon']
@@ -549,12 +551,15 @@ Table dining_sessions {
   reservation_cancel_reason varchar(24) [note: 'Optional customer-facing reason recorded when staff cancel a scheduled pickup before preparation']
   closed_total_cents bigint
   online_paid_cents bigint [note: 'Online payment: the amount captured on acceptance (the bill total then)']
+  refund_due_cents bigint [note: 'Prepaid, closed: the payment less the final bill (0 or more), refunded by the settlement']
+  refunded_at timestamptz [note: 'When the settlement made the refund; only for a positive refund_due_cents']
 
   Indexes {
     (id, restaurant_id) [unique, name: 'uq_sessions_id_tenant']
     (table_id, status)
     restaurant_id
     (restaurant_id, opened_at) [name: 'ix_dining_sessions_active', note: 'Partial: WHERE status = ACTIVE (bills page, online orders in progress)']
+    (restaurant_id, closed_at) [name: 'ix_dining_sessions_refund_due', note: 'Partial: WHERE refund_due_cents > 0 AND refunded_at IS NULL (refunds still to make)']
   }
 
   Checks {
@@ -569,7 +574,7 @@ Table dining_sessions {
     `(status = 'ACTIVE' AND closed_at IS NULL AND close_reason IS NULL AND closed_total_cents IS NULL) OR (status = 'CLOSED' AND closed_at IS NOT NULL AND close_reason IS NOT NULL AND closed_total_cents IS NOT NULL AND join_code_ciphertext IS NULL)` [name: 'ck_session_lifecycle']
     `closed_total_cents IS NULL OR closed_total_cents >= 0` [name: 'ck_session_closed_total']
     `closed_at IS NULL OR closed_at >= opened_at` [name: 'ck_session_close_time']
-    `online_paid_cents IS NULL OR (channel <> 'DINE_IN' AND online_paid_cents BETWEEN 1 AND 9007199254740991)` [name: 'ck_session_online_payment']
+    `(online_paid_cents IS NULL AND refund_due_cents IS NULL AND refunded_at IS NULL) OR (online_paid_cents IS NOT NULL AND channel <> 'DINE_IN' AND online_paid_cents BETWEEN 1 AND 9007199254740991 AND ((status = 'ACTIVE' AND refund_due_cents IS NULL) OR (status = 'CLOSED' AND refund_due_cents IS NOT NULL AND refund_due_cents BETWEEN 0 AND online_paid_cents)) AND (refunded_at IS NULL OR (refund_due_cents IS NOT NULL AND refund_due_cents > 0 AND closed_at IS NOT NULL AND refunded_at >= closed_at)))` [name: 'ck_session_online_payment']
   }
 
   Note: '''

@@ -72,7 +72,11 @@ public static class SessionSummaries
                         x.Session.Orders.Max(o => o.KitchenStartsAt),
                         x.Session.OnlinePaidCents == null
                             ? null
-                            : new OnlineBillPaymentResponse(x.Session.OnlinePaidCents.Value)
+                            : new OnlineBillPaymentResponse(
+                                x.Session.OnlinePaidCents.Value,
+                                x.Session.RefundDueCents,
+                                x.Session.RefundedAt
+                            )
                     ),
                 ApiEnum.Text(x.Session.Status),
                 x.Session.OpenedAt,

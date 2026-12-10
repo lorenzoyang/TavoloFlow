@@ -191,4 +191,10 @@ public sealed record OnlineBillResponse(
 );
 
 // PaidCents was captured on acceptance and equals the bill then; the bill can only go down afterwards.
-public sealed record OnlineBillPaymentResponse(long PaidCents);
+// RefundCents is null while the session is active; closure sets it to the payment less the final bill
+// (0 when nothing goes back), and RefundedAt is when Stripe accepted that refund.
+public sealed record OnlineBillPaymentResponse(
+    long PaidCents,
+    long? RefundCents = null,
+    DateTime? RefundedAt = null
+);

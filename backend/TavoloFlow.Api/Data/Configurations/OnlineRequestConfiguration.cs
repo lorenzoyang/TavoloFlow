@@ -81,11 +81,13 @@ internal sealed class OnlineRequestConfiguration : IEntityTypeConfiguration<Onli
                 // Offline requests carry no payment columns. An online payment's request holds the
                 // discounted dishes plus a quoted fee (a delivery without one cannot be paid online),
                 // staff only ever decide on it once its hold is authorized, and acceptance captures it.
+                // The settlement marks only requests that ended without acceptance: rejected, or expired
+                // by the time it marked them.
                 table.HasCheckConstraint(
                     "ck_online_request_payment",
                     "(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL "
                         + "AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL "
-                        + "AND captured_at IS NULL) OR "
+                        + "AND captured_at IS NULL AND payment_settled_at IS NULL) OR "
                         + "(payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL "
                         + "AND payment_amount_cents BETWEEN 1 AND 9007199254740991 "
                         + "AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') "
@@ -94,7 +96,9 @@ internal sealed class OnlineRequestConfiguration : IEntityTypeConfiguration<Onli
                         + "(authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) "
                         + "AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL) "
                         + "AND (captured_at IS NULL OR authorized_at IS NOT NULL) "
-                        + "AND (accepted_at IS NULL OR captured_at IS NOT NULL))"
+                        + "AND (accepted_at IS NULL OR captured_at IS NOT NULL) "
+                        + "AND (payment_settled_at IS NULL OR (accepted_at IS NULL "
+                        + "AND (rejected_at IS NOT NULL OR expires_at <= payment_settled_at))))"
                 );
                 table.HasCheckConstraint(
                     "ck_online_request_reject_reason",
@@ -248,6 +252,10 @@ internal sealed class OnlineRequestConfiguration : IEntityTypeConfiguration<Onli
             .HasColumnName("captured_at")
             .HasColumnType("timestamptz");
         builder
+            .Property(request => request.PaymentSettledAt)
+            .HasColumnName("payment_settled_at")
+            .HasColumnType("timestamptz");
+        builder
             .Property(request => request.AcceptedAt)
             .HasColumnName("accepted_at")
             .HasColumnType("timestamptz");
@@ -295,6 +303,19 @@ internal sealed class OnlineRequestConfiguration : IEntityTypeConfiguration<Onli
             .HasIndex(request => new { request.RestaurantId, request.ExpiresAt })
             .HasFilter("accepted_at IS NULL AND rejected_at IS NULL")
             .HasDatabaseName("ix_online_requests_waiting");
+        // Online payments the settlement may still have to release or refund: not accepted and not
+        // settled. Waiting and awaiting-payment requests are in it too, but those are few and recent.
+        // Named, because ix_online_requests_waiting has the same columns: an unnamed second index on them
+        // would replace the first.
+        builder
+            .HasIndex(
+                request => new { request.RestaurantId, request.ExpiresAt },
+                "ix_online_requests_unsettled"
+            )
+            .HasFilter(
+                "payment_method = 'ONLINE' AND accepted_at IS NULL AND payment_settled_at IS NULL"
+            )
+            .HasDatabaseName("ix_online_requests_unsettled");
         // Contact data still to clear after 30 days.
         builder
             .HasIndex(request => new { request.RestaurantId, request.SubmittedAt })

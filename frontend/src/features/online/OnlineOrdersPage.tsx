@@ -555,6 +555,11 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
           setCancelling(null);
         }}
       >
+        {cancelAvailable && !cancelNotice && cancelling?.paidCents != null && (
+          <p className="text-sm font-medium">
+            {pickup.cancelRefund(formatMoney(cancelling.paidCents, language))}
+          </p>
+        )}
         {cancelAvailable && (
           <div className="space-y-2">
             <Label htmlFor="reservation-cancel-reason">{pickup.cancelReason}</Label>
@@ -626,6 +631,12 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
             ),
           )}
         </RadioGroup>
+        {/* After the reasons, which the hint's colon leads into. */}
+        {rejecting?.heldCents != null && (
+          <p className="text-sm font-medium">
+            {m.rejectRelease(formatMoney(rejecting.heldCents, language))}
+          </p>
+        )}
       </ConfirmDialog>
     </div>
   );

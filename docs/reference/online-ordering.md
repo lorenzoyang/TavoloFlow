@@ -129,7 +129,8 @@ open with feedback and the staff list refreshes. Work released to the kitchen fo
 kitchen and bill operations.
 
 A cancelled reservation shows who cancelled it, the original pickup time, the reason if supplied
-and that no payment is due. If the restaurant has a public phone number, the status card says that
+and that no payment is due; a prepaid one leaves that out, because its payment line says the whole
+payment is refunded, and the staff confirmation says so too (Stripe keeps its fee). If the restaurant has a public phone number, the status card says that
 customers can call with questions and the phone button appears in the shared header.
 
 ![Staff cancellation confirmation and the cancelled reservation shown to the customer](../images/reservation-cancellation-en.webp)
@@ -278,7 +279,9 @@ the owner deletes them when they want. Turning online ordering off keeps the cou
 Online payment is built in steps 12–15 of design §17 (`docs/zh-CN/online-ordering-design.md`). Steps
 12 and 13 are done: the mode reaches checkout and customers can hold the amount on their card
 ([online payment](#online-payment)). Step 14 captures the hold on acceptance
-([staff decisions](#staff-decisions)); releasing holds and refunds, the rest of step 14, do not exist
+([staff decisions](#staff-decisions)), releases the holds of orders that did not go ahead and refunds
+what a closed bill no longer charges ([payment settlement](#payment-settlement)); its last part, the
+guard against disconnecting Stripe while payments are unsettled (`PAYMENTS_PENDING`), does not exist
 yet. The platform connects the restaurant's own Stripe account
 ([accounts and platform](accounts-platform.md#stripe-connection)); the OWNER then chooses how
 customers pay for online orders.
@@ -431,6 +434,48 @@ request by ID.
 **Logs.** Keys, signing secrets, signatures, webhook bodies, payment URLs, amounts and customer data
 are never logged; failures log the restaurant, the operation and Stripe's status or error code.
 
+### Payment settlement
+
+`StripeSettlement` (`Payments/StripeSettlement.cs`, design §17.7) gives customers their money back.
+`StripeSettlementWorker`, a hosted service, runs one round at startup and then every minute, or
+sooner when `SettlementSignal` wakes it: after a prepaid request is rejected, after a captured
+acceptance whose transaction failed, and after a closure with a refund due. A single loop never
+overlaps itself; repeated wakes merge into one.
+
+A round finds the restaurants with work through two partial indexes and takes at most 50 rows of
+each kind per restaurant, reading and decrypting the connection once. A key Stripe refuses sets
+`failed_at` (as every call does) and skips that restaurant's other rows until the next round, so one
+restaurant never holds up the others; rows that need Stripe wait while the restaurant has no
+connection. Stripe is always called outside transactions; every write is conditional.
+
+**Requests that ended without acceptance** (online, rejected or past `expires_at`,
+`payment_settled_at` NULL). The settlement first locks the request row (UPDATE) in a short transaction
+and rechecks it with the time from `TimeProvider`, so an acceptance holding the row finishes first
+and an accepted request is left alone. Then:
+
+| State                                   | Settlement                                                                                                    |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| no payment page (it could not be created) | settled, no call                                                                                          |
+| page `expired`                          | settled                                                                                                       |
+| page `open`                             | next round (Stripe lapses it at `expires_at` or a little later)                                             |
+| page `complete`, hold never recorded    | `RecordAsync` records it: within its ten minutes it waits for staff again, otherwise the next round releases it |
+| hold `requires_capture`                 | cancelled (`POST /v1/payment_intents/{id}/cancel`, key `cancel:{requestId}`), settled once Stripe answers `canceled` |
+| hold `succeeded` (captured, no order)   | `captured_at` written, the whole payment refunded (`refund:{requestId}:{amount}`), settled                   |
+| hold `canceled`                         | settled                                                                                                       |
+
+**Closed sessions with a refund due** (`refund_due_cents > 0`, `refunded_at` NULL,
+`ix_dining_sessions_refund_due`). The settlement reads the payment intent with its charge, requires
+`succeeded`, and refunds only `refund_due_cents` less the charge's `amount_refunded`
+(`POST /v1/refunds`, key `refund:{sessionId}:{amount}`); then it sets `refunded_at`. A lost answer
+therefore never refunds twice, and what the owner already refunded by hand in Stripe's dashboard
+counts.
+
+Any other state or failure leaves the row for the next round and logs one warning with the
+operation, the restaurant and Stripe's status. A refund Stripe answers as `failed` or `canceled`
+stays pending (its idempotency key returns the same answer for 24 hours); one that fails after
+Stripe accepted it shows only in Stripe's dashboard. `RecordAsync` and `OpenAsync` ignore settled
+requests, so a late webhook can never put one back before staff.
+
 ## Pause
 
 `restaurants.online_paused_until` holds the end of a pause, and the pause lapses once that time
@@ -495,14 +540,21 @@ foreign key, so deleting or expiring the coupon never changes requests or bills.
 JavaScript's safe range), a language and, for delivery, a quoted fee online, sets `authorized_at` and
 `payment_intent_id` together and only with a page ID, and lets only authorized online requests be
 accepted or rejected. `captured_at` records when acceptance captured the hold: NULL offline, only
-after `authorized_at`, and required on every accepted online request.
+after `authorized_at`, and required on every accepted online request; the settlement also writes it
+for a capture whose order was never created. `payment_settled_at` marks an online request that ended
+unaccepted and whose money the settlement has dealt with (hold released, page lapsed or capture
+refunded): only on unaccepted online requests that are rejected or expired at that time. The partial
+index `ix_online_requests_unsettled` (`restaurant_id, expires_at` where online, unaccepted and
+unsettled) lists the candidates.
 
 `online_counters` holds each restaurant-day's last number. Accepted online orders become
 `dining_sessions` rows with `channel` `PICKUP` or `DELIVERY` (dine-in visits are `DINE_IN`): no table,
 table label or join code, `delivery_fee_cents` required for delivery only, and `NO_SHOW` as their own
 closure reason while `EMPTY` stays dine-in only. `online_paid_cents` is the amount captured on
 acceptance, the request's `payment_amount_cents`; `ck_session_online_payment` allows it only on online
-channels, between 1 and JavaScript's safe range. Every new table cascades from the restaurant; the
+channels, between 1 and JavaScript's safe range, with `refund_due_cents` (set at closure, 0 to the
+payment) and `refunded_at` (only for a positive refund, never before closure); see the billing
+reference. Every new table cascades from the restaurant; the
 request's session link is a composite `(session_id, restaurant_id)` key.
 
 ## Customer APIs
@@ -935,8 +987,14 @@ A delivery order names itself "Delivery · name"; while it has no fee yet (waiti
 total is labelled as the items total with "delivery fee to be confirmed" below it, and once quoted or
 accepted the fee appears above the total
 (struck through and not charged when every dish is cancelled). An online payment adds one line once
-the card is held (`paymentLine`): the held amount while the restaurant decides, "Paid online X €" once
-accepted and captured, and the automatic release after a rejection or expiry. When the order did not go ahead (expired, rejected, all cancelled) the phone moves from the header
+the card is held (`paymentLine`), so the customer can tell which step the money is at: the held amount
+while the restaurant decides; for an order that did not go ahead, "the hold is released automatically"
+until the settlement has released it, then "the hold was released, the bank may take a few days";
+"Paid online X €" once accepted and captured; and after a closure with a refund, or a capture whose
+order was never created, "will be refunded" and then "refunded, usually within 5–10 business days",
+naming the cancelled dishes' amount or the whole payment. A closure with nothing to refund keeps "Paid
+online". The status response's `payment` carries `released`, `refundCents` and `refunded` for this, and
+the page keeps polling an ended order while a release or refund is still pending (`paymentSettling`). When the order did not go ahead (expired, rejected, all cancelled) the phone moves from the header
 into the status card. Customers cannot cancel; the page says to call instead.
 
 The privacy page opens with a few plain lines "in short" (only for this order, no analytics or
@@ -1037,7 +1095,8 @@ phase: an ended request returns `ONLINE_REQUEST_CHANGED`, a waiting one `ONLINE_
 `stripe_accounts.failed_at`, and the next successful call clears it. When the capture succeeds but the
 transaction refuses (the restaurant was suspended meanwhile, say), the request keeps waiting and
 accepting again repeats the same capture, which Stripe answers with the first. A request that ended
-during the capture keeps the captured money until the settlement task (the rest of step 14) refunds it.
+during the capture keeps the captured money until the settlement refunds it in full; the failed
+acceptance wakes it at once.
 
 Rejection owns a transaction and locks only the request row UPDATE. It then reads time from
 `TimeProvider`, checks `OnlineRequestState.Phase` and conditionally updates the still-waiting row with
@@ -1085,7 +1144,8 @@ shows "subtotal + delivery fee = total" ("subtotal − discount + delivery fee =
 says to pick the band first. A paid request shows "X € held, charged on acceptance" instead of the
 amount to collect, and a tap on its time opens `ConfirmDialog` ("Accept #12 and charge", naming the
 amount and the time) because it charges the card; offline requests keep one tap. A failed capture
-shows on its card, like a changed fee, with retry, reject or call as the ways on. Reject opens `ConfirmDialog` with an optional reason; "outside the delivery area" is
+shows on its card, like a changed fee, with retry, reject or call as the ways on. Reject opens `ConfirmDialog` with an optional reason (a paid request's dialog adds that the hold
+on the customer's card is released automatically); "outside the delivery area" is
 offered for delivery only (`rejectReasons`). Writes are blocked while
 the list is failed, stale or not refreshed since resume (`syncIsFresh`); every outcome rereads the
 pending, active, kitchen, pass and bills views, and an unknown result says to check the refreshed list.
@@ -1105,7 +1165,8 @@ Kitchen orders, pass items and bill summaries carry `channel` (`DINE_IN`, `PICKU
 nullable `tableLabel`. Kitchen and pass add `online: { number, customerName, estimatedAt, requestedPickupAt }` (never the
 phone or address); bill summaries add `online: { number, customerName, customerPhone, estimatedAt,
 deliveryAddress, deliveryNotes, coupon, requestedPickupAt, kitchenStartsAt, payment }` and `deliveryFeeCents`; the bill total already takes the
-coupon off (see the billing reference) and `payment` is `{ paidCents }` once paid online.
+coupon off (see the billing reference) and `payment` is `{ paidCents, refundCents, refundedAt }` once
+paid online.
 `lib/session-label.ts` names every session in one place: "Table 5", or "Pickup #12" with the customer
 name and estimated time (`SessionName` puts them on a second, truncated line, and the cards holding it
 take `min-w-0` so a long name never widens a 360px grid). The kitchen
@@ -1291,6 +1352,19 @@ discarded.
   suspended, expired) never capturing, a capture refused under the locks accepted later without
   capturing twice, a rejection or expiry during the capture creating no order, and
   `SESSION_PREPAID` for a prepaid delivery's fee.
+- `StripeSettlementTests`: rejected and expired holds released once each with `cancel:` keys and a
+  second round calling nothing; unpaid requests settled from their pages (no page without a call, an
+  expired page at once, an open one in a later round) and a late webhook on a settled request
+  recording nothing; holds whose notice was lost recorded first, the late one released next round
+  and the one within its ten minutes left waiting for staff; a capture whose order was never created
+  refunded in full after a Stripe outage, the status page going from "will be refunded" to
+  "refunded", and no key, ID or amount in the logs; an acceptance holding the request row making the
+  settlement wait, then neither release nor refund; every closure refunding the payment less the
+  final bill (PAID and NO_SHOW with and without a cancelled dish, VOIDED) with `refund:` keys, history
+  and the status page; a cancelled prepaid reservation refunded in full; lost cancel and refund
+  answers and a dashboard refund never paying twice; a refused key skipping only its restaurant until
+  it works again, with `failed_at` set and cleared; the hosted worker woken by a rejection and a
+  closure.
 - `StripeWebhookTests`: a signed completion recorded once, repeats and ignored events answering 204;
   missing, malformed, foreign, changed, old and future signatures and restaurants without a connection
   refused; pages still open, short or uncapturable holds writing nothing and a Stripe outage answering

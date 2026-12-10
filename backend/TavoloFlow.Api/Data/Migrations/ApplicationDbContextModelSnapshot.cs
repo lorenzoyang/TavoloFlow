@@ -103,6 +103,14 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasColumnName("opened_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<long?>("RefundDueCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("refund_due_cents");
+
+                    b.Property<DateTime?>("RefundedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("refunded_at");
+
                     b.Property<string>("ReservationCancelReason")
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
@@ -141,6 +149,10 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasDatabaseName("uq_active_session_per_table")
                         .HasFilter("status = 'ACTIVE'");
 
+                    b.HasIndex("RestaurantId", "ClosedAt")
+                        .HasDatabaseName("ix_dining_sessions_refund_due")
+                        .HasFilter("refund_due_cents > 0 AND refunded_at IS NULL");
+
                     b.HasIndex("RestaurantId", "OpenedAt")
                         .HasDatabaseName("ix_dining_sessions_active")
                         .HasFilter("status = 'ACTIVE'");
@@ -169,7 +181,7 @@ namespace TavoloFlow.Api.Data.Migrations
 
                             t.HasCheckConstraint("ck_session_online", "channel = 'DINE_IN' OR (table_id IS NULL AND table_label_snapshot IS NULL AND join_code_ciphertext IS NULL)");
 
-                            t.HasCheckConstraint("ck_session_online_payment", "online_paid_cents IS NULL OR (channel <> 'DINE_IN' AND online_paid_cents BETWEEN 1 AND 9007199254740991)");
+                            t.HasCheckConstraint("ck_session_online_payment", "(online_paid_cents IS NULL AND refund_due_cents IS NULL AND refunded_at IS NULL) OR (online_paid_cents IS NOT NULL AND channel <> 'DINE_IN' AND online_paid_cents BETWEEN 1 AND 9007199254740991 AND ((status = 'ACTIVE' AND refund_due_cents IS NULL) OR (status = 'CLOSED' AND refund_due_cents IS NOT NULL AND refund_due_cents BETWEEN 0 AND online_paid_cents)) AND (refunded_at IS NULL OR (refund_due_cents IS NOT NULL AND refund_due_cents > 0 AND closed_at IS NOT NULL AND refunded_at >= closed_at)))");
 
                             t.HasCheckConstraint("ck_session_reservation_cancel_reason", "reservation_cancel_reason IS NULL OR (channel = 'PICKUP' AND status = 'CLOSED' AND close_reason = 'VOIDED' AND reservation_cancel_reason IN ('SOLD_OUT', 'CANNOT_PREPARE_ON_TIME', 'CUSTOMER_REQUEST'))");
 
@@ -714,6 +726,10 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasDefaultValue("OFFLINE")
                         .HasColumnName("payment_method");
 
+                    b.Property<DateTime?>("PaymentSettledAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("payment_settled_at");
+
                     b.Property<string>("RejectReason")
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)")
@@ -839,6 +855,10 @@ namespace TavoloFlow.Api.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("uq_online_request_number");
 
+                    b.HasIndex(new[] { "RestaurantId", "ExpiresAt" }, "ix_online_requests_unsettled")
+                        .HasDatabaseName("ix_online_requests_unsettled")
+                        .HasFilter("payment_method = 'ONLINE' AND accepted_at IS NULL AND payment_settled_at IS NULL");
+
                     b.ToTable("online_requests", null, t =>
                         {
                             t.HasCheckConstraint("ck_online_request_accepted", "(accepted_at IS NULL AND estimated_at IS NULL AND session_id IS NULL) OR (accepted_at IS NOT NULL AND estimated_at IS NOT NULL AND estimated_at >= accepted_at AND session_id IS NOT NULL)");
@@ -859,7 +879,7 @@ namespace TavoloFlow.Api.Data.Migrations
 
                             t.HasCheckConstraint("ck_online_request_number", "number > 0");
 
-                            t.HasCheckConstraint("ck_online_request_payment", "(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL AND captured_at IS NULL) OR (payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL AND payment_amount_cents BETWEEN 1 AND 9007199254740991 AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') AND (fulfillment = 'PICKUP' OR delivery_fee_cents IS NOT NULL) AND ((authorized_at IS NULL AND payment_intent_id IS NULL) OR (authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL) AND (captured_at IS NULL OR authorized_at IS NOT NULL) AND (accepted_at IS NULL OR captured_at IS NOT NULL))");
+                            t.HasCheckConstraint("ck_online_request_payment", "(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL AND captured_at IS NULL AND payment_settled_at IS NULL) OR (payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL AND payment_amount_cents BETWEEN 1 AND 9007199254740991 AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') AND (fulfillment = 'PICKUP' OR delivery_fee_cents IS NOT NULL) AND ((authorized_at IS NULL AND payment_intent_id IS NULL) OR (authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL) AND (captured_at IS NULL OR authorized_at IS NOT NULL) AND (accepted_at IS NULL OR captured_at IS NOT NULL) AND (payment_settled_at IS NULL OR (accepted_at IS NULL AND (rejected_at IS NOT NULL OR expires_at <= payment_settled_at))))");
 
                             t.HasCheckConstraint("ck_online_request_phone", "customer_phone IS NULL OR customer_phone ~ '^\\+?[0-9]{6,15}$'");
 

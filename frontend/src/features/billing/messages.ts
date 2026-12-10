@@ -165,9 +165,15 @@ const zh = {
     confirmPrepaidDelivered: "顾客已在线付款，无需收款。请确认已送到顾客手中，再关闭这一单。",
     confirmPrepaidDeliveredLabel: "已送达，关闭",
     checkedPrepaidDelivered: "已核对单号，已送到顾客手中",
-    confirmPrepaidNoShow: "这一单按「未取」关闭：顾客已在线付款，钱不退回。请先打电话联系顾客。",
+    confirmPrepaidNoShow:
+      "这一单按「未取」关闭：顾客已在线付款，账单金额不退。请先打电话联系顾客。",
     confirmPrepaidNotDelivered:
-      "这一单按「未送达」关闭：顾客已在线付款，钱不退回。请先打电话联系顾客。",
+      "这一单按「未送达」关闭：顾客已在线付款，账单金额不退。请先打电话联系顾客。",
+    // Every closure refunds the payment less the final bill; Stripe makes the refund shortly after.
+    refundOnClose: (amount: string) => `关单后退回顾客 ${amount}`,
+    refunding: (amount: string) => `退款中 ${amount}`,
+    refunded: (amount: string) => `已退回顾客 ${amount}`,
+    refundingBadge: "退款中",
   },
   // History.
   historyTitle: "历史账单",
@@ -363,9 +369,13 @@ export const billingMessages: Record<Language, typeof zh> = {
       confirmPrepaidDeliveredLabel: "Consegnato, chiudi",
       checkedPrepaidDelivered: "Ho controllato il numero: consegnato al cliente",
       confirmPrepaidNoShow:
-        "L’ordine si chiude come non ritirato: il cliente ha pagato online e non viene rimborsato. Prima prova a chiamarlo.",
+        "L’ordine si chiude come non ritirato: il cliente ha pagato online e l’importo del conto non viene rimborsato. Prima prova a chiamarlo.",
       confirmPrepaidNotDelivered:
-        "L’ordine si chiude come non consegnato: il cliente ha pagato online e non viene rimborsato. Prima prova a chiamarlo.",
+        "L’ordine si chiude come non consegnato: il cliente ha pagato online e l’importo del conto non viene rimborsato. Prima prova a chiamarlo.",
+      refundOnClose: (amount) => `Alla chiusura si rimborsano ${amount} al cliente`,
+      refunding: (amount) => `Rimborso in corso: ${amount}`,
+      refunded: (amount) => `Rimborsati al cliente ${amount}`,
+      refundingBadge: "Da rimborsare",
     },
     historyTitle: "Storico conti",
     historyDescription:
@@ -551,9 +561,13 @@ export const billingMessages: Record<Language, typeof zh> = {
       confirmPrepaidDeliveredLabel: "Delivered, close",
       checkedPrepaidDelivered: "I checked the number; delivered to the customer",
       confirmPrepaidNoShow:
-        "The order closes as not collected: the customer paid online and is not refunded. Try calling them first.",
+        "The order closes as not collected: the customer paid online and the bill amount is not refunded. Try calling them first.",
       confirmPrepaidNotDelivered:
-        "The order closes as not delivered: the customer paid online and is not refunded. Try calling them first.",
+        "The order closes as not delivered: the customer paid online and the bill amount is not refunded. Try calling them first.",
+      refundOnClose: (amount) => `Closing refunds the customer ${amount}`,
+      refunding: (amount) => `Refund pending: ${amount}`,
+      refunded: (amount) => `Refunded to the customer: ${amount}`,
+      refundingBadge: "Refund pending",
     },
     historyTitle: "Bill history",
     historyDescription:

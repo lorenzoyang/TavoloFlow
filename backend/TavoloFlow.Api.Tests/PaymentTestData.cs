@@ -182,7 +182,8 @@ internal static class PaymentTestData
         string? address = null,
         object? deliveryQuote = null,
         object? coupon = null,
-        DateTime? requestedPickupAt = null
+        DateTime? requestedPickupAt = null,
+        OrderLineInput[]? items = null
     ) =>
         new
         {
@@ -192,10 +193,8 @@ internal static class PaymentTestData
             customerPhone = "+39 333 123 4567",
             deliveryAddress = address,
             deliveryNotes = (string?)null,
-            items = new[]
-            {
-                new OrderLineInput(shop.Dish.Id, quantity, shop.Dish.PriceCents, null, []),
-            },
+            items = items
+                ?? [new OrderLineInput(shop.Dish.Id, quantity, shop.Dish.PriceCents, null, [])],
             coupon,
             deliveryQuote,
             requestedPickupAt,

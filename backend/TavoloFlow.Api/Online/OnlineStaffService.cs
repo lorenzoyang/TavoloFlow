@@ -14,6 +14,7 @@ namespace TavoloFlow.Api.Online;
 public sealed class OnlineStaffService(
     ApplicationDbContext db,
     OnlinePayments payments,
+    SettlementSignal settlement,
     TimeProvider clock
 )
 {
@@ -91,8 +92,29 @@ public sealed class OnlineStaffService(
     // unlocked check of everything that could still refuse the acceptance: a capture without an order can
     // only be refunded, and Stripe keeps its fee on refunds. The transaction then checks it all again.
     // If it fails anyway, the request either still waits (accepting again replays the same capture) or
-    // has ended, and the settlement refunds the capture.
+    // has ended, and the settlement, woken at once, refunds the capture.
     public async Task<OnlineActiveOrderResponse> AcceptAsync(
+        Guid restaurantId,
+        Guid id,
+        OnlineAcceptInput input,
+        CancellationToken ct
+    )
+    {
+        var captured = await CaptureAsync(restaurantId, id, input, ct);
+        try
+        {
+            return await CreateOrderAsync(restaurantId, id, input, captured, ct);
+        }
+        catch when (captured)
+        {
+            // The settlement acts only once the request has ended; while it still waits, nothing.
+            settlement.Wake();
+            throw;
+        }
+    }
+
+    // True once a request paid online is captured; offline requests are never captured.
+    private async Task<bool> CaptureAsync(
         Guid restaurantId,
         Guid id,
         OnlineAcceptInput input,
@@ -104,37 +126,38 @@ public sealed class OnlineStaffService(
                 .OnlineRequests.AsNoTracking()
                 .SingleOrDefaultAsync(r => r.RestaurantId == restaurantId && r.Id == id, ct)
             ?? throw OnlineErrors.RequestMissing();
-        var captured = false;
-        if (submitted.PaymentMethod == OnlinePaymentMethod.Online)
-        {
-            var current =
-                await db
-                    .Restaurants.AsNoTracking()
-                    .SingleOrDefaultAsync(r => r.Id == restaurantId, ct)
-                ?? throw DiningErrors.RestaurantNotFound();
-            _ = await PlanAsync(current, submitted, input, clock.GetUtcNow().UtcDateTime, ct);
-            if (
-                !await payments.CaptureAsync(
-                    restaurantId,
-                    id,
-                    submitted.PaymentIntentId!,
-                    submitted.PaymentAmountCents!.Value,
-                    ct
-                )
+        if (submitted.PaymentMethod != OnlinePaymentMethod.Online)
+            return false;
+        var current =
+            await db.Restaurants.AsNoTracking().SingleOrDefaultAsync(r => r.Id == restaurantId, ct)
+            ?? throw DiningErrors.RestaurantNotFound();
+        _ = await PlanAsync(current, submitted, input, clock.GetUtcNow().UtcDateTime, ct);
+        if (
+            await payments.CaptureAsync(
+                restaurantId,
+                id,
+                submitted.PaymentIntentId!,
+                submitted.PaymentAmountCents!.Value,
+                ct
             )
-            {
-                // The settlement may have released the hold of a request that ended meanwhile.
-                var latest = await db
-                    .OnlineRequests.AsNoTracking()
-                    .SingleAsync(r => r.Id == id, ct);
-                throw OnlineRequestState.Phase(latest, clock.GetUtcNow().UtcDateTime)
-                == OnlineRequestPhase.Waiting
-                    ? OnlineErrors.CaptureFailed()
-                    : OnlineErrors.RequestChanged();
-            }
-            captured = true;
-        }
+        )
+            return true;
+        // The settlement may have released the hold of a request that ended meanwhile.
+        var latest = await db.OnlineRequests.AsNoTracking().SingleAsync(r => r.Id == id, ct);
+        throw OnlineRequestState.Phase(latest, clock.GetUtcNow().UtcDateTime)
+        == OnlineRequestPhase.Waiting
+            ? OnlineErrors.CaptureFailed()
+            : OnlineErrors.RequestChanged();
+    }
 
+    private async Task<OnlineActiveOrderResponse> CreateOrderAsync(
+        Guid restaurantId,
+        Guid id,
+        OnlineAcceptInput input,
+        bool captured,
+        CancellationToken ct
+    )
+    {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var restaurant =
             await RowLocks.RestaurantAsync(db, restaurantId, RowLock.Share, ct)
@@ -354,6 +377,9 @@ public sealed class OnlineStaffService(
         if (rejected != 1)
             throw OnlineErrors.RequestChanged();
         await transaction.CommitAsync(ct);
+        // Rejection never calls Stripe: the settlement releases the hold.
+        if (request.PaymentMethod == OnlinePaymentMethod.Online)
+            settlement.Wake();
     }
 
     // Through the bill summaries, so the amount to collect is the bill's own.

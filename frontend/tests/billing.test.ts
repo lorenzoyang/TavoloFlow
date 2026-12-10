@@ -12,6 +12,8 @@ import {
   closureKey,
   deliveryFeeRequest,
   noShowAllowed,
+  refundOnClose,
+  refundState,
   totalWithFee,
   type BillSummary,
   type Confirmation,
@@ -209,7 +211,7 @@ test("a delivery bill splits into dishes and a fee that stops counting once ever
       deliveryAddress: "Via Roma 1",
       deliveryNotes: null,
       coupon: null,
-      payment: { paidCents: 1500 },
+      payment: { paidCents: 1500, refundCents: null, refundedAt: null },
     },
   };
   assert.equal(canEditDeliveryFee(prepaid, "OWNER"), false);
@@ -221,6 +223,46 @@ test("a delivery bill splits into dishes and a fee that stops counting once ever
     path: `/api/owner/sessions/${delivery.sessionId}/delivery-fee`,
     body: { expectedBillVersion: 3, deliveryFeeCents: 150 },
   });
+});
+
+// Every closure refunds the payment less the final bill: nothing for a full bill, the cancelled dishes
+// otherwise, everything for a voided one; refunding until Stripe has made it.
+test("a bill paid online refunds what its closure no longer charges", () => {
+  const prepaid = (
+    totalAmountCents: number,
+    payment: { refundCents: number | null; refundedAt: string | null },
+    status: "ACTIVE" | "CLOSED" = "CLOSED",
+  ): BillSummary => ({
+    ...bill,
+    channel: "PICKUP",
+    tableId: null,
+    tableLabel: null,
+    status,
+    totalAmountCents,
+    online: {
+      number: 4,
+      customerName: "Marco",
+      customerPhone: "+393331234567",
+      estimatedAt: "2026-10-23T12:30:00Z",
+      deliveryAddress: null,
+      deliveryNotes: null,
+      coupon: null,
+      payment: { paidCents: 2400, ...payment },
+    },
+  });
+  const unsettled = { refundCents: null, refundedAt: null };
+  assert.equal(refundOnClose(bill), null);
+  assert.equal(refundOnClose(prepaid(2400, unsettled, "ACTIVE")), 0);
+  assert.equal(refundOnClose(prepaid(1200, unsettled, "ACTIVE")), 1200);
+  assert.equal(refundOnClose(prepaid(0, unsettled, "ACTIVE")), 2400);
+  assert.equal(refundState(prepaid(1200, unsettled, "ACTIVE")), null);
+  // Closed: the stored refund, whatever the total says.
+  assert.equal(refundOnClose(prepaid(2400, { refundCents: 0, refundedAt: null })), 0);
+  assert.equal(refundState(prepaid(2400, { refundCents: 0, refundedAt: null })), null);
+  assert.equal(refundOnClose(prepaid(1200, { refundCents: 1200, refundedAt: null })), 1200);
+  assert.equal(refundState(prepaid(1200, { refundCents: 1200, refundedAt: null })), "refunding");
+  const done = { refundCents: 2400, refundedAt: "2026-10-23T13:00:00Z" };
+  assert.equal(refundState(prepaid(0, done)), "refunded");
 });
 
 test("an online coupon comes off the dishes, never the fee, and the bill total already includes it", () => {

@@ -46,8 +46,10 @@ and `online: { number, customerName, customerPhone, estimatedAt, deliveryAddress
 coupon, requestedPickupAt, kitchenStartsAt, payment }`. For scheduled pickup `requestedPickupAt` and
 `kitchenStartsAt` give the agreed pickup time and kitchen start. Contact and address become null once
 contact data is cleared. The `coupon` is `{ code, percentOff, discountCents }` when the customer used
-one, else null. `payment` is `{ paidCents }` when the customer paid online, the amount captured on
-acceptance (`dining_sessions.online_paid_cents`, equal to the bill total at that moment), else null.
+one, else null. `payment` is `{ paidCents, refundCents, refundedAt }` when the customer paid online,
+else null: `paidCents` is the amount captured on acceptance (`dining_sessions.online_paid_cents`, equal to
+the bill total at that moment), `refundCents` the refund stored at closure (null while active) and
+`refundedAt` when Stripe made it (null until then, and for a zero refund).
 `deliveryFeeCents` is set
 on delivery sessions only. It is the fee from the quote or the band confirmed on acceptance, with any
 later owner correction. The active list reads only open sessions through the partial index
@@ -66,8 +68,21 @@ shows the dishes, the coupon line and the fee under the total, and the closure c
 coupon's discount, because the restaurant's till issues the receipt and needs the same discount.
 A prepaid bill keeps the same total, labelled "Bill total", with "Paid online X €" under it in the
 success colour, on the bills page, in its closure confirmation and in history; the bills list marks it
-"Paid online" once nothing waits in the kitchen, and history rows mark it too. Refunds of a
-difference (dishes cancelled after the capture) arrive with the rest of design §17 step 14.
+"Paid online" once nothing waits in the kitchen, and history rows mark it too.
+
+Every closure of a prepaid bill refunds the payment less the final bill (design §17.6, as changed on
+2026-12-10): the closing update stores `refund_due_cents = max(online_paid_cents − closed total, 0)`.
+PAID and NO_SHOW keep the final bill and give back only the dishes the restaurant cancelled (0 when none
+were); VOIDED, including a cancelled reservation, gives back everything. A closure with a refund wakes the
+settlement, which refunds through Stripe outside the transaction and then sets `refunded_at` (see
+[online payment settlement](online-ordering.md#payment-settlement)). `ck_session_online_payment` keeps
+`refund_due_cents` on closed prepaid sessions only, between 0 and the payment, and `refunded_at` only for
+a positive refund, never before closure; `ix_dining_sessions_refund_due` holds the refunds still to
+make. The active bill and the closure confirmation show "Closing refunds the customer Y €" while dishes
+are cancelled (`refundOnClose` in `billing/state.ts`); a closed bill shows "Refund pending: Y €" or
+"Refunded to the customer: Y €" (`refundState`), and a history row with a refund still to make carries a
+"Refund pending" badge. Closure writes and their recovery are unchanged: the refund is the settlement's
+job, so an unknown closure result still recovers by GET.
 
 Orders reuse the [kitchen DTO](kitchen-pass.md#kitchen-apis-and-transactions): original amount,
 remaining payable amount, status and immutable line snapshots with READY/cancellation timestamps.
@@ -100,8 +115,9 @@ check payment" and VOIDED as closing after telling the customer, and offers "cus
 READY lines served, so the pass index keeps only open visits; the history filter keeps NO_SHOW
 available even after online ordering is turned off.
 For a prepaid online order checkout reads "Collected" or "Delivered", and its confirmation says the
-customer already paid online, so there is nothing to collect; NO_SHOW's confirmation says the payment
-is kept and asks the owner to call the customer first. Otherwise the owner confirms money received
+customer already paid online, so there is nothing to collect; NO_SHOW's confirmation says the bill
+amount is not refunded and asks the owner to call the customer first, and any confirmation of a
+prepaid bill repeats what closing refunds. Otherwise the owner confirms money received
 outside the app; no payment provider verifies it.
 
 All reasons share `BillingService.CloseAsync`:

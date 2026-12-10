@@ -767,16 +767,29 @@ export function orderView(order: ViewInput): OrderView {
   return order.items.some((item) => item.status === "NEW") ? "preparing" : "ready";
 }
 
-// What the status page says about an online payment once the card is held: the hold while the
-// restaurant decides, the charge once it accepted, and the automatic release when the order did not
-// go ahead. Null for offline orders and before the hold.
-export type PaymentLine = "held" | "paid" | "released";
+// What the status page says about an online payment once the card is held, so the customer can tell
+// which step the money is at: the hold while the restaurant decides; the release when the order did not
+// go ahead (releasing until it is done); the charge once accepted; and the refund at closure, or in
+// full for a charge whose order was never created (refunding until Stripe has made it). A closure
+// with nothing to refund keeps saying paid. Null for offline orders and before the hold.
+export type PaymentLine = "held" | "paid" | "releasing" | "released" | "refunding" | "refunded";
 
 export function paymentLine(order: ViewInput): PaymentLine | null {
-  if (!order.payment?.authorized) return null;
-  if (order.phase === "ACCEPTED") return order.payment.captured ? "paid" : null;
+  const payment = order.payment;
+  if (!payment?.authorized) return null;
   if (order.phase === "WAITING") return "held";
-  return order.phase === "EXPIRED" || order.phase === "REJECTED" ? "released" : null;
+  if (payment.refundCents) return payment.refunded ? "refunded" : "refunding";
+  if (order.phase === "ACCEPTED") return payment.captured ? "paid" : null;
+  if (order.phase === "EXPIRED" || order.phase === "REJECTED")
+    return payment.released ? "released" : "releasing";
+  return null;
+}
+
+// The hold or the refund is still to be settled: the page keeps reading an ended order until the
+// customer sees it done.
+export function paymentSettling(order: ViewInput) {
+  const line = paymentLine(order);
+  return line === "releasing" || line === "refunding";
 }
 
 // Ended orders stop polling and no longer show as "in progress" on the menu.

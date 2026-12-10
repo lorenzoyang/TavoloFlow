@@ -128,8 +128,18 @@ const zh = {
   paymentUnavailable: "暂时打不开付款页，订单还没付款，餐厅看不到。请稍后再试，或致电餐厅。",
   goPay: (amount: string) => `去付款 ${amount}`,
   paymentHeld: (amount: string) => `已在银行卡上冻结 ${amount}，餐厅接单时才扣款。`,
-  paymentReleased: (amount: string) => `冻结的 ${amount} 会自动解除，不会扣款。`,
+  paymentReleasing: (amount: string) => `冻结的 ${amount} 会自动解除，不会扣款。`,
+  paymentReleased: (amount: string) =>
+    `冻结的 ${amount} 已解除，没有扣款。银行卡上的冻结记录可能要几天才消失。`,
   paymentPaid: (amount: string) => `已在线付款 ${amount}。`,
+  // full: everything paid goes back (a voided bill, a cancelled reservation, a charge without an
+  // order); otherwise only the dishes the restaurant cancelled.
+  paymentRefunding: (paid: string, refund: string, full: boolean) =>
+    full ? `已扣的 ${paid} 会全额退回。` : `已在线付款 ${paid}，已取消菜品的 ${refund} 会退回。`,
+  paymentRefunded: (paid: string, refund: string, full: boolean) =>
+    full
+      ? `已全额退回 ${paid}，通常 5–10 个工作日到账。`
+      : `已在线付款 ${paid}，已取消菜品的 ${refund} 已退回，通常 5–10 个工作日到账。`,
   // Submission problems; each notice also offers the restaurant's phone
   changed: "菜单有变化，请检查最新的价格和供应情况，再提交。",
   closed: "现在不在线上接单时间内，订单没有提交。",
@@ -389,8 +399,18 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     goPay: (amount) => `Paga ${amount}`,
     paymentHeld: (amount) =>
       `${amount} bloccati sulla carta: l’addebito avviene solo quando il ristorante accetta.`,
-    paymentReleased: (amount) => `Il blocco di ${amount} si annulla da solo: nessun addebito.`,
+    paymentReleasing: (amount) => `Il blocco di ${amount} si annulla da solo: nessun addebito.`,
+    paymentReleased: (amount) =>
+      `Il blocco di ${amount} è stato annullato: nessun addebito. Può servire qualche giorno perché sparisca dalla carta.`,
     paymentPaid: (amount) => `Pagato online: ${amount}.`,
+    paymentRefunding: (paid, refund, full) =>
+      full
+        ? `Verranno rimborsati per intero ${paid}.`
+        : `Pagato online: ${paid}. Verranno rimborsati ${refund} dei piatti annullati.`,
+    paymentRefunded: (paid, refund, full) =>
+      full
+        ? `Rimborsati per intero ${paid}: di solito arrivano in 5–10 giorni lavorativi.`
+        : `Pagato online: ${paid}. Rimborsati ${refund} dei piatti annullati: di solito arrivano in 5–10 giorni lavorativi.`,
     changed: "Il menu è cambiato: controlla prezzi e disponibilità aggiornati, poi invia di nuovo.",
     closed: "Ora siamo fuori dall’orario degli ordini online: l’ordine non è stato inviato.",
     linkGone: "Questo link per ordinare online non vale più: l’ordine non è stato inviato.",
@@ -659,9 +679,19 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     goPay: (amount) => `Pay ${amount}`,
     paymentHeld: (amount) =>
       `${amount} held on your card, charged only when the restaurant accepts.`,
-    paymentReleased: (amount) =>
+    paymentReleasing: (amount) =>
       `The ${amount} hold is released automatically: nothing is charged.`,
+    paymentReleased: (amount) =>
+      `The ${amount} hold was released: nothing was charged. Your bank may take a few days to remove it.`,
     paymentPaid: (amount) => `Paid online: ${amount}.`,
+    paymentRefunding: (paid, refund, full) =>
+      full
+        ? `The ${paid} charged will be refunded in full.`
+        : `Paid online: ${paid}. The ${refund} for cancelled dishes will be refunded.`,
+    paymentRefunded: (paid, refund, full) =>
+      full
+        ? `${paid} refunded in full; it usually arrives within 5–10 business days.`
+        : `Paid online: ${paid}. ${refund} for cancelled dishes refunded; it usually arrives within 5–10 business days.`,
     changed: "The menu has changed. Check the latest prices and availability, then send again.",
     closed: "Online ordering is outside its hours right now; the order wasn’t sent.",
     linkGone: "This online ordering link no longer works; the order wasn’t sent.",

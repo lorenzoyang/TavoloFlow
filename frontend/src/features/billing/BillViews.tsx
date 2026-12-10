@@ -38,6 +38,8 @@ import {
   closureKind,
   confirmationChanged,
   noShowAllowed,
+  refundOnClose,
+  refundState,
   totalWithFee,
   type BillSummary,
   type CloseKind,
@@ -136,6 +138,25 @@ function BillOrder({ order, timeZone }: { order: KitchenOrder; timeZone: string 
   );
 }
 
+// A bill paid online: what closing refunds, then whether Stripe has made the refund.
+function RefundLine({ bill }: { bill: BillSummary }) {
+  const language = useStaffLanguage();
+  const m = billingMessages[language].online;
+  const refund = refundOnClose(bill);
+  if (!refund) return null;
+  const amount = formatMoney(refund, language);
+  const state = refundState(bill);
+  return (
+    <p className="text-sm text-muted-foreground tabular-nums">
+      {state === "refunded"
+        ? m.refunded(amount)
+        : state === "refunding"
+          ? m.refunding(amount)
+          : m.refundOnClose(amount)}
+    </p>
+  );
+}
+
 function BillTotal({ bill, timeZone }: { bill: BillSummary; timeZone: string }) {
   const language = useStaffLanguage();
   const m = billingMessages[language];
@@ -171,6 +192,7 @@ function BillTotal({ bill, timeZone }: { bill: BillSummary; timeZone: string }) 
           {m.online.paidOnline(formatMoney(online.payment.paidCents, language))}
         </p>
       )}
+      <RefundLine bill={bill} />
       {(amounts.fee !== null || amounts.coupon) && (
         <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-sm">
           <dt className="text-muted-foreground">{m.online.itemsAmount}</dt>
@@ -310,7 +332,8 @@ export function ActiveBillPanel({
   const confirming = confirmation?.kind ?? "VOIDED";
   const online = !!confirmation?.bill.online;
   const delivery = confirmation?.bill.channel === "DELIVERY";
-  // Paid online: nothing to collect, and a customer who never came is not refunded.
+  // Paid online: nothing to collect, and a customer who never came gets back only what the restaurant
+  // cancelled.
   const prepaid = !!confirmation?.bill.online?.payment;
   const copy =
     confirming === "NO_SHOW"
@@ -574,6 +597,7 @@ export function ActiveBillPanel({
                     )}
                   </p>
                 )}
+                <RefundLine bill={confirmation.bill} />
                 {confirmation.bill.deliveryFeeCents !== null &&
                   billAmounts(confirmation.bill).feeCounted && (
                     <p className="text-sm text-muted-foreground tabular-nums">

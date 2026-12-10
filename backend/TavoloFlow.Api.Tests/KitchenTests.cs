@@ -12,6 +12,7 @@ using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Guests;
 using TavoloFlow.Api.Kitchen;
 using TavoloFlow.Api.Ordering;
+using TavoloFlow.Api.Payments;
 using static TavoloFlow.Api.Tests.AccountTestHost;
 
 namespace TavoloFlow.Api.Tests;
@@ -228,7 +229,7 @@ public sealed class KitchenTests(PostgreSqlFixture database) : IClassFixture<Pos
         Assert.Equal(2, bill.ItemCount);
         Assert.Equal(0, bill.NewItemCount);
         Assert.Equal(1, bill.CancelledItemCount);
-        var closed = await new BillingService(db, host.Clock).CheckoutAsync(
+        var closed = await new BillingService(db, host.Clock, new SettlementSignal()).CheckoutAsync(
             s.RestaurantId,
             s.Guest.SessionId,
             new(3, 2100),
@@ -623,12 +624,11 @@ public sealed class KitchenTests(PostgreSqlFixture database) : IClassFixture<Pos
         Assert.Equal(4, bill.BillVersion);
         Assert.Equal(2, bill.ItemCount);
         Assert.Equal(2, bill.CancelledItemCount);
-        var closed = await new BillingService(check, host.Clock).CloseVoidAsync(
-            s.RestaurantId,
-            s.Guest.SessionId,
-            new(4, 0, true),
-            default
-        );
+        var closed = await new BillingService(
+            check,
+            host.Clock,
+            new SettlementSignal()
+        ).CloseVoidAsync(s.RestaurantId, s.Guest.SessionId, new(4, 0, true), default);
         Assert.Equal("VOIDED", closed.CloseReason);
     }
 
@@ -649,7 +649,7 @@ public sealed class KitchenTests(PostgreSqlFixture database) : IClassFixture<Pos
         var kitchen = new KitchenService(db, host.Clock);
         host.Clock.Advance(TimeSpan.FromMinutes(5));
         var first = await kitchen.ReadyAsync(s.RestaurantId, order.Id, order.Items[0].Id, default);
-        var billing = new BillingService(db, host.Clock);
+        var billing = new BillingService(db, host.Clock, new SettlementSignal());
         Assert.Equal(
             "ORDERS_PENDING",
             (
@@ -893,7 +893,7 @@ public sealed class KitchenTests(PostgreSqlFixture database) : IClassFixture<Pos
         host.Clock.Advance(TimeSpan.FromSeconds(1));
         var servedA = await service.ServedAsync(s.RestaurantId, a.Id, a.Items.Single().Id, default);
         host.Clock.Advance(TimeSpan.FromSeconds(1));
-        await new BillingService(db, host.Clock).CheckoutAsync(
+        await new BillingService(db, host.Clock, new SettlementSignal()).CheckoutAsync(
             s.RestaurantId,
             s.Guest.SessionId,
             new(await VersionAsync(s), 2100),

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -45,7 +46,9 @@ public sealed class AccountTestHost(
     Action<GeoapifyOptions>? geoapify = null,
     string? stripeOrigin = null,
     string? stripeWebhookSecret = null,
-    CapturedLogs? logs = null
+    CapturedLogs? logs = null,
+    bool settlementWorker = false,
+    IInterceptor? interceptor = null
 ) : WebApplicationFactory<Program>
 {
     // The application server key of RFC 8291 Appendix A, so tests can compare with its public key.
@@ -116,10 +119,22 @@ public sealed class AccountTestHost(
             services
                 .AddHttpClient(StripeClient.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => StripeService);
+            // Tests run the payment settlement themselves (SettleAsync), so a background round never
+            // races their assertions; the worker's own test keeps it.
+            if (!settlementWorker)
+                foreach (
+                    var worker in services
+                        .Where(s => s.ImplementationType == typeof(StripeSettlementWorker))
+                        .ToArray()
+                )
+                    services.Remove(worker);
             services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
             services.AddDbContext<ApplicationDbContext>(options =>
-                options.UseNpgsql(database.ConnectionString)
-            );
+            {
+                options.UseNpgsql(database.ConnectionString);
+                if (interceptor is not null)
+                    options.AddInterceptors(interceptor);
+            });
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
             services.Configure<CookieAuthenticationOptions>(
@@ -167,6 +182,15 @@ public sealed class AccountTestHost(
                 .ConfigurePrimaryHttpMessageHandler(() => PushService);
             services.AddControllers().AddApplicationPart(typeof(AccountProbeController).Assembly);
         });
+    }
+
+    // One round of the payment settlement, as the background worker would run it.
+    public async Task SettleAsync()
+    {
+        await using var scope = Services.CreateAsyncScope();
+        await scope
+            .ServiceProvider.GetRequiredService<StripeSettlement>()
+            .RunOnceAsync(CancellationToken.None);
     }
 
     // Without a redirect handler, redirects come back as they are.

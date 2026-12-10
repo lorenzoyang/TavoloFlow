@@ -15,7 +15,13 @@ export type BillSummary = SessionNaming & {
         // The coupon used at checkout; the total already takes its discount off the dishes.
         coupon: CouponDiscount | null;
         // Paid online: captured on acceptance, when it equalled the bill; nothing is left to collect.
-        payment: { paidCents: number } | null;
+        // refundCents is set at closure (the payment less the final bill, 0 for none) and refundedAt
+        // once Stripe has made the refund.
+        payment: {
+          paidCents: number;
+          refundCents: number | null;
+          refundedAt: string | null;
+        } | null;
       })
     | null;
   status: "ACTIVE" | "CLOSED";
@@ -91,6 +97,23 @@ export const canEditDeliveryFee = (bill: BillSummary, role: "OWNER" | "STAFF") =
   bill.status === "ACTIVE" &&
   bill.channel === "DELIVERY" &&
   !bill.online?.payment;
+
+// What a bill paid online gives back: every closure refunds the payment less the final bill, so the
+// dishes the restaurant cancelled (everything, when voided). Before closure, what closing now would
+// refund; null for a bill not paid online.
+export function refundOnClose(bill: BillSummary) {
+  const payment = bill.online?.payment;
+  if (!payment) return null;
+  return payment.refundCents ?? Math.max(payment.paidCents - bill.totalAmountCents, 0);
+}
+
+// A closed bill's refund: refunding until Stripe has made it, then refunded; null with nothing to give
+// back or before closure.
+export function refundState(bill: BillSummary) {
+  const payment = bill.online?.payment;
+  if (!payment?.refundCents) return null;
+  return payment.refundedAt ? "refunded" : "refunding";
+}
 
 // What the bill would ask for with another fee; the coupon never applies to the fee.
 export function totalWithFee(bill: BillSummary, fee: number) {

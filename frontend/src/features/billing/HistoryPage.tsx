@@ -20,7 +20,7 @@ import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn, uniqueBy } from "@/lib/utils";
 import { historyKey, readHistory } from "./api";
 import { billingMessages, closeLabel } from "./messages";
-import { closeBadges, historySearch, type HistorySearch } from "./state";
+import { closeBadges, historySearch, refundState, type HistorySearch } from "./state";
 import { HistoricalBill } from "./BillViews";
 import { OwnerOnlyNotice } from "./BillingPage";
 
@@ -188,6 +188,9 @@ function HistoryContent({ account, search, navigate }: Props & { account: Curren
                     {closeLabel(language, row.closeReason!, row.channel)}
                   </Badge>
                   {row.online?.payment && <Badge variant="outline">{m.online.paidBadge}</Badge>}
+                  {refundState(row) === "refunding" && (
+                    <Badge variant="warning">{m.online.refundingBadge}</Badge>
+                  )}
                 </span>
                 <span className="block text-sm text-muted-foreground">
                   {m.closedAt(formatDateTime(row.closedAt!, language, head?.timeZone))}

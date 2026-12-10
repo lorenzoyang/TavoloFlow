@@ -25,6 +25,7 @@ import {
   orderProgress,
   orderView,
   paymentLine,
+  paymentSettling,
   paymentPage,
   statusCopy,
   type OrderStep,
@@ -174,6 +175,19 @@ function OrderContent({
   const payment = usePayment(token, view === "awaitingPayment", refresh);
   const paid = paymentLine(order);
   const paidAmount = order.payment ? formatMoney(order.payment.amountCents, language) : "";
+  const refundCents = order.payment?.refundCents ?? 0;
+  const refund = formatMoney(refundCents, language);
+  const full = refundCents === order.payment?.amountCents;
+  const paymentText =
+    paid &&
+    {
+      held: () => m.paymentHeld(paidAmount),
+      releasing: () => m.paymentReleasing(paidAmount),
+      released: () => m.paymentReleased(paidAmount),
+      paid: () => m.paymentPaid(paidAmount),
+      refunding: () => m.paymentRefunding(paidAmount, refund, full),
+      refunded: () => m.paymentRefunded(paidAmount, refund, full),
+    }[paid]();
   const phone = order.restaurant.publicPhone;
   // When the order did not go ahead, calling the restaurant is the customer's next step.
   const callFirst = view === "expired" || view === "rejected" || view === "allCancelled";
@@ -286,7 +300,11 @@ function OrderContent({
                   {pickup.originalPickupTime(appointmentTime)}
                 </p>
                 {cancellationReason && <p>{pickup.cancelReasonDetail(cancellationReason)}</p>}
-                <p className="text-muted-foreground">{pickup.cancelledNotice(!!phone)}</p>
+                {order.payment ? (
+                  phone && <p className="text-muted-foreground">{pickup.cancelledCall}</p>
+                ) : (
+                  <p className="text-muted-foreground">{pickup.cancelledNotice(!!phone)}</p>
+                )}
               </div>
             )}
             {/* Outside the status region, so a step change is announced once, by the status text. */}
@@ -309,12 +327,8 @@ function OrderContent({
                 {payment.failure && <Notice tone="warning">{m[payment.failure]}</Notice>}
               </div>
             )}
-            {paid === "held" && <p className="text-sm leading-6">{m.paymentHeld(paidAmount)}</p>}
-            {paid === "released" && (
-              <p className="text-sm leading-6">{m.paymentReleased(paidAmount)}</p>
-            )}
-            {paid === "paid" && <p className="text-sm leading-6">{m.paymentPaid(paidAmount)}</p>}
-            {order.payment?.testMode && !ended && (
+            {paymentText && <p className="text-sm leading-6">{paymentText}</p>}
+            {order.payment?.testMode && (!ended || paymentSettling(order)) && (
               <p className="text-sm text-muted-foreground">{m.testMode}</p>
             )}
             {/* When the order did not go ahead, calling is the next step: the phone moves here. */}

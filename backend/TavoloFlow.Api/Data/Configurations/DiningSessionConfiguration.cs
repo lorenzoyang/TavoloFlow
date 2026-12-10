@@ -57,11 +57,19 @@ internal sealed class DiningSessionConfiguration : IEntityTypeConfiguration<Dini
                     "ck_session_closed_total",
                     "closed_total_cents IS NULL OR closed_total_cents >= 0"
                 );
-                // Captured on acceptance of an online order paid online; dine-in never has it.
+                // Captured on acceptance of an online order paid online; dine-in never has it. Closure
+                // records what goes back (paid less the final bill), and a refund is dated only when
+                // something was due, never before the closure.
                 table.HasCheckConstraint(
                     "ck_session_online_payment",
-                    "online_paid_cents IS NULL OR "
-                        + "(channel <> 'DINE_IN' AND online_paid_cents BETWEEN 1 AND 9007199254740991)"
+                    "(online_paid_cents IS NULL AND refund_due_cents IS NULL AND refunded_at IS NULL) OR "
+                        + "(online_paid_cents IS NOT NULL AND channel <> 'DINE_IN' "
+                        + "AND online_paid_cents BETWEEN 1 AND 9007199254740991 "
+                        + "AND ((status = 'ACTIVE' AND refund_due_cents IS NULL) OR "
+                        + "(status = 'CLOSED' AND refund_due_cents IS NOT NULL "
+                        + "AND refund_due_cents BETWEEN 0 AND online_paid_cents)) "
+                        + "AND (refunded_at IS NULL OR (refund_due_cents IS NOT NULL AND refund_due_cents > 0 "
+                        + "AND closed_at IS NOT NULL AND refunded_at >= closed_at)))"
                 );
                 table.HasCheckConstraint(
                     "ck_session_close_time",
@@ -142,6 +150,11 @@ internal sealed class DiningSessionConfiguration : IEntityTypeConfiguration<Dini
         builder.Property(session => session.ClosedTotalCents).HasColumnName("closed_total_cents");
 
         builder.Property(session => session.OnlinePaidCents).HasColumnName("online_paid_cents");
+        builder.Property(session => session.RefundDueCents).HasColumnName("refund_due_cents");
+        builder
+            .Property(session => session.RefundedAt)
+            .HasColumnName("refunded_at")
+            .HasColumnType("timestamptz");
 
         builder.HasIndex(session => new { session.TableId, session.Status });
 
@@ -157,6 +170,13 @@ internal sealed class DiningSessionConfiguration : IEntityTypeConfiguration<Dini
             .HasIndex(session => new { session.RestaurantId, session.OpenedAt })
             .HasFilter("status = 'ACTIVE'")
             .HasDatabaseName("ix_dining_sessions_active");
+
+        // Closed online orders whose refund Stripe has not accepted yet (Payments/StripeSettlement): the
+        // settlement reads only these, so the query never grows with history.
+        builder
+            .HasIndex(session => new { session.RestaurantId, session.ClosedAt })
+            .HasFilter("refund_due_cents > 0 AND refunded_at IS NULL")
+            .HasDatabaseName("ix_dining_sessions_refund_due");
 
         builder
             .HasIndex(session => session.TableId)

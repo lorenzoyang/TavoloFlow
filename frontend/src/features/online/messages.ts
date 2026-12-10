@@ -562,6 +562,7 @@ const ordersZh = {
   reject: "拒单",
   rejectTitle: (number: number) => `拒绝订单 #${number}`,
   rejectHint: "拒单后不能撤销，顾客的订单页会显示餐厅无法接单。可以选择一个原因：",
+  rejectRelease: (amount: string) => `顾客卡上冻结的 ${amount} 会自动解除，不扣款。`,
   reasons: {
     SOLD_OUT: "部分菜品已售完",
     BUSY: "现在太忙",
@@ -640,6 +641,8 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     couponIncluded: (code, percent) => `Scontato con il codice ${code} (−${percent}%)`,
     reject: "Rifiuta",
     rejectTitle: (number) => `Rifiuta l’ordine #${number}`,
+    rejectRelease: (amount) =>
+      `Il blocco di ${amount} sulla carta del cliente si annulla da solo: nessun addebito.`,
     rejectHint:
       "Il rifiuto non si può annullare: la pagina del cliente dirà che il ristorante non può accettare. Puoi scegliere un motivo:",
     reasons: {
@@ -718,6 +721,8 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     couponIncluded: (code, percent) => `Coupon ${code} taken off (−${percent}%)`,
     reject: "Reject",
     rejectTitle: (number) => `Reject order #${number}`,
+    rejectRelease: (amount) =>
+      `The ${amount} hold on the customer’s card is released automatically: nothing is charged.`,
     rejectHint:
       "Rejecting can’t be undone: the customer’s page will say the restaurant can’t take the order. You can pick a reason:",
     reasons: {

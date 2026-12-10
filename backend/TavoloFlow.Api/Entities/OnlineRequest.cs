@@ -86,8 +86,12 @@ public sealed class OnlineRequest
     public DateTime? AuthorizedAt { get; set; }
 
     // When the server learned that the hold was captured: written with acceptance, which captures before
-    // it creates the order.
+    // it creates the order, or by the settlement when a capture produced no order.
     public DateTime? CapturedAt { get; set; }
+
+    // An online payment's request that ended without acceptance (rejected, expired, or never paid) once
+    // the settlement finished with it: the hold released, a capture refunded, or nothing to do.
+    public DateTime? PaymentSettledAt { get; set; }
 
     // Written together on acceptance.
     public DateTime? AcceptedAt { get; set; }

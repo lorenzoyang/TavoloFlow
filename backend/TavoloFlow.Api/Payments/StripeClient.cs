@@ -75,13 +75,15 @@ public sealed record StripePaymentIntent(
     DateTime? AuthorizedAt
 );
 
-// A payment intent as Stripe reports it after a write: Status is succeeded once captured, and
-// AmountReceived is what was captured.
+// A payment intent as Stripe reports it: Status is requires_capture while held, succeeded once
+// captured and canceled once the hold is released; AmountReceived is what was captured. AmountRefunded
+// is its charge's refunded total, dashboard refunds included, read only with the charge expanded.
 public sealed record StripePaymentState(
     string Id,
     string Status,
     long? Amount,
-    long? AmountReceived
+    long? AmountReceived,
+    long? AmountRefunded = null
 );
 
 // Stripe's REST API with each restaurant's own restricted key, sent per request and never as a default
@@ -99,8 +101,10 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
     public const int MaxIdLength = 255;
     public const string CheckoutComplete = "complete";
     public const string CheckoutOpen = "open";
+    public const string CheckoutExpired = "expired";
     public const string RequiresCapture = "requires_capture";
     public const string CapturedStatus = "succeeded";
+    public const string CanceledStatus = "canceled";
 
     // Each probe writes with deliberately invalid parameters, so nothing is ever created. Stripe checks
     // the key's permission before the parameters and the object (measured in the sandbox): 403 without
@@ -340,6 +344,77 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
             ct,
             $"capture:{requestId:D}"
         );
+        return Intent(reply, "capture", restaurantId);
+    }
+
+    // The payment intent now, with its latest charge's refunded total: the settlement decides from it
+    // whether a hold still needs releasing and how much is left to refund.
+    public async Task<StripePaymentState> GetPaymentIntentAsync(
+        string key,
+        string paymentIntentId,
+        Guid restaurantId,
+        CancellationToken ct
+    )
+    {
+        var reply = await SendAsync(
+            HttpMethod.Get,
+            $"/v1/payment_intents/{Uri.EscapeDataString(paymentIntentId)}?expand[]=latest_charge",
+            key,
+            null,
+            ct
+        );
+        return Intent(reply, "payment intent read", restaurantId);
+    }
+
+    // Releases a hold that was never captured. Releasing costs nothing, unlike a refund.
+    public async Task<StripePaymentState> CancelAsync(
+        string key,
+        string paymentIntentId,
+        Guid requestId,
+        Guid restaurantId,
+        CancellationToken ct
+    )
+    {
+        var reply = await SendAsync(
+            HttpMethod.Post,
+            $"/v1/payment_intents/{Uri.EscapeDataString(paymentIntentId)}/cancel",
+            key,
+            [],
+            ct,
+            $"cancel:{requestId:D}"
+        );
+        return Intent(reply, "hold release", restaurantId);
+    }
+
+    // Refunds part of a captured payment. The idempotency key names the amount, because Stripe refuses a
+    // key repeated with other parameters; callers read what was already refunded first, so a later
+    // retry asks only for the rest under its own key. True once Stripe accepted the refund (it reaches
+    // the card days later); false when Stripe reports it failed or canceled.
+    public async Task<bool> RefundAsync(
+        string key,
+        string paymentIntentId,
+        long amountCents,
+        string idempotencyId,
+        Guid restaurantId,
+        CancellationToken ct
+    )
+    {
+        var amount = amountCents.ToString(CultureInfo.InvariantCulture);
+        var reply = await SendAsync(
+            HttpMethod.Post,
+            "/v1/refunds",
+            key,
+            [new("payment_intent", paymentIntentId), new("amount", amount)],
+            ct,
+            $"refund:{idempotencyId}:{amount}"
+        );
+        if (!Succeeded(reply) || Text(reply.Body, "status") is not { } status)
+            throw Fail(reply, "refund", restaurantId);
+        return status is not ("failed" or "canceled");
+    }
+
+    private StripePaymentState Intent(Reply reply, string operation, Guid restaurantId)
+    {
         if (
             Succeeded(reply)
             && Text(reply.Body, "id") is { } id
@@ -349,9 +424,12 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
                 id,
                 status,
                 Number(reply.Body, "amount"),
-                Number(reply.Body, "amount_received")
+                Number(reply.Body, "amount_received"),
+                reply.Body.TryGetProperty("latest_charge", out var charge)
+                    ? Number(charge, "amount_refunded")
+                    : null
             );
-        throw Fail(reply, "capture", restaurantId);
+        throw Fail(reply, operation, restaurantId);
     }
 
     private async Task<Reply> SendAsync(

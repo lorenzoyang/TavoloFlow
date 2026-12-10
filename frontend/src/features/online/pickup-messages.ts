@@ -53,6 +53,7 @@ const zh = {
   noPrepOptions: "已没有足够的备餐时间，请拒绝这笔预约。",
   cancel: "取消预约",
   cancelHint: "预约将被取消，账单将以零元作废。请联系顾客告知结果。",
+  cancelRefund: (amount: string) => `顾客已在线付款：${amount} 会全额退回，Stripe 的手续费不退。`,
   cancelled: "预约已取消。",
   cancelReason: "取消原因（选填）",
   noCancelReason: "不填写",
@@ -66,6 +67,8 @@ const zh = {
   cancelReasonDetail: (reason: string) => `取消原因 · ${reason}`,
   cancelledNotice: (canCall: boolean): string =>
     canCall ? "此单无需付款。如有疑问，可致电餐厅。" : "此单无需付款。",
+  // A reservation paid online: the payment line says what is refunded instead.
+  cancelledCall: "如有疑问，可致电餐厅。",
   recent: "近期预约",
   view: "查看预约",
   copy: "复制订单链接",
@@ -127,6 +130,8 @@ export const pickupMessages: Record<Language, typeof zh> = {
     noPrepOptions: "Il tempo per preparare l’ordine è insufficiente. Rifiuta la richiesta.",
     cancel: "Annulla il ritiro",
     cancelHint: "Il ritiro e il conto verranno annullati. Avvisa il cliente.",
+    cancelRefund: (amount) =>
+      `Il cliente ha pagato online: ${amount} verranno rimborsati per intero, ma Stripe trattiene la sua commissione.`,
     cancelled: "Ritiro programmato annullato.",
     cancelReason: "Motivo (facoltativo)",
     noCancelReason: "Nessun motivo",
@@ -138,6 +143,7 @@ export const pickupMessages: Record<Language, typeof zh> = {
     cancelledByRestaurant: "Il ristorante ha annullato il ritiro",
     originalPickupTime: (time) => `Ritiro previsto · ${time}`,
     cancelReasonDetail: (reason) => `Motivo · ${reason}`,
+    cancelledCall: "Se hai domande, puoi chiamare il ristorante.",
     cancelledNotice: (canCall) =>
       canCall
         ? "Non devi pagare. Se hai domande, puoi chiamare il ristorante."
@@ -200,6 +206,8 @@ export const pickupMessages: Record<Language, typeof zh> = {
     noPrepOptions: "There’s no longer enough time to prepare this order. Decline the request.",
     cancel: "Cancel reservation",
     cancelHint: "The reservation and its bill will be voided. Please let the customer know.",
+    cancelRefund: (amount) =>
+      `The customer paid online: ${amount} is refunded in full, but Stripe keeps its fee.`,
     cancelled: "Reservation cancelled.",
     cancelReason: "Reason (optional)",
     noCancelReason: "No reason",
@@ -211,6 +219,7 @@ export const pickupMessages: Record<Language, typeof zh> = {
     cancelledByRestaurant: "The restaurant cancelled your pickup",
     originalPickupTime: (time) => `Original pickup time · ${time}`,
     cancelReasonDetail: (reason) => `Reason · ${reason}`,
+    cancelledCall: "Call the restaurant if you have any questions.",
     cancelledNotice: (canCall) =>
       canCall
         ? "You don’t need to pay. Call the restaurant if you have any questions."

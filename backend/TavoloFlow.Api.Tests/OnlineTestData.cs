@@ -64,7 +64,7 @@ internal static class OnlineTestData
 
     // Staff decisions on offline requests, built outside the host: Stripe is never called.
     public static OnlineStaffService Staff(ApplicationDbContext db, TimeProvider clock) =>
-        new(db, NoPayments(db, clock), clock);
+        new(db, NoPayments(db, clock), new SettlementSignal(), clock);
 
     private sealed class NoHttpClients : IHttpClientFactory
     {

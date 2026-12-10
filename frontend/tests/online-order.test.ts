@@ -29,6 +29,7 @@ import {
   paymentChoice,
   paymentOptions,
   paymentLine,
+  paymentSettling,
   paymentPage,
   pickupTimeIssue,
   readOrderToken,
@@ -554,7 +555,15 @@ test("the status page follows the phase, then the session and its dishes", () =>
       {
         phase: "AWAITING_PAYMENT",
         sessionStatus: null,
-        payment: { amountCents: 2400, authorized: false, captured: false, testMode: false },
+        payment: {
+          amountCents: 2400,
+          authorized: false,
+          captured: false,
+          testMode: false,
+          released: false,
+          refundCents: null,
+          refunded: false,
+        },
       },
       "awaitingPayment",
       "awaitingPayment",
@@ -565,7 +574,15 @@ test("the status page follows the phase, then the session and its dishes", () =>
       {
         phase: "EXPIRED",
         sessionStatus: null,
-        payment: { amountCents: 2400, authorized: false, captured: false, testMode: false },
+        payment: {
+          amountCents: 2400,
+          authorized: false,
+          captured: false,
+          testMode: false,
+          released: false,
+          refundCents: null,
+          refunded: false,
+        },
       },
       "unpaid",
       "unpaid",
@@ -576,7 +593,15 @@ test("the status page follows the phase, then the session and its dishes", () =>
       {
         phase: "EXPIRED",
         sessionStatus: null,
-        payment: { amountCents: 2400, authorized: true, captured: false, testMode: false },
+        payment: {
+          amountCents: 2400,
+          authorized: true,
+          captured: false,
+          testMode: false,
+          released: false,
+          refundCents: null,
+          refunded: false,
+        },
       },
       "expired",
       "expired",
@@ -641,38 +666,84 @@ test("the status page follows the phase, then the session and its dishes", () =>
   }
 });
 
-// The card is held while the restaurant decides, charged on acceptance and released otherwise.
-test("the payment line follows the hold, the charge and the release", () => {
-  const paid = (authorized: boolean, captured: boolean) => ({
-    payment: { amountCents: 2400, authorized, captured, testMode: false },
+// The card is held while the restaurant decides, charged on acceptance and released otherwise; a
+// closure or a charge without an order refunds, and the page keeps reading until that step is done.
+test("the payment line follows the hold, the charge, the release and the refund", () => {
+  const paid = (
+    authorized: boolean,
+    captured: boolean,
+    settled: { released?: boolean; refundCents?: number | null; refunded?: boolean } = {},
+  ) => ({
+    payment: {
+      amountCents: 2400,
+      authorized,
+      captured,
+      testMode: false,
+      released: false,
+      refundCents: null,
+      refunded: false,
+      ...settled,
+    },
   });
   const unaccepted = { sessionStatus: null, items: [line(null)] };
-  assert.equal(paymentLine(order({})), null);
-  assert.equal(
-    paymentLine(order({ phase: "AWAITING_PAYMENT", ...unaccepted, ...paid(false, false) })),
-    null,
-  );
-  assert.equal(
-    paymentLine(order({ phase: "EXPIRED", ...unaccepted, ...paid(false, false) })),
-    null,
-  );
-  assert.equal(
-    paymentLine(order({ phase: "WAITING", ...unaccepted, ...paid(true, false) })),
-    "held",
-  );
-  assert.equal(
-    paymentLine(order({ phase: "EXPIRED", ...unaccepted, ...paid(true, false) })),
-    "released",
-  );
-  assert.equal(
-    paymentLine(order({ phase: "REJECTED", ...unaccepted, ...paid(true, false) })),
-    "released",
-  );
-  assert.equal(paymentLine(order(paid(true, true))), "paid");
-  assert.equal(
-    paymentLine(order({ sessionStatus: "CLOSED", closeReason: "PAID", ...paid(true, true) })),
-    "paid",
-  );
+  const cases: [Partial<OnlineOrder>, string | null, boolean][] = [
+    [{}, null, false],
+    [{ phase: "AWAITING_PAYMENT", ...unaccepted, ...paid(false, false) }, null, false],
+    [{ phase: "EXPIRED", ...unaccepted, ...paid(false, false) }, null, false],
+    [{ phase: "WAITING", ...unaccepted, ...paid(true, false) }, "held", false],
+    [{ phase: "EXPIRED", ...unaccepted, ...paid(true, false) }, "releasing", true],
+    [{ phase: "REJECTED", ...unaccepted, ...paid(true, false) }, "releasing", true],
+    [
+      { phase: "REJECTED", ...unaccepted, ...paid(true, false, { released: true }) },
+      "released",
+      false,
+    ],
+    // Charged, but the order was never created: refunded in full.
+    [
+      { phase: "EXPIRED", ...unaccepted, ...paid(true, true, { refundCents: 2400 }) },
+      "refunding",
+      true,
+    ],
+    [
+      {
+        phase: "EXPIRED",
+        ...unaccepted,
+        ...paid(true, true, { refundCents: 2400, refunded: true }),
+      },
+      "refunded",
+      false,
+    ],
+    [paid(true, true), "paid", false],
+    [{ sessionStatus: "CLOSED", closeReason: "PAID", ...paid(true, true) }, "paid", false],
+    [
+      { sessionStatus: "CLOSED", closeReason: "PAID", ...paid(true, true, { refundCents: 0 }) },
+      "paid",
+      false,
+    ],
+    [
+      {
+        sessionStatus: "CLOSED",
+        closeReason: "NO_SHOW",
+        ...paid(true, true, { refundCents: 1200 }),
+      },
+      "refunding",
+      true,
+    ],
+    [
+      {
+        sessionStatus: "CLOSED",
+        closeReason: "VOIDED",
+        ...paid(true, true, { refundCents: 2400, refunded: true }),
+      },
+      "refunded",
+      false,
+    ],
+  ];
+  for (const [patch, expected, settling] of cases) {
+    const value = order(patch);
+    assert.equal(paymentLine(value), expected, JSON.stringify(patch));
+    assert.equal(paymentSettling(value), settling, JSON.stringify(patch));
+  }
 });
 
 // Three steps (sent, accepted, ready); a collected order is past the last one, every step done.
