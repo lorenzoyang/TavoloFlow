@@ -229,24 +229,25 @@ const zh = {
     "你的信息只用于处理这一单。",
     "不做统计，不做广告。",
     "姓名、电话和地址 30 天后删除。",
+    "在线付款时，卡号只填在 Stripe 的页面上，餐厅和 TavoloFlow 都看不到。",
     "有任何问题，直接联系餐厅。",
   ],
   privacySections: (restaurant: string, phone: string | null) => [
     {
       heading: "谁处理你的数据",
-      body: `数据控制者是 ${restaurant}${phone ? `（电话 ${phone}）` : ""}。TavoloFlow 为餐厅提供点单软件，作为处理者只按餐厅的指示处理这些数据。数据存放在 TavoloFlow 所用托管服务商的服务器上；其他接收方见下面的「安全验证」和「地图服务」。`,
+      body: `数据控制者是 ${restaurant}${phone ? `（电话 ${phone}）` : ""}。TavoloFlow 为餐厅提供点单软件，作为处理者只按餐厅的指示处理这些数据。数据存放在 TavoloFlow 所用托管服务商的服务器上；其他接收方见下面的「安全验证」「地图服务」和「在线付款」。`,
     },
     {
       heading: "收集哪些数据",
-      body: "你下单时填写的姓名和电话；选择配送时还有地址和门铃、楼层备注。姓名和电话（配送时还有地址）是下单必需的，不填就无法提交订单；门铃、楼层备注可以不填。",
+      body: "你下单时填写的姓名和电话；选择配送时还有地址和门铃、楼层备注。姓名和电话（配送时还有地址）是下单必需的，不填就无法提交订单；门铃、楼层备注可以不填。选择在线付款时，银行卡、邮箱和持卡人姓名填在 Stripe 的页面上，见「在线付款」。",
     },
     {
       heading: "用途和法律依据",
-      body: "只用于处理你这一单：确认订单、准备菜品、通知你取餐或送餐。法律依据是履行你自己下的订单（GDPR 第 6 条第 1 款 b 项），所以不需要另外勾选同意。防止自动刷单和恶意占位的安全措施（见「浏览器存储」和「安全验证」）的法律依据是防止滥用的正当利益（GDPR 第 6 条第 1 款 f 项）。",
+      body: "只用于处理你这一单：确认订单、准备菜品、通知你取餐或送餐，在线付款时还有冻结、扣款和退款。法律依据是履行你自己下的订单（GDPR 第 6 条第 1 款 b 项），所以不需要另外勾选同意。防止自动刷单和恶意占位的安全措施（见「浏览器存储」和「安全验证」）的法律依据是防止滥用的正当利益（GDPR 第 6 条第 1 款 f 项）。",
     },
     {
       heading: "保存多久",
-      body: "姓名、电话和地址在提交满 30 天后，于该餐厅收到下一笔线上订单时删除；备份中的副本最多再保留 7 天。订单的菜品和金额作为餐厅的账目保留，不再与你的联系方式关联。",
+      body: "姓名、电话和地址在提交满 30 天后，于该餐厅收到下一笔线上订单时删除；备份中的副本最多再保留 7 天。订单的菜品和金额作为餐厅的账目保留，不再与你的联系方式关联；在线付款的单还保留 Stripe 的付款编号（见「在线付款」）。",
     },
     {
       heading: "你的权利",
@@ -263,6 +264,10 @@ const zh = {
     {
       heading: "地图服务",
       body: "餐厅启用自动配送费时，你点「计算配送费」或在地址框按回车后，填写的配送地址会发给 Geoapify（欧盟的地图服务，请求只在欧盟处理），只用来算出从餐厅出发的路程；不发送姓名、电话或菜品。Geoapify 的请求记录通常最多保留 24 小时；遇到可疑或欺诈活动等特殊情况，个别请求的细节最多保留 2 个月。订单里保存路程和配送费，不保存查到的位置；地址按上面的规则删除。送餐时，餐厅员工可能在 Google 地图中打开你的地址，查看位置和路线，这时 Google 会收到这个地址，处理可能发生在欧盟以外，传输依据欧美数据隐私框架或欧盟标准合同条款，并适用 Google 的隐私政策。",
+    },
+    {
+      heading: "在线付款",
+      body: "餐厅提供在线付款、你也选择在线付款时，你在 Stripe 的付款页上付款：可以填写银行卡，也可以用 Apple Pay 或 Google Pay。完整的卡号和安全码只交给 Stripe，餐厅和 TavoloFlow 都看不到。付款页会要求填写邮箱和持卡人姓名，并选择账单国家；Stripe 还会处理你的 IP 地址以及浏览器和设备的技术信息，用于完成付款和防范欺诈。我们发给 Stripe 的只有金额、「订单 #12」这样一行、页面语言、订单的随机编号，以及付款后返回的网页地址，不发送姓名、电话、地址或菜品。钱进入餐厅自己的 Stripe 账户，餐厅在那里能看到这笔付款，包括邮箱、持卡人姓名、卡的品牌和末四位；如果餐厅开启了 Stripe 的收据邮件，Stripe 会把收据发到这个邮箱。我们和订单一起保存付款方式、金额、Stripe 的付款编号，以及冻结、扣款、解除冻结和退款的时间，作为餐厅的账目保留；你在 Stripe 页面填写的邮箱和姓名，我们不保存。Stripe 按其隐私政策处理这些数据，处理可能发生在欧盟以外；按 Stripe 的说明，传输依据欧美数据隐私框架或欧盟标准合同条款。",
     },
   ],
 };
@@ -516,24 +521,25 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       "I tuoi dati servono solo per questo ordine.",
       "Nessuna statistica, nessuna pubblicità.",
       "Nome, telefono e indirizzo si cancellano dopo 30 giorni.",
+      "Se paghi online, il numero della carta lo inserisci solo nella pagina di Stripe: né il ristorante né TavoloFlow lo vedono.",
       "Per qualsiasi domanda, contatta direttamente il ristorante.",
     ],
     privacySections: (restaurant, phone) => [
       {
         heading: "Chi tratta i tuoi dati",
-        body: `Il titolare del trattamento è ${restaurant}${phone ? ` (telefono ${phone})` : ""}. TavoloFlow fornisce al ristorante il software per gli ordini e, come responsabile del trattamento, tratta i dati solo secondo le sue istruzioni. I dati sono conservati sui server del fornitore di hosting usato da TavoloFlow; gli altri destinatari sono indicati in «Verifica di sicurezza» e «Servizi di mappe».`,
+        body: `Il titolare del trattamento è ${restaurant}${phone ? ` (telefono ${phone})` : ""}. TavoloFlow fornisce al ristorante il software per gli ordini e, come responsabile del trattamento, tratta i dati solo secondo le sue istruzioni. I dati sono conservati sui server del fornitore di hosting usato da TavoloFlow; gli altri destinatari sono indicati in «Verifica di sicurezza», «Servizi di mappe» e «Pagamento online».`,
       },
       {
         heading: "Quali dati",
-        body: "Il nome e il telefono che inserisci quando ordini; per una consegna anche l’indirizzo e le note su citofono e piano. Nome e telefono (e per la consegna l’indirizzo) sono necessari: senza non puoi inviare l’ordine. Le note su citofono e piano sono facoltative.",
+        body: "Il nome e il telefono che inserisci quando ordini; per una consegna anche l’indirizzo e le note su citofono e piano. Nome e telefono (e per la consegna l’indirizzo) sono necessari: senza non puoi inviare l’ordine. Le note su citofono e piano sono facoltative. Se scegli il pagamento online, carta, email e nome del titolare della carta li inserisci nella pagina di Stripe (vedi «Pagamento online»).",
       },
       {
         heading: "Finalità e base giuridica",
-        body: "Servono solo a gestire il tuo ordine: confermarlo, prepararlo e avvisarti per il ritiro o la consegna. La base giuridica è l’esecuzione dell’ordine che fai tu (art. 6, par. 1, lett. b del GDPR), quindi non serve un consenso separato. Le misure contro gli invii automatici e gli ordini in attesa abusivi (vedi «Memoria del browser» e «Verifica di sicurezza») si basano sul legittimo interesse a prevenire gli abusi (art. 6, par. 1, lett. f del GDPR).",
+        body: "Servono solo a gestire il tuo ordine: confermarlo, prepararlo e avvisarti per il ritiro o la consegna; con il pagamento online anche bloccare l’importo sulla carta, addebitarlo e rimborsarlo. La base giuridica è l’esecuzione dell’ordine che fai tu (art. 6, par. 1, lett. b del GDPR), quindi non serve un consenso separato. Le misure contro gli invii automatici e gli ordini in attesa abusivi (vedi «Memoria del browser» e «Verifica di sicurezza») si basano sul legittimo interesse a prevenire gli abusi (art. 6, par. 1, lett. f del GDPR).",
       },
       {
         heading: "Per quanto tempo",
-        body: "Nome, telefono e indirizzo si cancellano con il primo nuovo ordine online ricevuto dal ristorante dopo 30 giorni dall’invio; le copie di backup restano al massimo altri 7 giorni. Piatti e importi dell’ordine restano nella contabilità del ristorante, senza i tuoi contatti.",
+        body: "Nome, telefono e indirizzo si cancellano con il primo nuovo ordine online ricevuto dal ristorante dopo 30 giorni dall’invio; le copie di backup restano al massimo altri 7 giorni. Piatti e importi dell’ordine restano nella contabilità del ristorante, senza i tuoi contatti; per un pagamento online restano anche i riferimenti del pagamento Stripe (vedi «Pagamento online»).",
       },
       {
         heading: "I tuoi diritti",
@@ -550,6 +556,10 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       {
         heading: "Servizi di mappe",
         body: "Se il ristorante calcola il costo di consegna in automatico, quando tocchi «Calcola la consegna» (o premi Invio nel campo dell’indirizzo) l’indirizzo che hai inserito viene inviato a Geoapify (servizio di mappe dell’UE, che tratta la richiesta nell’UE) solo per calcolare la distanza su strada dal ristorante; nome, telefono e piatti non vengono inviati. Di norma Geoapify conserva i registri delle richieste al massimo 24 ore; in casi eccezionali, come attività sospette o fraudolente, può conservare i dettagli di singole richieste fino a 2 mesi. L’ordine conserva la distanza e il costo, non il punto trovato; l’indirizzo viene cancellato come indicato sopra. Per la consegna, il personale del ristorante può aprire il tuo indirizzo in Google Maps per vedere posizione e percorso: Google riceve così l’indirizzo, eventualmente anche fuori dall’UE, sulla base dell’EU-U.S. Data Privacy Framework o delle clausole contrattuali standard dell’UE, secondo l’informativa privacy di Google.",
+      },
+      {
+        heading: "Pagamento online",
+        body: "Se il ristorante offre il pagamento online e lo scegli, paghi nella pagina di pagamento di Stripe: con la carta oppure con Apple Pay o Google Pay. Il numero completo della carta e il codice di sicurezza vanno solo a Stripe: né il ristorante né TavoloFlow li vedono. La pagina chiede email, nome del titolare della carta e paese di fatturazione; Stripe tratta anche il tuo indirizzo IP e informazioni tecniche sul browser e sul dispositivo, per completare il pagamento e prevenire le frodi. A Stripe inviamo solo l’importo, una riga come «Ordine #12», la lingua della pagina, un codice casuale dell’ordine e gli indirizzi delle pagine a cui tornare dopo il pagamento; non inviamo nome, telefono, indirizzo o piatti. Il denaro va sull’account Stripe del ristorante, dove il ristorante vede il pagamento, compresi email, nome del titolare, circuito e ultime quattro cifre della carta; se il ristorante ha attivato le ricevute email di Stripe, Stripe invia la ricevuta a quell’email. Insieme all’ordine conserviamo metodo di pagamento, importo, riferimenti del pagamento Stripe e orari di blocco, addebito, sblocco e rimborso, che restano nella contabilità del ristorante; non conserviamo l’email e il nome inseriti nella pagina di Stripe. Stripe tratta questi dati secondo la propria informativa privacy, eventualmente anche fuori dall’UE; secondo Stripe, il trasferimento si basa sull’EU-U.S. Data Privacy Framework o sulle clausole contrattuali standard dell’UE.",
       },
     ],
   },
@@ -795,24 +805,25 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       "Your details are used only for this order.",
       "No analytics, no advertising.",
       "Name, phone and address are deleted after 30 days.",
+      "If you pay online, you enter your card number only on Stripe’s page: neither the restaurant nor TavoloFlow sees it.",
       "Any questions? Contact the restaurant directly.",
     ],
     privacySections: (restaurant, phone) => [
       {
         heading: "Who handles your data",
-        body: `The controller is ${restaurant}${phone ? ` (phone ${phone})` : ""}. TavoloFlow provides the restaurant’s ordering software and, as processor, handles the data only on the restaurant’s instructions. The data is stored on the servers of the hosting provider TavoloFlow uses; the other recipients are listed under “Security verification” and “Map services”.`,
+        body: `The controller is ${restaurant}${phone ? ` (phone ${phone})` : ""}. TavoloFlow provides the restaurant’s ordering software and, as processor, handles the data only on the restaurant’s instructions. The data is stored on the servers of the hosting provider TavoloFlow uses; the other recipients are listed under “Security verification”, “Map services” and “Online payment”.`,
       },
       {
         heading: "What we collect",
-        body: "The name and phone you enter when you order; for a delivery, also the address and doorbell or floor notes. The name and phone (and, for a delivery, the address) are required: without them the order can’t be sent. Doorbell and floor notes are optional.",
+        body: "The name and phone you enter when you order; for a delivery, also the address and doorbell or floor notes. The name and phone (and, for a delivery, the address) are required: without them the order can’t be sent. Doorbell and floor notes are optional. If you choose to pay online, you enter your card, email and cardholder name on Stripe’s page (see “Online payment”).",
       },
       {
         heading: "Purpose and legal basis",
-        body: "Only to handle your order: confirm it, prepare it and tell you about pickup or delivery. The legal basis is performing the order you place (GDPR Article 6(1)(b)), so no separate consent is needed. The measures against automated orders and abusive waiting orders (see “Browser storage” and “Security verification”) rely on the legitimate interest in preventing abuse (GDPR Article 6(1)(f)).",
+        body: "Only to handle your order: confirm it, prepare it and tell you about pickup or delivery; when you pay online, also to hold the amount on your card, charge it and refund it. The legal basis is performing the order you place (GDPR Article 6(1)(b)), so no separate consent is needed. The measures against automated orders and abusive waiting orders (see “Browser storage” and “Security verification”) rely on the legitimate interest in preventing abuse (GDPR Article 6(1)(f)).",
       },
       {
         heading: "How long",
-        body: "Name, phone and address are deleted with the restaurant’s next online order once 30 days have passed since yours was sent; backup copies are kept for at most 7 more days. The dishes and amounts stay in the restaurant’s accounts without your contact details.",
+        body: "Name, phone and address are deleted with the restaurant’s next online order once 30 days have passed since yours was sent; backup copies are kept for at most 7 more days. The dishes and amounts stay in the restaurant’s accounts without your contact details; an online payment also keeps its Stripe payment references (see “Online payment”).",
       },
       {
         heading: "Your rights",
@@ -829,6 +840,10 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       {
         heading: "Map services",
         body: "If the restaurant calculates delivery fees automatically, when you tap “Calculate delivery fee” (or press Enter in the address field) the delivery address you entered is sent to Geoapify (an EU mapping service that processes the request within the EU) only to work out the road distance from the restaurant; names, phones and dishes are not sent. Geoapify normally keeps request logs for at most 24 hours; in exceptional cases, such as suspicious or fraudulent activity, it may keep details of individual requests for up to 2 months. The order keeps the distance and the fee, not the point found; the address is deleted as described above. To deliver, restaurant staff may open your address in Google Maps to see the location and route: Google then receives the address, possibly outside the EU, on the basis of the EU-U.S. Data Privacy Framework or the EU standard contractual clauses, under Google’s privacy policy.",
+      },
+      {
+        heading: "Online payment",
+        body: "If the restaurant offers online payment and you choose it, you pay on Stripe’s payment page: by card, or with Apple Pay or Google Pay. The full card number and security code go only to Stripe: neither the restaurant nor TavoloFlow sees them. The page asks for your email, the cardholder name and the billing country; Stripe also processes your IP address and technical browser and device information to complete the payment and prevent fraud. We send Stripe only the amount, a line such as “Order #12”, the page language, a random order reference and the addresses of the pages to return to after paying; not names, phones, addresses or dishes. The money goes to the restaurant’s own Stripe account, where the restaurant sees the payment, including the email, cardholder name, card brand and last four digits; if the restaurant has turned on Stripe’s email receipts, Stripe sends the receipt to that email. With the order we keep the payment method, the amount, the Stripe payment references and the times of the hold, charge, release and refund, which stay in the restaurant’s accounts; we don’t keep the email and name you enter on Stripe’s page. Stripe processes this data under its own privacy policy, possibly outside the EU; according to Stripe, the transfer relies on the EU-U.S. Data Privacy Framework or the EU standard contractual clauses.",
       },
     ],
   },
