@@ -140,24 +140,24 @@ For a prepared empty environment, the Docker demo is simpler.
 All paths below require Platform except the two OWNER staff endpoints. Management DTOs reject unknown
 fields. Temporary passwords appear only in successful create/reset responses, never read responses.
 
-| Method and path                                                     | Input / result                                                                                                              |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/platform/restaurants`                                     | `search`, `status`, `subscriptionStatus`, `sort`, `page`, `pageSize` → `{ items, totalCount, page, pageSize }`              |
-| `POST /api/platform/restaurants`                                    | Client-chosen `id`, name/language, distinct OWNER/STAFF usernames and optional settings → 201 `{ restaurant, credentials }` |
-| `GET /api/platform/restaurants/{id}`                                | `{ restaurant, accounts }`, including account credential versions                                                           |
-| `PATCH /api/platform/restaurants/{id}/service-status`               | `{ status }`, `ACTIVE` or `SUSPENDED` → restaurant summary                                                                  |
-| `PATCH /api/platform/restaurants/{id}/google-maps-url`              | `{ googleMapsUrl }`, blank clears → restaurant summary                                                                      |
-| `PATCH /api/platform/restaurants/{id}/join-code-required`           | `{ joinCodeRequired }` → restaurant summary                                                                                 |
-| `PATCH /api/platform/restaurants/{id}/theme`                        | `{ theme }` → restaurant summary                                                                                            |
-| `PATCH /api/platform/restaurants/{id}/services`                     | `{ dineIn, online }`, both required → restaurant summary                                                                    |
-| `PATCH /api/platform/restaurants/{id}/slug`                         | `{ slug }`, required, never cleared → restaurant summary                                                                    |
-| `PUT /api/platform/restaurants/{id}/stripe`                         | `{ restrictedKey }` → `{ testMode, last4, webhook, connectedAt, failedAt }`                                                 |
-| `DELETE /api/platform/restaurants/{id}/stripe`                      | Idempotent → 204; resets the payment mode to `OFFLINE_ONLY`                                                                 |
-| `PATCH /api/platform/restaurants/{id}/users/{userId}/active`        | `{ isActive, expectedCredentialVersion }` → managed account                                                                 |
-| `POST /api/platform/restaurants/{id}/users/{userId}/reset-password` | `{ expectedCredentialVersion }` → `{ account, temporaryPassword }`                                                          |
-| `DELETE /api/platform/restaurants/{id}`                             | SUSPENDED only → 204                                                                                                        |
-| `GET /api/owner/staff`                                              | Trusted owner's restaurant → managed STAFF account                                                                          |
-| `POST /api/owner/staff/reset-password`                              | `{ expectedCredentialVersion }` → temporary STAFF credentials                                                               |
+| Method and path                                                     | Input / result                                                                                                                                                           |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/platform/restaurants`                                     | `search`, `status`, `subscriptionStatus`, `sort`, `page`, `pageSize` → `{ items, totalCount, page, pageSize }`                                                           |
+| `POST /api/platform/restaurants`                                    | Client-chosen `id`, name/language, distinct OWNER/STAFF usernames and optional settings → 201 `{ restaurant, credentials }`                                              |
+| `GET /api/platform/restaurants/{id}`                                | `{ restaurant, accounts }`, including account credential versions                                                                                                        |
+| `PATCH /api/platform/restaurants/{id}/service-status`               | `{ status }`, `ACTIVE` or `SUSPENDED` → restaurant summary                                                                                                               |
+| `PATCH /api/platform/restaurants/{id}/google-maps-url`              | `{ googleMapsUrl }`, blank clears → restaurant summary                                                                                                                   |
+| `PATCH /api/platform/restaurants/{id}/join-code-required`           | `{ joinCodeRequired }` → restaurant summary                                                                                                                              |
+| `PATCH /api/platform/restaurants/{id}/theme`                        | `{ theme }` → restaurant summary                                                                                                                                         |
+| `PATCH /api/platform/restaurants/{id}/services`                     | `{ dineIn, online }`, both required → restaurant summary                                                                                                                 |
+| `PATCH /api/platform/restaurants/{id}/slug`                         | `{ slug }`, required, never cleared → restaurant summary                                                                                                                 |
+| `PUT /api/platform/restaurants/{id}/stripe`                         | `{ restrictedKey }` → `{ testMode, last4, webhook, connectedAt, failedAt }`; while payments are pending, only a key of the same Stripe account (`PAYMENTS_PENDING`, 409) |
+| `DELETE /api/platform/restaurants/{id}/stripe`                      | Idempotent → 204; resets the payment mode to `OFFLINE_ONLY`; `PAYMENTS_PENDING` (409) while payments are pending                                                         |
+| `PATCH /api/platform/restaurants/{id}/users/{userId}/active`        | `{ isActive, expectedCredentialVersion }` → managed account                                                                                                              |
+| `POST /api/platform/restaurants/{id}/users/{userId}/reset-password` | `{ expectedCredentialVersion }` → `{ account, temporaryPassword }`                                                                                                       |
+| `DELETE /api/platform/restaurants/{id}`                             | SUSPENDED without pending payments → 204; otherwise `RESTAURANT_NOT_SUSPENDED` or `PAYMENTS_PENDING` (409)                                                               |
+| `GET /api/owner/staff`                                              | Trusted owner's restaurant → managed STAFF account                                                                                                                       |
+| `POST /api/owner/staff/reset-password`                              | `{ expectedCredentialVersion }` → temporary STAFF credentials                                                                                                            |
 
 List paging defaults to 20, at most 100 per page; `status` is ACTIVE/SUSPENDED. Name search uses a
 substring. Subscription filters and expiry sorting are described in
@@ -177,10 +177,12 @@ Restoring ACTIVE leaves ordering off. Suspension does not disable accounts or pr
 work and bill closure. Account reset preserves active state; actual active-state changes increment the
 credential version. Target-version conflicts are `ACCOUNT_CHANGED`, not a current-caller auth failure.
 
-Permanent deletion is one conditional DELETE with `service_status = 'SUSPENDED'`. PostgreSQL cascades
-all tenant data, including photos, subscriptions, active visits and unpaid/closed bills. Active visits
-do not block it; the platform cannot close bills itself. Missing/repeated deletion returns
-`RESTAURANT_NOT_FOUND` (404); an active restaurant returns `RESTAURANT_NOT_SUSPENDED` (409).
+Permanent deletion runs in one transaction: it locks the restaurant UPDATE, requires SUSPENDED, refuses
+[pending payments](#pending-payments) and deletes. Status writes take the same lock, so a concurrent
+reactivation cannot slip in. PostgreSQL cascades all tenant data, including photos, subscriptions,
+active visits and unpaid/closed bills. Active visits do not block it; the platform cannot close bills
+itself. Missing/repeated deletion returns `RESTAURANT_NOT_FOUND` (404); an active restaurant returns
+`RESTAURANT_NOT_SUSPENDED` (409), checked before `PAYMENTS_PENDING` (409).
 The UI requires the typed restaurant name in a confirmation dialog that lists the consequences. The
 application logs actor, restaurant ID and name; backup copies remain until normal backup retention
 removes them. A Stripe connection cascades with the restaurant; the controller reads it first and,
@@ -234,16 +236,17 @@ created in its Stripe dashboard with Write on Checkout Sessions, Payment Intents
 and Webhook Endpoints, and None on everything else. Write includes read. The detail summary returns
 `stripe` (null when not connected), the list never does, and no response ever contains the key.
 
-| Rule        | Contract                                                                                                                                                                                                                       |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Key format  | Trimmed `^rk_(live\|test)_[A-Za-z0-9]{24,247}$` (`StripeKeys`, repeated by the page's `isRestrictedKey`); secret (`sk_`) and publishable keys fail with `VALIDATION_FAILED` on `restrictedKey` before Stripe is called      |
-| Test mode   | Decided by the prefix: `rk_test_` (sandboxes too) takes only Stripe test cards                                                                                                                                                  |
-| Permissions | Four write probes with deliberately invalid parameters, run in parallel outside any transaction; Stripe checks permissions before parameters, so 400/404 means granted and 403 missing, and the probes create nothing          |
-| Errors      | 401 `STRIPE_KEY_REJECTED` (400); missing writes `STRIPE_PERMISSIONS_MISSING` (400, `missing` in setup order); timeouts, 429, 5xx and other refusals `STRIPE_UNAVAILABLE` (503). All come before anything is stored          |
-| Webhook     | Created only when `Stripe:PublicOrigin` is HTTPS, at `{origin}/api/webhooks/stripe/{restaurantId}`, for `checkout.session.completed`, with the pinned API version; its signing secret comes only from the create response |
-| Storage     | Restaurant UPDATE lock, then one `stripe_accounts` row: the key and signing secret under restaurant-bound Data Protection purposes, `key_last4`, `test_mode`, the webhook ID, `connected_at`; reconnecting clears `failed_at` |
-| Clean-up    | After the commit, best effort: the previous key deletes its own webhook (it may be another Stripe account), then the new key deletes this restaurant's other webhooks at the same URL; a failed commit deletes the new one    |
-| Disconnect  | Restaurant UPDATE lock, deletes the row and resets `payment_mode` to `OFFLINE_ONLY` in one transaction, then deletes the webhook; a key that no longer decrypts still disconnects and leaves the webhook in Stripe          |
+| Rule             | Contract                                                                                                                                                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Key format       | Trimmed `^rk_(live\|test)_[A-Za-z0-9]{24,247}$` (`StripeKeys`, repeated by the page's `isRestrictedKey`); secret (`sk_`) and publishable keys fail with `VALIDATION_FAILED` on `restrictedKey` before Stripe is called        |
+| Test mode        | Decided by the prefix: `rk_test_` (sandboxes too) takes only Stripe test cards                                                                                                                                                |
+| Permissions      | Four write probes with deliberately invalid parameters, run in parallel outside any transaction; Stripe checks permissions before parameters, so 400/404 means granted and 403 missing, and the probes create nothing         |
+| Errors           | 401 `STRIPE_KEY_REJECTED` (400); missing writes `STRIPE_PERMISSIONS_MISSING` (400, `missing` in setup order); timeouts, 429, 5xx and other refusals `STRIPE_UNAVAILABLE` (503). All come before anything is stored            |
+| Webhook          | Created only when `Stripe:PublicOrigin` is HTTPS, at `{origin}/api/webhooks/stripe/{restaurantId}`, for `checkout.session.completed`, with the pinned API version; its signing secret comes only from the create response     |
+| Storage          | Restaurant UPDATE lock, then one `stripe_accounts` row: the key and signing secret under restaurant-bound Data Protection purposes, `key_last4`, `test_mode`, the webhook ID, `connected_at`; reconnecting clears `failed_at` |
+| Clean-up         | After the commit, best effort: the previous key deletes its own webhook (it may be another Stripe account), then the new key deletes this restaurant's other webhooks at the same URL; a failed commit deletes the new one    |
+| Disconnect       | Restaurant UPDATE lock, deletes the row and resets `payment_mode` to `OFFLINE_ONLY` in one transaction, then deletes the webhook; a key that no longer decrypts still disconnects and leaves the webhook in Stripe            |
+| Pending payments | Disconnecting returns `PAYMENTS_PENDING` (409) under the lock; replacing needs a key of the same Stripe account ([pending payments](#pending-payments))                                                                       |
 
 Every Stripe call carries the restaurant's key as a per-request Bearer and `Stripe-Version:
 2026-11-18.endive`, through the named `stripe` HttpClient (10-second timeout, no redirects, no
@@ -265,7 +268,49 @@ state and the request closure only, never in a query or mutation cache or sessio
 when the editor closes (including when another row's editor opens), the page hides, the device goes
 offline or the connection succeeds. Connecting, replacing and disconnecting go through the confirmation
 dialog and share the `stripe` management pending marker; because `STRIPE_UNAVAILABLE` precedes any
-write, the page treats it as a definitive failure despite its 503 status.
+write, the page treats it as a definitive failure despite its 503 status. `PAYMENTS_PENDING` is a 409,
+so it settles the write too; a refused key stays in the open editor. The disconnect and replace
+confirmations say that pending payments refuse them, and a connected restaurant's deletion dialog adds
+the same line.
+
+### Pending payments
+
+While the settlement ([online ordering](online-ordering.md#payment-settlement)) still has to release a
+hold or make a refund, it needs the restaurant's Stripe account. `Payments/PendingPayments.cs` lists
+those payments, each from a partial index of open rows:
+
+- an online payment's request neither accepted nor settled whose payment page was stored: awaiting
+  payment, held for staff, or rejected or expired and not yet released
+  (`ix_online_requests_unsettled`);
+- an ACTIVE session with `online_paid_cents` (`ix_dining_sessions_active`);
+- a closed session whose `refund_due_cents` is positive and not yet refunded
+  (`ix_dining_sessions_refund_due`).
+
+A request whose payment page was never stored holds no money and keeps nothing: counting it would stop
+a revoked key from being replaced, because every online-payment submission would then add one.
+
+| Write          | Rule                                                                                                                                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Disconnect     | Under the restaurant UPDATE lock, after the "not connected" no-op: `PAYMENTS_PENDING` (409). A key that no longer decrypts cannot be disconnected then, only replaced                                                                                                     |
+| Replace        | After the permission probes and before the webhook, the new key reads one pending payment, its payment intent or else its page; Stripe's 404 for another account's object, or the other mode's, is `PAYMENTS_PENDING`. This read never marks the stored connection failed |
+| Replace (lock) | Under the restaurant UPDATE lock, pending payments must have been checked against the connection still stored (same key ciphertext); otherwise `PAYMENTS_PENDING`, and the webhook just created is deleted                                                                |
+| Delete         | Under the restaurant UPDATE lock, after the SUSPENDED check: `PAYMENTS_PENDING` (409)                                                                                                                                                                                     |
+
+One read is enough because every pending payment comes from the stored connection: a payment page is
+stored only under the restaurant's SHARE lock while the key that created it is still connected
+(`StripeAccess.IsCurrentAsync`), otherwise the customer gets `ONLINE_PAYMENT_UNAVAILABLE` and paying
+again uses the current key. A page stored between the check and the lock refuses the replacement once;
+the platform retries and the new key then reads it. A suspended restaurant gains no new pending payment
+(submissions and acceptance refuse it, and a page needs the SHARE lock), so deletion waits only for the
+requests in flight to end and be released, the owner to close open prepaid orders (store pages keep
+working while suspended) and Stripe to accept the refunds.
+
+Known limits: a restaurant that closed or lost its Stripe account keeps its pending payments, the
+connection and the restaurant until a future platform override; moving to another Stripe account, or
+from a test key to a live one, waits until everything is settled, and the OWNER can choose offline
+payment first so no new payment starts (a request awaiting payment ends within 35 minutes, and the
+settlement releases it within a minute); a refund Stripe accepted and failed later is no longer pending
+(see [payment settlement](online-ordering.md#payment-settlement)).
 
 ## Frontend state and unknown results
 
@@ -293,7 +338,8 @@ Pages discard late results after lifecycle/identity changes. Subscription writes
   [development seeder tests](../../backend/TavoloFlow.Api.Tests/DevelopmentAccountSeederTests.cs),
   [platform identity tests](../../backend/TavoloFlow.Api.Tests/PlatformAccountTests.cs),
   [management tests](../../backend/TavoloFlow.Api.Tests/PlatformManagementTests.cs) and
-  [Stripe connection tests](../../backend/TavoloFlow.Api.Tests/StripeConnectionTests.cs), against
+  [Stripe connection tests](../../backend/TavoloFlow.Api.Tests/StripeConnectionTests.cs) and
+  [pending payment tests](../../backend/TavoloFlow.Api.Tests/PendingPaymentsTests.cs), against
   the offline [fake Stripe](../../backend/TavoloFlow.Api.Tests/FakeStripeService.cs).
 - Frontend: [platform recovery tests](../../frontend/tests/platform.test.ts),
   [language/query-scope tests](../../frontend/tests/lib.test.ts) and

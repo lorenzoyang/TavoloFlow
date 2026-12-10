@@ -36,7 +36,8 @@ public sealed class OnlinePayments(
     // Stripe's payment page while the request still awaits its payment, otherwise null. The first call
     // creates the page with the request's idempotency key and stores its ID; later calls read it, and a
     // page completed meanwhile records the hold here instead of waiting for the webhook. Throws
-    // ONLINE_PAYMENT_UNAVAILABLE when Stripe cannot be reached; the request stays and lapses unpaid.
+    // ONLINE_PAYMENT_UNAVAILABLE when Stripe cannot be reached or the platform changed the connection
+    // meanwhile; the request stays and lapses unpaid.
     public async Task<string?> OpenAsync(Guid restaurantId, Guid requestId, CancellationToken ct)
     {
         var request = await db
@@ -74,6 +75,17 @@ public sealed class OnlinePayments(
                 connection,
                 key => stripe.CreateCheckoutAsync(key, CheckoutInput(request), restaurantId, ct)
             );
+            // The page becomes a pending payment once stored (PendingPayments), so it is stored under the
+            // restaurant's SHARE lock and only while the key that made it is still connected: the
+            // platform's key replacement, disconnection and deletion (restaurant UPDATE) then either find
+            // it or come first, and a page in a Stripe account the restaurant no longer uses is never
+            // offered. Paying again creates the page with the current key.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            if (
+                await RowLocks.RestaurantAsync(db, restaurantId, RowLock.Share, ct) is null
+                || !await access.IsCurrentAsync(connection, ct)
+            )
+                throw OnlineErrors.PaymentUnavailable();
             // A repeat with the same key returns the same page, so whichever call stores it stores the same.
             // A request the settlement closed meanwhile (it expired during the call) keeps no page.
             var stored = await db
@@ -81,15 +93,14 @@ public sealed class OnlinePayments(
                     r.Id == request.Id && r.CheckoutSessionId == null && r.PaymentSettledAt == null
                 )
                 .ExecuteUpdateAsync(u => u.SetProperty(r => r.CheckoutSessionId, created.Id), ct);
-            if (
+            var settled =
                 stored == 0
                 && await db.OnlineRequests.AnyAsync(
                     r => r.Id == request.Id && r.PaymentSettledAt != null,
                     ct
-                )
-            )
-                return null;
-            return created.Url;
+                );
+            await transaction.CommitAsync(ct);
+            return settled ? null : created.Url;
         }
         var checkout = await CallAsync(
             connection,

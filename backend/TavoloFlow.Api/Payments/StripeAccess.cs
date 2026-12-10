@@ -13,7 +13,13 @@ public sealed class StripeAccess(
     ILogger<StripeAccess> logger
 )
 {
-    public sealed record Connection(Guid RestaurantId, string Key, bool Failed);
+    // KeyCiphertext tells this connection apart from a later one, even of the same key.
+    public sealed record Connection(
+        Guid RestaurantId,
+        string Key,
+        bool Failed,
+        string KeyCiphertext
+    );
 
     // Null when the restaurant has no connection, or when its key no longer decrypts (a server moved
     // without its Data Protection keys), which is logged: the platform must connect it again.
@@ -35,8 +41,24 @@ public sealed class StripeAccess(
             );
             return null;
         }
-        return new(restaurantId, key, account.FailedAt is not null);
+        return new(
+            restaurantId,
+            key,
+            account.FailedAt is not null,
+            account.RestrictedKeyCiphertext
+        );
     }
+
+    // Whether the platform has kept this connection since it was read: neither replaced nor removed.
+    // Writes that store a Stripe object made with the key ask under the restaurant's SHARE lock, which
+    // the platform's connection writes take for UPDATE (StripeConnections).
+    public Task<bool> IsCurrentAsync(Connection connection, CancellationToken ct) =>
+        db.StripeAccounts.AnyAsync(
+            a =>
+                a.RestaurantId == connection.RestaurantId
+                && a.RestrictedKeyCiphertext == connection.KeyCiphertext,
+            ct
+        );
 
     // Runs one call with the key. A StripeException (already logged by StripeClient) is rethrown for the
     // caller to translate, after a refused key marked the connection failed. The marks are written

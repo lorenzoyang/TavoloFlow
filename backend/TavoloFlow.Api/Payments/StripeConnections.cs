@@ -11,6 +11,9 @@ namespace TavoloFlow.Api.Payments;
 // lock then orders the stored connection against the OWNER's payment settings and other connections.
 // Webhook clean-up after a commit is best effort: a webhook left behind only receives events it can no
 // longer verify, and the next connection of the restaurant removes it.
+// While payments are pending (PendingPayments), the settlement still needs the restaurant's Stripe
+// account to release holds and make refunds: disconnecting is refused, and a new key must belong to the
+// same account, which it proves by reading one of those payments (PAYMENTS_PENDING otherwise).
 public sealed class StripeConnections(
     ApplicationDbContext db,
     StripeClient stripe,
@@ -33,6 +36,7 @@ public sealed class StripeConnections(
         var missing = await Call(() => stripe.MissingPermissionsAsync(key, restaurantId, ct));
         if (missing.Length > 0)
             throw PaymentErrors.PermissionsMissing(missing);
+        var check = await SameAccountAsync(restaurantId, key, ct);
         var url = options.Value.WebhookUrl(restaurantId);
         var webhook = url is null
             ? null
@@ -49,6 +53,13 @@ public sealed class StripeConnections(
             previous = await db
                 .StripeAccounts.AsNoTracking()
                 .SingleOrDefaultAsync(a => a.RestaurantId == restaurantId, ct);
+            // Payments pending now must have been checked with the new key against the connection still
+            // stored: a page stored since the check, or a connection replaced since, was not.
+            if (
+                await PendingPayments.FirstAsync(db, restaurantId, ct) is not null
+                && !(check.Verified && check.Ciphertext == previous?.RestrictedKeyCiphertext)
+            )
+                throw PaymentErrors.PaymentsPending();
             account = new StripeAccount
             {
                 RestaurantId = restaurantId,
@@ -113,6 +124,8 @@ public sealed class StripeConnections(
             await transaction.CommitAsync(ct);
             return;
         }
+        if (await PendingPayments.FirstAsync(db, restaurantId, ct) is not null)
+            throw PaymentErrors.PaymentsPending();
         await db.StripeAccounts.Where(a => a.RestaurantId == restaurantId).ExecuteDeleteAsync(ct);
         await db
             .Restaurants.Where(r => r.Id == restaurantId)
@@ -157,6 +170,47 @@ public sealed class StripeConnections(
             CancellationToken.None
         );
     }
+
+    // Before replacing a connection while payments are pending, the new key reads one of them: Stripe
+    // answers 404 for another account's objects, and for the other mode's (test or live). One is enough,
+    // because every pending payment was made with the stored connection (OnlinePayments stores a page
+    // only while its key is still connected, and this check guards every replacement). Outside any
+    // transaction and not through StripeAccess: the new key is not the restaurant's connection yet, so a
+    // refusal must not mark the stored one failed.
+    private async Task<PendingCheck> SameAccountAsync(
+        Guid restaurantId,
+        string key,
+        CancellationToken ct
+    )
+    {
+        var ciphertext = await db
+            .StripeAccounts.AsNoTracking()
+            .Where(a => a.RestaurantId == restaurantId)
+            .Select(a => a.RestrictedKeyCiphertext)
+            .SingleOrDefaultAsync(ct);
+        if (await PendingPayments.FirstAsync(db, restaurantId, ct) is not { } pending)
+            return new(false, ciphertext);
+        try
+        {
+            if (pending.PaymentIntentId is { } intent)
+                await stripe.GetPaymentIntentAsync(key, intent, restaurantId, ct);
+            else
+                await stripe.GetCheckoutAsync(key, pending.CheckoutSessionId, restaurantId, ct);
+        }
+        catch (StripeException error)
+        {
+            throw error.Failure switch
+            {
+                StripeFailure.Rejected => PaymentErrors.PaymentsPending(),
+                StripeFailure.KeyRefused => PaymentErrors.KeyRejected(),
+                _ => PaymentErrors.Unavailable(),
+            };
+        }
+        return new(true, ciphertext);
+    }
+
+    // Verified: the new key read a pending payment of the connection whose key had this ciphertext.
+    private sealed record PendingCheck(bool Verified, string? Ciphertext);
 
     private async Task SweepAsync(string key, string url, string? keep, Guid restaurantId)
     {

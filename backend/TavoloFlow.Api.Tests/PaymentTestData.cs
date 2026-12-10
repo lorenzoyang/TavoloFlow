@@ -6,6 +6,8 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using TavoloFlow.Api.Billing;
+using TavoloFlow.Api.Dining;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Online;
 using TavoloFlow.Api.Ordering;
@@ -67,6 +69,115 @@ internal static class PaymentTestData
             $"/api/staff/online/requests/{requestId}/accept",
             new { estimatedMinutes = minutes }
         );
+
+    // A prepaid pickup of two separate ramen lines, accepted: 24 € captured.
+    public static async Task<(Paid Paid, Guid SessionId)> AcceptedAsync(
+        PostgreSqlFixture database,
+        AccountTestHost host,
+        OnlineShop shop,
+        HttpClient staff,
+        Func<Guid, object>? body = null
+    )
+    {
+        var paid = await PaidAsync(
+            database,
+            host,
+            shop,
+            body
+                ?? (
+                    id =>
+                        Body(
+                            id,
+                            shop,
+                            items:
+                            [
+                                new OrderLineInput(shop.Dish.Id, 1, shop.Dish.PriceCents, null, []),
+                                new OrderLineInput(
+                                    shop.Dish.Id,
+                                    1,
+                                    shop.Dish.PriceCents,
+                                    "senza cipolla",
+                                    []
+                                ),
+                            ]
+                        )
+                )
+        );
+        var response = await PaymentTestData.AcceptAsync(staff, paid.Request.Id);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var order = (await response.Content.ReadFromJsonAsync<OnlineActiveOrderResponse>())!;
+        return (paid, order.SessionId);
+    }
+
+    public static async Task<(Guid OrderId, Guid ItemId)[]> LinesAsync(
+        HttpClient staff,
+        Guid sessionId
+    ) =>
+        (await staff.GetFromJsonAsync<BillPage>($"/api/staff/sessions/{sessionId}/bill"))!
+            .Orders.SelectMany(o => o.Items.Select(i => (o.Id, i.Id)))
+            .ToArray();
+
+    public static string ItemPath((Guid OrderId, Guid ItemId) line, string action) =>
+        $"/api/staff/orders/{line.OrderId}/items/{line.ItemId}/{action}";
+
+    public static async Task<BillSummaryResponse> BillAsync(HttpClient staff, Guid sessionId) =>
+        (await staff.GetFromJsonAsync<BillPage>($"/api/staff/sessions/{sessionId}/bill"))!.Summary;
+
+    public static Task<HttpResponseMessage> CloseAsync(
+        HttpClient owner,
+        string closure,
+        BillSummaryResponse bill
+    ) =>
+        closure switch
+        {
+            "PAID" => PostAsync(
+                owner,
+                $"/api/owner/sessions/{bill.SessionId}/checkout",
+                new
+                {
+                    expectedBillVersion = bill.BillVersion,
+                    confirmedTotalCents = bill.TotalAmountCents,
+                }
+            ),
+            "NO_SHOW" => PostAsync(
+                owner,
+                $"/api/owner/sessions/{bill.SessionId}/close-no-show",
+                new
+                {
+                    expectedBillVersion = bill.BillVersion,
+                    confirmedTotalCents = bill.TotalAmountCents,
+                    noShowConfirmed = true,
+                }
+            ),
+            _ => PostAsync(
+                owner,
+                $"/api/staff/sessions/{bill.SessionId}/close-void",
+                new
+                {
+                    expectedBillVersion = bill.BillVersion,
+                    confirmedTotalCents = 0,
+                    guestsLeftConfirmed = true,
+                }
+            ),
+        };
+
+    // Collected after the kitchen cancelled one of the two dishes: 12 € due back.
+    public static async Task CollectWithOneDishCancelledAsync(HttpClient owner, Guid sessionId)
+    {
+        var lines = await LinesAsync(owner, sessionId);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await PostAsync(owner, ItemPath(lines[0], "cancel"), new { })).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await PostAsync(owner, ItemPath(lines[1], "ready"), new { })).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await CloseAsync(owner, "PAID", await BillAsync(owner, sessionId))).StatusCode
+        );
+    }
 
     public static object Quote(AccountTestHost host, OnlineShop shop) =>
         new

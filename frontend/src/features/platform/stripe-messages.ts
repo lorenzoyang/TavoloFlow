@@ -31,9 +31,10 @@ const zh = {
     testMode
       ? `用测试密钥（末四位 ${last4}）连接：只能用 Stripe 的测试卡付款，不会真实扣款。`
       : `用正式密钥（末四位 ${last4}）连接：顾客的付款会进入这家餐厅的 Stripe 账户。`,
-  replaceHint: (from: string) => `替换现在的密钥（末四位 ${from}），并删除旧的付款通知。`,
+  replaceHint: (from: string) =>
+    `替换现在的密钥（末四位 ${from}），并删除旧的付款通知。还有未完成的在线付款时，只能换同一个 Stripe 账户的密钥。`,
   disconnectHint:
-    "断开后，这家餐厅的付款方式改回只线下，Stripe 里的付款通知也会删除。Stripe 账户里的记录不受影响。",
+    "断开后，这家餐厅的付款方式改回只线下，Stripe 里的付款通知也会删除。Stripe 账户里的记录不受影响。还有未完成的在线付款时会被拒绝。",
   stateChanged: "连接状态刚刚变了，请关闭后重新操作。",
 };
 
@@ -80,9 +81,9 @@ export const stripeMessages: Record<Language, typeof zh> = {
         ? `Collega con la chiave di test che finisce con ${last4}: si paga solo con le carte di test di Stripe, senza addebiti reali.`
         : `Collega con la chiave reale che finisce con ${last4}: i pagamenti dei clienti andranno sull’account Stripe di questo ristorante.`,
     replaceHint: (from) =>
-      `Sostituisce la chiave attuale (che finisce con ${from}) ed elimina le vecchie notifiche di pagamento.`,
+      `Sostituisce la chiave attuale (che finisce con ${from}) ed elimina le vecchie notifiche di pagamento. Con pagamenti online non ancora conclusi si può usare solo una chiave dello stesso account Stripe.`,
     disconnectHint:
-      "Scollegato, il ristorante torna al solo pagamento di persona e le notifiche di pagamento vengono eliminate da Stripe. I dati nell’account Stripe restano.",
+      "Scollegato, il ristorante torna al solo pagamento di persona e le notifiche di pagamento vengono eliminate da Stripe. I dati nell’account Stripe restano. Con pagamenti online non ancora conclusi lo scollegamento viene rifiutato.",
     stateChanged: "Il collegamento è appena cambiato: chiudi e riprova.",
   },
   en: {
@@ -124,9 +125,9 @@ export const stripeMessages: Record<Language, typeof zh> = {
         ? `Connect with the test key ending ${last4}: only Stripe’s test cards pay, nothing is really charged.`
         : `Connect with the live key ending ${last4}: customers’ payments go to this restaurant’s Stripe account.`,
     replaceHint: (from) =>
-      `Replaces the current key (ending ${from}) and removes the old payment notifications.`,
+      `Replaces the current key (ending ${from}) and removes the old payment notifications. While online payments aren’t settled, only a key from the same Stripe account is accepted.`,
     disconnectHint:
-      "Once disconnected, the restaurant goes back to in-person payment only and its payment notifications are removed from Stripe. Records in the Stripe account stay.",
+      "Once disconnected, the restaurant goes back to in-person payment only and its payment notifications are removed from Stripe. Records in the Stripe account stay. It’s refused while online payments aren’t settled.",
     stateChanged: "The connection just changed: close this and try again.",
   },
 };

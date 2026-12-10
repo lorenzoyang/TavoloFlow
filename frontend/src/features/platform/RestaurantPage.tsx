@@ -642,6 +642,7 @@ function RestaurantView({ identity, id }: { identity: PlatformIdentity; id: stri
                   {m.deleteConsequences.map((line) => (
                     <li key={line}>{line}</li>
                   ))}
+                  {restaurant.stripe && <li>{m.deletePayments}</li>}
                 </ul>
                 <div className="space-y-2">
                   <Label htmlFor="delete-restaurant-name">{m.typeName(restaurant.name)}</Label>

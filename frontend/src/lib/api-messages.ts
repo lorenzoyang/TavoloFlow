@@ -75,6 +75,8 @@ const zhErrors = {
   ORDER_NOT_FOUND: "订单不存在。",
   PASSWORD_CHANGE_REQUIRED: "请先修改初始密码。",
   PASSWORD_UNCHANGED: "新密码须与当前密码不同。",
+  PAYMENTS_PENDING:
+    "还有未完成的在线付款（冻结中的款项、未结账的预付单或待退款）。处理完之前不能断开 Stripe 或删除餐厅，换密钥也只能换同一个 Stripe 账户的。",
   RATE_LIMITED: "操作过于频繁，请稍后重试。",
   RESTAURANT_EXISTS: "此创建标识已存在，请核对原餐厅。",
   RESTAURANT_NOT_FOUND: "餐厅不存在。",
@@ -170,6 +172,8 @@ export const errorTranslations: Record<Language, Record<keyof typeof zhErrors, s
     ORDER_NOT_FOUND: "L’ordine non esiste.",
     PASSWORD_CHANGE_REQUIRED: "Cambia prima la password iniziale.",
     PASSWORD_UNCHANGED: "La nuova password deve essere diversa da quella attuale.",
+    PAYMENTS_PENDING:
+      "Ci sono pagamenti online non conclusi (importi bloccati, ordini prepagati ancora aperti o rimborsi da fare). Finché non sono chiusi non si può scollegare Stripe né eliminare il ristorante, e la chiave si può cambiare solo con una dello stesso account Stripe.",
     RATE_LIMITED: "Troppi tentativi. Riprova tra poco.",
     RESTAURANT_EXISTS:
       "Questo identificativo di creazione esiste già: controlla il ristorante originale.",
@@ -273,6 +277,8 @@ export const errorTranslations: Record<Language, Record<keyof typeof zhErrors, s
     ORDER_NOT_FOUND: "The order doesn’t exist.",
     PASSWORD_CHANGE_REQUIRED: "Change the initial password first.",
     PASSWORD_UNCHANGED: "The new password must differ from the current one.",
+    PAYMENTS_PENDING:
+      "Some online payments aren’t settled yet (held amounts, open prepaid orders or refunds due). Until they are, Stripe can’t be disconnected and the restaurant can’t be deleted, and the key can only be replaced with one from the same Stripe account.",
     RATE_LIMITED: "Too many attempts. Try again shortly.",
     RESTAURANT_EXISTS: "This creation ID already exists: check the original restaurant.",
     RESTAURANT_NOT_FOUND: "The restaurant doesn’t exist.",

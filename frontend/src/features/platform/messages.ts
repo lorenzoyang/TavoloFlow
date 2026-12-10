@@ -150,6 +150,8 @@ const zh = {
     "店里已登录的设备会在下一次请求时退出，顾客扫码会看到二维码无效。",
     "删除不能撤销：数据只会在此后 7 天内的每日备份里残留，而恢复备份会回滚整个系统，不能只恢复这一家餐厅。",
   ],
+  deletePayments:
+    "这家餐厅连着 Stripe：还有未完成的在线付款时会被拒绝，要先结清预付单，等退款完成。",
   typeName: (name: string) => `输入餐厅名称「${name}」以确认`,
   suspendHint: "暂停后顾客不能下单，扫码接单同时关闭；已有订单和账单仍可处理。",
   activateHint: "启用后，扫码接单仍须店铺手动开启。",
@@ -335,6 +337,8 @@ export const platformMessages: Record<Language, typeof zh> = {
       "I dispositivi del locale escono alla richiesta successiva; i clienti che scansionano il QR lo vedono non valido.",
       "Non si può annullare: i dati restano solo nei backup giornalieri dei 7 giorni successivi, e ripristinare un backup riporta indietro tutto il sistema, non solo questo ristorante.",
     ],
+    deletePayments:
+      "Il ristorante è collegato a Stripe: con pagamenti online non ancora conclusi l’eliminazione viene rifiutata. Prima chiudi gli ordini prepagati e attendi i rimborsi.",
     typeName: (name) => `Scrivi il nome del ristorante «${name}» per confermare`,
     suspendHint:
       "Sospendendo il servizio i clienti non possono ordinare e gli ordini dal QR si disattivano; ordini e conti esistenti restano gestibili.",
@@ -518,6 +522,8 @@ export const platformMessages: Record<Language, typeof zh> = {
       "Signed-in restaurant devices sign out on their next request; guests scanning a QR code see it as invalid.",
       "It can’t be undone: the data remains only in the daily backups of the next 7 days, and restoring a backup rolls back the whole system, not just this restaurant.",
     ],
+    deletePayments:
+      "This restaurant is connected to Stripe: deletion is refused while online payments aren’t settled. Close its prepaid orders and wait for the refunds first.",
     typeName: (name) => `Type the restaurant name “${name}” to confirm`,
     suspendHint:
       "Suspending the service stops customer orders and turns QR ordering off; existing orders and bills stay manageable.",

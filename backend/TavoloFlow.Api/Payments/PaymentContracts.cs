@@ -84,4 +84,11 @@ public static class PaymentErrors
             "STRIPE_NOT_CONNECTED",
             "Online payment needs a Stripe account connected by the platform first."
         );
+
+    public static ApiException PaymentsPending() =>
+        new(
+            409,
+            "PAYMENTS_PENDING",
+            "Online payments are still pending (holds, open prepaid orders or refunds): until they are settled the Stripe connection stays, and only a key of the same Stripe account can replace it."
+        );
 }

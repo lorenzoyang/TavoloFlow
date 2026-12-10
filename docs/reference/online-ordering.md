@@ -278,11 +278,12 @@ the owner deletes them when they want. Turning online ordering off keeps the cou
 
 Online payment is built in steps 12–15 of design §17 (`docs/zh-CN/online-ordering-design.md`). Steps
 12 and 13 are done: the mode reaches checkout and customers can hold the amount on their card
-([online payment](#online-payment)). Step 14 captures the hold on acceptance
-([staff decisions](#staff-decisions)), releases the holds of orders that did not go ahead and refunds
-what a closed bill no longer charges ([payment settlement](#payment-settlement)); its last part, the
-guard against disconnecting Stripe while payments are unsettled (`PAYMENTS_PENDING`), does not exist
-yet. The platform connects the restaurant's own Stripe account
+([online payment](#online-payment)). Step 14 is done too: it captures the hold on acceptance
+([staff decisions](#staff-decisions)), releases the holds of orders that did not go ahead, refunds
+what a closed bill no longer charges ([payment settlement](#payment-settlement)) and keeps the Stripe
+connection while payments are pending ([pending payments](accounts-platform.md#pending-payments)).
+Step 15 (the privacy text, the guides and a full test-mode run on the real domain) remains before
+release. The platform connects the restaurant's own Stripe account
 ([accounts and platform](accounts-platform.md#stripe-connection)); the OWNER then chooses how
 customers pay for online orders.
 
@@ -359,6 +360,12 @@ line "Ordine #12" in the row's language and its amount, `payment_intent_data[cap
 `allowed_payment_method_types[]=card`, `wallet_options[link][display]=never` (no Link), `locale` the
 row's language, `expires_at` the row's, success `{Stripe:PublicOrigin}/o/{token}` and cancel
 `{Stripe:PublicOrigin}/r/{slug}`. The page's ID is stored by a conditional update; its URL never is.
+The update runs under the restaurant's SHARE lock and only while the key that created the page is
+still the restaurant's connection (`StripeAccess.IsCurrentAsync`): a stored page is a
+[pending payment](accounts-platform.md#pending-payments), so the platform's key replacement,
+disconnection and deletion (restaurant UPDATE) either find it or come first. A page made with a key
+the platform has meanwhile replaced or removed is neither stored nor offered: the answer is
+`ONLINE_PAYMENT_UNAVAILABLE`, and paying again creates the page with the current key.
 Known limit: a page first created more than five minutes after submission falls under Stripe's
 30-minute minimum and is refused, so the customer changes the order and submits again.
 
@@ -474,7 +481,9 @@ Any other state or failure leaves the row for the next round and logs one warnin
 operation, the restaurant and Stripe's status. A refund Stripe answers as `failed` or `canceled`
 stays pending (its idempotency key returns the same answer for 24 hours); one that fails after
 Stripe accepted it shows only in Stripe's dashboard. `RecordAsync` and `OpenAsync` ignore settled
-requests, so a late webhook can never put one back before staff.
+requests, so a late webhook can never put one back before staff. Until a row is settled the platform
+cannot disconnect Stripe or delete the restaurant, and only a key of the same Stripe account can
+replace the connection ([pending payments](accounts-platform.md#pending-payments)).
 
 ## Pause
 
@@ -1365,6 +1374,14 @@ discarded.
   answers and a dashboard refund never paying twice; a refused key skipping only its restaurant until
   it works again, with `failed_at` set and cleared; the hosted worker woken by a rejection and a
   closure.
+- `PendingPaymentsTests`: disconnecting refused by an unpaid page, a hold, a rejected hold not yet
+  released, an open prepaid order and a refund due, then allowed once settled (a request whose page
+  was never created never blocks it); a replacement key of another account refused after reading the
+  page, then the payment intent, and one of the same account accepted, capturing and, after the old key
+  was revoked, letting the settlement release a hold, with no key, account or ID in the logs; a page
+  stored during a replacement refusing it once and removing its webhook; a page created while the key
+  was replaced or disconnected neither stored nor offered, and a repeat paying with the new key;
+  deletion refused while suspended with an open prepaid order and a refund due, then cascading.
 - `StripeWebhookTests`: a signed completion recorded once, repeats and ignored events answering 204;
   missing, malformed, foreign, changed, old and future signatures and restaurants without a connection
   refused; pages still open, short or uncapturable holds writing nothing and a Stripe outage answering

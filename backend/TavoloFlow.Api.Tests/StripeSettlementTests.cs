@@ -329,7 +329,7 @@ public sealed class StripeSettlementTests(PostgreSqlFixture database)
         var shop = await SeedShopAsync(database);
         var connection = await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
         using var owner = await LoginAsync(host, shop.Owner);
-        var (paid, sessionId) = await AcceptedAsync(host, shop, owner);
+        var (paid, sessionId) = await AcceptedAsync(database, host, shop, owner);
         var lines = await LinesAsync(owner, sessionId);
         foreach (var line in lines.Take(cancelled))
             Assert.Equal(
@@ -408,6 +408,7 @@ public sealed class StripeSettlementTests(PostgreSqlFixture database)
         )!.PickupTimes![0];
         using var staff = await LoginAsync(host, shop.Staff);
         var (paid, sessionId) = await AcceptedAsync(
+            database,
             host,
             shop,
             staff,
@@ -470,7 +471,7 @@ public sealed class StripeSettlementTests(PostgreSqlFixture database)
         );
 
         // Stripe refunded a cancelled dish, but its answer never arrived.
-        var (lost, lostSession) = await AcceptedAsync(host, shop, owner);
+        var (lost, lostSession) = await AcceptedAsync(database, host, shop, owner);
         await CollectWithOneDishCancelledAsync(owner, lostSession);
         host.StripeService.LoseResponse = call => call.Path == "/v1/refunds";
         await host.SettleAsync();
@@ -483,7 +484,7 @@ public sealed class StripeSettlementTests(PostgreSqlFixture database)
         Assert.NotNull(await RefundedAtAsync(lostSession));
 
         // The restaurant already gave 5 € back in Stripe's dashboard: only the rest goes now.
-        var (manual, manualSession) = await AcceptedAsync(host, shop, owner);
+        var (manual, manualSession) = await AcceptedAsync(database, host, shop, owner);
         await CollectWithOneDishCancelledAsync(owner, manualSession);
         host.StripeService.RefundByHand(manual.Request.PaymentIntentId!, 500);
         await host.SettleAsync();
@@ -559,7 +560,7 @@ public sealed class StripeSettlementTests(PostgreSqlFixture database)
             host.StripeService.Cancels.Contains(rejected.Request.PaymentIntentId!)
         );
 
-        var (paid, sessionId) = await AcceptedAsync(host, shop, owner);
+        var (paid, sessionId) = await AcceptedAsync(database, host, shop, owner);
         await CollectWithOneDishCancelledAsync(owner, sessionId);
         await EventuallyAsync(() =>
             host.StripeService.Refunds.Contains((paid.Request.PaymentIntentId!, 1200L))
@@ -577,116 +578,6 @@ public sealed class StripeSettlementTests(PostgreSqlFixture database)
             $"/api/staff/online/requests/{requestId}/reject",
             new { reason = (string?)null }
         );
-
-    // A prepaid pickup of two separate ramen lines, accepted: 24 € captured.
-    private async Task<(Paid Paid, Guid SessionId)> AcceptedAsync(
-        AccountTestHost host,
-        OnlineShop shop,
-        HttpClient staff,
-        Func<Guid, object>? body = null
-    )
-    {
-        var paid = await PaidAsync(
-            database,
-            host,
-            shop,
-            body
-                ?? (
-                    id =>
-                        Body(
-                            id,
-                            shop,
-                            items:
-                            [
-                                new OrderLineInput(shop.Dish.Id, 1, shop.Dish.PriceCents, null, []),
-                                new OrderLineInput(
-                                    shop.Dish.Id,
-                                    1,
-                                    shop.Dish.PriceCents,
-                                    "senza cipolla",
-                                    []
-                                ),
-                            ]
-                        )
-                )
-        );
-        var response = await PaymentTestData.AcceptAsync(staff, paid.Request.Id);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var order = (await response.Content.ReadFromJsonAsync<OnlineActiveOrderResponse>())!;
-        return (paid, order.SessionId);
-    }
-
-    private static async Task<(Guid OrderId, Guid ItemId)[]> LinesAsync(
-        HttpClient staff,
-        Guid sessionId
-    ) =>
-        (await staff.GetFromJsonAsync<BillPage>($"/api/staff/sessions/{sessionId}/bill"))!
-            .Orders.SelectMany(o => o.Items.Select(i => (o.Id, i.Id)))
-            .ToArray();
-
-    private static string ItemPath((Guid OrderId, Guid ItemId) line, string action) =>
-        $"/api/staff/orders/{line.OrderId}/items/{line.ItemId}/{action}";
-
-    private static async Task<Dining.BillSummaryResponse> BillAsync(
-        HttpClient staff,
-        Guid sessionId
-    ) => (await staff.GetFromJsonAsync<BillPage>($"/api/staff/sessions/{sessionId}/bill"))!.Summary;
-
-    private static Task<HttpResponseMessage> CloseAsync(
-        HttpClient owner,
-        string closure,
-        Dining.BillSummaryResponse bill
-    ) =>
-        closure switch
-        {
-            "PAID" => PostAsync(
-                owner,
-                $"/api/owner/sessions/{bill.SessionId}/checkout",
-                new
-                {
-                    expectedBillVersion = bill.BillVersion,
-                    confirmedTotalCents = bill.TotalAmountCents,
-                }
-            ),
-            "NO_SHOW" => PostAsync(
-                owner,
-                $"/api/owner/sessions/{bill.SessionId}/close-no-show",
-                new
-                {
-                    expectedBillVersion = bill.BillVersion,
-                    confirmedTotalCents = bill.TotalAmountCents,
-                    noShowConfirmed = true,
-                }
-            ),
-            _ => PostAsync(
-                owner,
-                $"/api/staff/sessions/{bill.SessionId}/close-void",
-                new
-                {
-                    expectedBillVersion = bill.BillVersion,
-                    confirmedTotalCents = 0,
-                    guestsLeftConfirmed = true,
-                }
-            ),
-        };
-
-    // Collected after the kitchen cancelled one of the two dishes: 12 € due back.
-    private static async Task CollectWithOneDishCancelledAsync(HttpClient owner, Guid sessionId)
-    {
-        var lines = await LinesAsync(owner, sessionId);
-        Assert.Equal(
-            HttpStatusCode.OK,
-            (await PostAsync(owner, ItemPath(lines[0], "cancel"), new { })).StatusCode
-        );
-        Assert.Equal(
-            HttpStatusCode.OK,
-            (await PostAsync(owner, ItemPath(lines[1], "ready"), new { })).StatusCode
-        );
-        Assert.Equal(
-            HttpStatusCode.OK,
-            (await CloseAsync(owner, "PAID", await BillAsync(owner, sessionId))).StatusCode
-        );
-    }
 
     private async Task<DateTime?> RefundedAtAsync(Guid sessionId)
     {
