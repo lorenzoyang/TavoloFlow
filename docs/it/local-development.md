@@ -358,7 +358,7 @@ dotnet user-secrets remove 'Geoapify:ApiKey' --project backend/TavoloFlow.Api
 
 ### Provare il pagamento online (sandbox Stripe)
 
-Il pagamento online usa l’account Stripe di ogni ristorante. In locale basta un account Stripe gratuito: la sua **sandbox** non muove soldi veri. Nella dashboard della sandbox apri **Developers → API keys → Create restricted key**, imposta Write su Checkout Sessions, Payment Intents, Charges and Refunds e Webhook Endpoints e lascia None per il resto. La chiave inizia con `rk_test_`.
+Il pagamento online usa l’account Stripe di ogni ristorante. In locale basta un account Stripe gratuito: la sua **sandbox** non muove soldi veri. Nella dashboard della sandbox apri **Chiavi API → Crea chiave privata**, scegli l’uso per la tua integrazione e poi **Autorizzazioni personalizzate**, imposta Write su Checkout Sessions, Payment Intents, Charges and Refunds e Webhook Endpoints e lascia None per il resto. La chiave inizia con `rk_test_`.
 
 Come amministratore, nella pagina del ristorante di sviluppo apri **«Pagamento online» → «Collega»** e incolla la chiave. La sezione mostra «Collegato · modalità test» e, per il webhook, «Non creato»: è normale, perché Stripe non può raggiungere `localhost`. Il ristorante deve avere gli ordini online attivi, come in «Provare gli ordini online». Poi, come titolare, in **Impostazioni ordini online → Pagamento** scegli **«Entrambi»** e tocca **«Salva pagamento»**.
 

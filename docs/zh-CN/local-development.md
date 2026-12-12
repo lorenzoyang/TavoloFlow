@@ -358,7 +358,7 @@ dotnet user-secrets remove 'Geoapify:ApiKey' --project backend/TavoloFlow.Api
 
 ### 试用在线付款（Stripe 沙盒）
 
-在线付款使用每家餐厅自己的 Stripe 账户。在本地有一个免费的 Stripe 账户就够了：它的**沙盒**不会动真钱。在沙盒后台打开 **Developers → API keys → Create restricted key**，把 Checkout Sessions、Payment Intents、Charges and Refunds 和 Webhook Endpoints 设为 Write，其余保持 None。密钥以 `rk_test_` 开头。
+在线付款使用每家餐厅自己的 Stripe 账户。在本地有一个免费的 Stripe 账户就够了：它的**沙盒**不会动真钱。在沙盒后台打开 **API 密钥 → 创建私密密钥**，选「构建您自己的集成」，再选「自定义权限」，把 Checkout Sessions、Payment Intents、Charges and Refunds 和 Webhook Endpoints 设为 Write，其余保持 None。密钥以 `rk_test_` 开头。
 
 以管理员身份，在开发餐厅的详情页打开 **「在线付款」→「连接」**，粘贴密钥。分区显示「已连接 · 测试模式」，付款通知一栏显示「未创建」：这是正常的，因为 Stripe 访问不到 `localhost`。餐厅要先开通线上点单，见「试用线上点单」。然后以店主身份，在 **线上点单设置 →「付款方式」** 里选 **「两者都可」**，点 **「保存付款方式」**。
 

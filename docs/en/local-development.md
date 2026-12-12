@@ -358,7 +358,7 @@ dotnet user-secrets remove 'Geoapify:ApiKey' --project backend/TavoloFlow.Api
 
 ### Trying online payment (Stripe sandbox)
 
-Online payment uses each restaurant's own Stripe account. Locally a free Stripe account is enough: its **sandbox** moves no real money. In the sandbox Dashboard open **Developers → API keys → Create restricted key**, set Checkout Sessions, Payment Intents, Charges and Refunds and Webhook Endpoints to Write and leave the rest at None. The key starts with `rk_test_`.
+Online payment uses each restaurant's own Stripe account. Locally a free Stripe account is enough: its **sandbox** moves no real money. In the sandbox Dashboard open **API keys → Create secret key**, choose building your own integration and then custom permissions, set Checkout Sessions, Payment Intents, Charges and Refunds and Webhook Endpoints to Write and leave the rest at None. The key starts with `rk_test_`.
 
 As the administrator, on the development restaurant's page open **"Online payment" → "Connect"** and paste the key. The section shows "Connected · test mode" and, for the webhook, "Not created": that is expected, because Stripe cannot reach `localhost`. The restaurant needs online ordering on, as in "Trying online ordering". Then, as the owner, in **Online ordering settings → Payment** choose **"Both"** and tap **"Save payment"**.
 

@@ -208,7 +208,9 @@ return `BILL_LIMIT_REACHED`; an existing intent still recovers before first-subm
 
 Carts use tab-local sessionStorage keyed by `tavoloflow:cart:{restaurantId}:{tableId}` and retain
 the observed visit (null before opening). Same item, same options and trimmed remark merge;
-differing options or remarks stay separate. Carts are version 3: each line keeps a snapshot of its
+differing options or remarks stay separate. In the cart (QR, online and staff), a line without a note
+shows a small "Add note" link that opens and focuses its field; a field left empty folds back into the
+link, and a line with a note always shows its field. Carts are version 3: each line keeps a snapshot of its
 dish (including its nullable sale price) and its chosen options (id, group id, names, delta), refreshed
 with the dish before review; other versions are discarded as damaged; a choice that no
 longer fits stops the review (`CartError("options")`) and the line asks to be removed and added

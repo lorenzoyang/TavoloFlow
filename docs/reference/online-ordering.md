@@ -93,7 +93,10 @@ flat list for earlier pages. Both fields are null when scheduling is off. When s
 ordering is closed or no time qualifies, the lists are empty. Times fall on local quarter hours
 before each slot's exclusive end, meet the minimum notice and allow at least 10 minutes of
 preparation in the same slot. The calendar skips nonexistent wall times and uses the first
-occurrence of repeated times.
+occurrence of repeated times. Checkout's time selector shows a slot whole up to twelve times;
+a longer one shows its first eight and "More times (until 22:15)", which reveals the rest and moves
+the focus to the first time it revealed, and a slot whose chosen time lies further on stays whole
+(`shownPickupTimes`).
 
 A pickup submission can set `requestedPickupAt` to one of these times. The server validates it
 against the current range, hours and notice after checking for a duplicate. A stale or disabled option returns
@@ -332,9 +335,11 @@ both (a prepaid reservation, or an unpriced delivery). Before a delivery fee is 
 still counts as payable online, since the button asks for the fee first. No method left is the
 `onlinePaymentNeedsFee` reason above the button: complete the address and calculate again (`UNKNOWN`) or
 delivery cannot be ordered (the restaurant confirms fees), both with "Switch to pickup" and the phone.
-Online shows the hold terms right above the button, which reads "Pay X €": the amount is held now and
-charged only when the restaurant accepts, a rejection or no answer within ten minutes releases it, and
-an accepted order not collected is not refunded. Test mode adds "Test mode: no real charge".
+Online says right above the button, which reads "Pay X €", that the amount is held now and charged
+only if the restaurant accepts. The rest of the hold's terms sit under the payment choice while online
+is the method: if the restaurant does not accept (a rejection, or no answer within ten minutes), the hold
+is released; once accepted, an order not collected (for a delivery, refused or with nobody to receive
+it) is not refunded. Test mode adds "Test mode: no real charge".
 
 **Submission.** The body adds `paymentMethod` (`OFFLINE` or `ONLINE`; left out means `OFFLINE`, so pages
 loaded before online payment still order where offline is allowed) and `language` (`zh`, `it` or `en`,
@@ -918,8 +923,8 @@ what is still missing. A `DELIVERY_MIN_ORDER` refusal frees the intent, says the
 minimum and rereads the menu.
 
 The delivery details under the address (`DeliveryDetails`) show, without automatic quotes, the price
-list ("within 3 km € 2.00", free bands as "free", and "no delivery beyond" the farthest band,
-`formatKm`) and a line saying the restaurant confirms the fee from the road distance, which the status
+list ("within 3 km € 2.00", free bands as "free", a band with a free-delivery threshold followed by
+"free delivery from € 40.00", and "no delivery beyond" the farthest band, `formatKm`) and a line saying the restaurant confirms the fee from the road distance, which the status
 page shows after acceptance; then the restaurant's note in the customer's language (falling back to
 the default language, then Italian, Chinese and English; `deliveryNote` in `state.ts`); and, whenever
 automatic quotes apply or a quote is shown, "Powered by Geoapify · © OpenStreetMap contributors",
