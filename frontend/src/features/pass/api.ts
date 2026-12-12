@@ -9,6 +9,8 @@ export type PassItem = Names &
   SessionNaming & {
     id: string;
     orderId: string;
+    // The whole order's status: NEW while any of its dishes is still in the kitchen.
+    orderStatus: "NEW" | "PROCESSED";
     sessionId: string;
     defaultLanguage: Language;
     itemCode: string | null;

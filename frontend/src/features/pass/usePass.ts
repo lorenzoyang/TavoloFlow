@@ -19,7 +19,7 @@ import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { uniqueBy } from "@/lib/utils";
 import { markServed, passKey, readPass, type PassItem, type PassPage } from "./api";
 import { passMessages } from "./messages";
-import { groupByTable } from "./state";
+import { passSections, type PassTable } from "./state";
 
 // Codes meaning another device or a closure got there first: the list, not this tap, is the truth.
 const settled = new Set([
@@ -30,7 +30,8 @@ const settled = new Set([
 ]);
 
 // The pass screen: polls the dishes that are ready but not yet served, chimes when a new one is ready
-// and marks a dish served. Serving is harmless to repeat, so it persists no pending marker.
+// and marks a dish served, or a whole online order handed over. Serving is harmless to repeat, so it
+// persists no pending marker.
 export function usePass(account: CurrentAccount) {
   const client = useQueryClient();
   const language = useStaffLanguage();
@@ -77,6 +78,22 @@ export function usePass(account: CurrentAccount) {
   const ops = useOperations();
 
   const refresh = useCallback(() => client.invalidateQueries({ queryKey: key }), [client, key]);
+
+  // Takes served dishes out of the cached list, after stopping older reads that could still hold them.
+  async function removeServed(ids: readonly string[]) {
+    await client.cancelQueries({ queryKey: key });
+    client.setQueryData<InfiniteData<PassPage>>(key, (data) =>
+      data
+        ? {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              items: page.items.filter((i) => !ids.includes(i.id)),
+            })),
+          }
+        : data,
+    );
+  }
 
   useEffect(() => {
     // Late write responses are discarded on lifecycle changes; the refreshed list shows what happened.
@@ -127,20 +144,8 @@ export function usePass(account: CurrentAccount) {
     try {
       await markServed(item, withTimeout(op.signal));
       if (!current()) return;
-      // Stop older list reads that could still contain the dish before removing it.
-      await client.cancelQueries({ queryKey: key });
+      await removeServed([item.id]);
       if (!current()) return;
-      client.setQueryData<InfiniteData<PassPage>>(key, (data) =>
-        data
-          ? {
-              ...data,
-              pages: data.pages.map((page) => ({
-                ...page,
-                items: page.items.filter((i) => i.id !== item.id),
-              })),
-            }
-          : data,
-      );
       setError("");
       setNotice(m.done(label));
       void refresh();
@@ -159,6 +164,43 @@ export function usePass(account: CurrentAccount) {
     }
   }
 
+  // An online order leaves as one bag: each of its waiting dishes is marked served in turn, through the
+  // same conditional write as a single dish, and only once none of its dishes is still in the kitchen.
+  // A dish another device or a closure already settled is skipped; any other failure stops the round,
+  // and the refreshed list shows what is left, to tap again.
+  async function handOver(table: PassTable) {
+    if (!fresh || table.cooking || table.channel === "DINE_IN" || !sameAccount()) return;
+    const op = ops.start(table.sessionId);
+    if (!op) return;
+    const current = () => op.isCurrent() && sameAccount();
+    const label = sessionTitle(table, language);
+    const served: string[] = [];
+    setBusy((ids) => [...ids, table.sessionId]);
+    try {
+      for (const item of table.items) {
+        try {
+          await markServed(item, withTimeout(op.signal));
+          served.push(item.id);
+        } catch (e) {
+          if (!(e instanceof ApiError && settled.has(e.code))) throw e;
+        }
+        if (!current()) return;
+      }
+      await removeServed(table.items.map((item) => item.id));
+      if (!current()) return;
+      setError("");
+      setNotice(served.length > 0 ? m.handedOver(label, table.channel) : m.handoverSettled(label));
+      void refresh();
+    } catch (e) {
+      if (!current()) return;
+      setNotice("");
+      setError(errorMessage(e, m.handoverUnknown(label), language));
+      void refresh();
+    } finally {
+      if (op.finish()) setBusy((ids) => ids.filter((id) => id !== table.sessionId));
+    }
+  }
+
   const items = uniqueBy(
     (query.data?.pages ?? []).flatMap((page) => page.items),
     (item) => item.id,
@@ -167,7 +209,7 @@ export function usePass(account: CurrentAccount) {
     query,
     head,
     items,
-    tables: groupByTable(items),
+    sections: passSections(items),
     fresh,
     stalled,
     view,
@@ -175,6 +217,7 @@ export function usePass(account: CurrentAccount) {
     error,
     busy,
     serve,
+    handOver,
     refresh,
     ...sound,
   };
