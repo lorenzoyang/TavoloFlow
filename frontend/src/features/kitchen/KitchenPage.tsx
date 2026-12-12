@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import type { CurrentAccount } from "@/features/accounts/api";
 import type { OrderLine } from "@/features/orders/api";
-import { formatMoney, shortId } from "@/lib/format";
+import { shortId } from "@/lib/format";
 import { displayName } from "@/lib/language";
 import { sessionText } from "@/lib/session-label";
 import { staffMessages } from "@/lib/staff-messages";
@@ -226,7 +226,6 @@ function KitchenContent({ account }: { account: CurrentAccount }) {
           confirmation &&
           m.cancelHint(
             `${displayName(confirmation.item, confirmation.order.defaultLanguage, language).text} ×${confirmation.item.quantity}`,
-            formatMoney(confirmation.item.unitPriceCents * confirmation.item.quantity, language),
           )
         }
         confirmLabel={m.confirmCancel}

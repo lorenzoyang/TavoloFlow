@@ -8,7 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { OrderLine } from "@/features/orders/api";
-import { formatDateTime, formatMoney, formatTime, shortId } from "@/lib/format";
+import { formatTime } from "@/lib/format";
 import { displayName } from "@/lib/language";
 import { optionSummary } from "@/lib/options";
 import { sessionDetail, sessionTitle } from "@/lib/session-label";
@@ -182,7 +182,8 @@ export function DishCard({ group, controls }: { group: DishGroup; controls: Line
   );
 }
 
-// Keep every line in its original position until the whole ticket is processed.
+// Keep every line in its original position until the whole ticket is processed. The kitchen sees what to
+// make and when: no amounts, no order IDs, times to the minute.
 export function OrderTicket({ order, controls }: { order: KitchenOrder; controls: LineControls }) {
   const language = useStaffLanguage();
   const m = kitchenMessages[language];
@@ -202,7 +203,7 @@ export function OrderTicket({ order, controls }: { order: KitchenOrder; controls
             <SessionName session={order} />
           </h2>
           <p className="text-sm text-muted-foreground">
-            {m.orderedAt(formatTime(order.createdAt, language))} · #{shortId(order.id)}
+            {m.orderedAt(formatTime(order.createdAt, language))}
           </p>
           <p className="mt-1 text-sm font-medium">{m.itemsWaiting(waiting, order.items.length)}</p>
         </div>
@@ -240,9 +241,14 @@ export function OrderTicket({ order, controls }: { order: KitchenOrder; controls
                   )}
                   {name.text} ×{line.quantity}
                 </p>
+                {/* A full card adds the time to the state; a compact line keeps the state alone. */}
                 {line.status !== "NEW" && (
-                  <span className="shrink-0 text-sm text-muted-foreground">
-                    {m.item[line.status]}
+                  <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
+                    {!compact && line.status === "READY" && line.readyAt
+                      ? m.readyAt(formatTime(line.readyAt, language))
+                      : !compact && line.status === "CANCELLED" && line.cancelledAt
+                        ? m.cancelledAt(formatTime(line.cancelledAt, language))
+                        : m.item[line.status]}
                   </span>
                 )}
               </div>
@@ -257,29 +263,15 @@ export function OrderTicket({ order, controls }: { order: KitchenOrder; controls
                   {optionSummary(line.options, order.defaultLanguage, language)}
                 </p>
               )}
-              {!compact && (
-                <>
-                  {line.remark && (
-                    <p
-                      className={cn(
-                        "rounded-lg px-2.5 py-1.5 font-medium whitespace-pre-wrap wrap-break-word",
-                        line.status === "NEW" ? "bg-warning/20" : "bg-secondary",
-                      )}
-                    >
-                      {c.remark(line.remark)}
-                    </p>
+              {!compact && line.remark && (
+                <p
+                  className={cn(
+                    "rounded-lg px-2.5 py-1.5 font-medium whitespace-pre-wrap wrap-break-word",
+                    line.status === "NEW" ? "bg-warning/20" : "bg-secondary",
                   )}
-                  {line.readyAt && (
-                    <p className="text-xs text-muted-foreground">
-                      {m.readyAt(formatDateTime(line.readyAt, language))}
-                    </p>
-                  )}
-                  {line.cancelledAt && (
-                    <p className="text-xs text-muted-foreground">
-                      {m.cancelledAt(formatDateTime(line.cancelledAt, language))}
-                    </p>
-                  )}
-                </>
+                >
+                  {c.remark(line.remark)}
+                </p>
               )}
               {line.status === "NEW" && (
                 <div className="flex gap-2">
@@ -290,16 +282,10 @@ export function OrderTicket({ order, controls }: { order: KitchenOrder; controls
           );
         })}
       </ul>
-      {order.status === "PROCESSED" && (
-        <div className="space-y-1 text-sm text-muted-foreground">
-          <p>
-            {m.amounts(
-              formatMoney(order.totalAmountCents, language),
-              formatMoney(order.payableAmountCents, language),
-            )}
-          </p>
-          {order.processedAt && <p>{m.processedAt(formatDateTime(order.processedAt, language))}</p>}
-        </div>
+      {order.status === "PROCESSED" && order.processedAt && (
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {m.processedAt(formatTime(order.processedAt, language))}
+        </p>
       )}
     </article>
   );
