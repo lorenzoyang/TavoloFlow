@@ -83,7 +83,7 @@ const zh = {
   changed: "账单已变化，原确认已失效。请返回账单，核对最新金额后重新确认。",
   checkedPaid: "已核对桌号和金额，并完成线下收款",
   checkedZero: "顾客已离桌",
-  historyHint: "已关闭账单只读，内容来自本轮用餐和下单快照。",
+  historyHint: "已关闭的账单只读，订单保持下单时的内容。",
   refreshHistoryDetail: "刷新历史详情",
   // Closure feedback.
   closedNotice: (table: string, reason: string, amount: string) =>
@@ -199,10 +199,10 @@ const zh = {
   },
   // History.
   historyTitle: "历史账单",
-  historyDescription: "默认查看餐厅当天关闭的用餐。按关桌日期查询，保留原始账单快照。",
+  historyDescription: "默认显示当天关闭的账单，可按关闭日期查询；账单保持关闭时的内容。",
   refreshHistory: "刷新历史列表",
-  fromDate: "关桌起始日期",
-  toDate: "关桌结束日期",
+  fromDate: "关闭日期从",
+  toDate: "关闭日期到",
   tableLabel: "历史桌号（精确匹配）",
   closeReason: "关闭原因",
   all: "全部",
@@ -213,9 +213,9 @@ const zh = {
   historyDetailOf: (table: string) => `${table} · 历史详情`,
   loadingHistory: "正在读取历史账单…",
   historySummary: (from: string, to: string, zone: string, total: number, shown: number) =>
-    `${from} 至 ${to} · ${zone} · 共 ${total} 笔用餐 · 已显示 ${shown} 笔`,
+    `${from} 至 ${to} · ${zone} · 共 ${total} 笔账单 · 已显示 ${shown} 笔`,
   noHistory: "该筛选范围内没有已关闭账单。",
-  closedAt: (time: string) => `关桌：${time}`,
+  closedAt: (time: string) => `关闭：${time}`,
   loadMoreHistory: "加载更多历史账单",
 };
 
@@ -421,7 +421,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     },
     historyTitle: "Storico conti",
     historyDescription:
-      "Mostra le visite chiuse oggi. Cerca per data di chiusura; i conti restano come al momento della chiusura.",
+      "Mostra i conti chiusi oggi. Cerca per data di chiusura; i conti restano come al momento della chiusura.",
     refreshHistory: "Aggiorna storico",
     fromDate: "Chiusura dal",
     toDate: "Chiusura al",
@@ -435,7 +435,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     historyDetailOf: (table) => `${table} · dettaglio`,
     loadingHistory: "Caricamento dello storico…",
     historySummary: (from, to, zone, total, shown) =>
-      `Dal ${from} al ${to} · ${zone} · ${plural(total, "visita", "visite")} · ${shown} visualizzate`,
+      `Dal ${from} al ${to} · ${zone} · ${plural(total, "conto", "conti")} · ${shown} visualizzati`,
     noHistory: "Nessun conto chiuso con questi filtri.",
     closedAt: (time) => `Chiuso: ${time}`,
     loadMoreHistory: "Carica altri conti",
@@ -629,7 +629,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     },
     historyTitle: "Bill history",
     historyDescription:
-      "Shows visits closed today. Search by closing date; bills stay as they were when closed.",
+      "Shows bills closed today. Search by closing date; bills stay as they were when closed.",
     refreshHistory: "Refresh history",
     fromDate: "Closed from",
     toDate: "Closed to",
@@ -643,7 +643,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     historyDetailOf: (table) => `${table} · details`,
     loadingHistory: "Loading history…",
     historySummary: (from, to, zone, total, shown) =>
-      `${from} to ${to} · ${zone} · ${plural(total, "visit", "visits")} · ${shown} shown`,
+      `${from} to ${to} · ${zone} · ${plural(total, "bill", "bills")} · ${shown} shown`,
     noHistory: "No closed bills match these filters.",
     closedAt: (time) => `Closed: ${time}`,
     loadMoreHistory: "Load more bills",
