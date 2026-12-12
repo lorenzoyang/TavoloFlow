@@ -23,7 +23,7 @@ import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
 import type { OnlineActiveOrder, OnlinePendingPage, OnlinePendingRequest } from "./api";
-import { ContactActions, DeliveryAddress } from "./DeliveryAddress";
+import { CallIcon, ContactActions, DeliveryAddress, RouteIcon } from "./DeliveryAddress";
 import { pickupMessages } from "./pickup-messages";
 import { onlineOrdersMessages } from "./messages";
 import {
@@ -104,49 +104,50 @@ function PendingCard({
   const fee = quoted ?? (tier ? deliveryFeeForTier(tier, due) : null);
   const amountTooLarge = fee !== null && !deliveryFeeFits(request.itemsTotalCents, fee);
   const tierLabelId = `delivery-tier-${request.id}`;
+  // What was ordered comes right after who and how long, the contact being only a small icon: staff
+  // decide from the dishes and the times, and call only when in doubt.
   return (
     <article className="space-y-3 rounded-2xl border bg-card p-4 shadow-xs">
-      <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <header className="space-y-1">
+        <div className="flex items-start justify-between gap-3">
           <h3 className="flex items-center gap-2 text-2xl font-bold">
             <span className="tabular-nums">#{request.number}</span>
             <Badge variant="secondary">{m.fulfillment[request.fulfillment]}</Badge>
             {request.paid && <Badge variant="success">{m.paid}</Badge>}
           </h3>
-          {request.customerName && (
-            <p className="text-lg font-medium wrap-break-word">{request.customerName}</p>
-          )}
-          {request.customerPhone && (
-            <p className="text-sm text-muted-foreground tabular-nums">
-              {formatPhone(request.customerPhone)}
+          <div className="shrink-0 text-right text-sm">
+            <p className="text-muted-foreground">{m.waited(times.waitedMinutes)}</p>
+            <p
+              className={cn(
+                "font-semibold tabular-nums",
+                times.remainingSeconds < URGENT_SECONDS && "text-destructive",
+              )}
+            >
+              {m.remaining(formatCountdown(times.remainingSeconds))}
             </p>
-          )}
+          </div>
         </div>
-        <div className="shrink-0 text-right text-sm">
-          <p className="text-muted-foreground">{m.waited(times.waitedMinutes)}</p>
-          <p
-            className={cn(
-              "font-semibold tabular-nums",
-              times.remainingSeconds < URGENT_SECONDS && "text-destructive",
-            )}
-          >
-            {m.remaining(formatCountdown(times.remainingSeconds))}
-          </p>
-        </div>
+        {(request.customerName || request.customerPhone) && (
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              {request.customerName && (
+                <p className="text-lg font-medium wrap-break-word">{request.customerName}</p>
+              )}
+              {request.customerPhone && (
+                <p className="text-sm text-muted-foreground tabular-nums">
+                  {formatPhone(request.customerPhone)}
+                </p>
+              )}
+            </div>
+            {request.customerPhone && <CallIcon phone={request.customerPhone} />}
+          </div>
+        )}
       </header>
       {reservation && (
         <p className="text-base font-semibold tabular-nums">
           {pickup.appointment(formatPickupDateTime(reservation, language))}
         </p>
       )}
-      {delivery && request.deliveryAddress && (
-        <DeliveryAddress address={request.deliveryAddress} notes={request.deliveryNotes} />
-      )}
-      <ContactActions
-        phone={request.customerPhone}
-        address={delivery ? request.deliveryAddress : null}
-        origin={origin}
-      />
       <ul className="divide-y border-y">
         {request.items.map((line, index) => {
           const name = displayName(line, request.defaultLanguage, language);
@@ -201,6 +202,14 @@ function PendingCard({
       <div className="space-y-2">
         {delivery && (
           <div className="space-y-2">
+            {/* The address decides the band, so it sits right above the band choice. */}
+            {request.deliveryAddress && (
+              <DeliveryAddress
+                address={request.deliveryAddress}
+                notes={request.deliveryNotes}
+                action={<RouteIcon address={request.deliveryAddress} origin={origin} />}
+              />
+            )}
             {quoted !== null ? (
               <p className="text-sm font-medium">
                 {m.quotedFee(
@@ -273,16 +282,27 @@ function PendingCard({
         {model.notice?.requestId === request.id && (
           <Notice tone={model.notice.tone}>{model.notice.text}</Notice>
         )}
-        {/* The times stay disabled until a band is picked: say so where they are. */}
-        <p className="text-sm font-medium">
-          {!delivery
-            ? reservation
-              ? pickup.prepChoice
-              : m.acceptWith
-            : quoted === null && tiers.length > 0 && fee === null
-              ? m.acceptAfterBand
-              : m.acceptWithDelivery}
-        </p>
+        {/* The times stay disabled until a band is picked: say so where they are. Rejecting, the other
+            way out, sits beside it as a secondary action that opens a confirmation. */}
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 text-sm font-medium">
+            {!delivery
+              ? reservation
+                ? pickup.prepChoice
+                : m.acceptWith
+              : quoted === null && tiers.length > 0 && fee === null
+                ? m.acceptAfterBand
+                : m.acceptWithDelivery}
+          </p>
+          <Button
+            variant="outline"
+            className="shrink-0 text-destructive hover:text-destructive"
+            disabled={disabled}
+            onClick={() => onReject(request)}
+          >
+            {m.reject}
+          </Button>
+        </div>
         {reservation && !PICKUP_MINUTES.some(minutesFit) && (
           <Notice tone="warning">{pickup.noPrepOptions}</Notice>
         )}
@@ -322,14 +342,6 @@ function PendingCard({
             );
           })}
         </div>
-        <Button
-          variant="outline"
-          className="w-full text-destructive hover:text-destructive"
-          disabled={disabled}
-          onClick={() => onReject(request)}
-        >
-          {m.reject}
-        </Button>
       </div>
     </article>
   );
