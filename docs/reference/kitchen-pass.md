@@ -8,8 +8,8 @@ Writes require Store CSRF. Paused service, tables or ordering do not block exist
 
 Each line is NEW, READY or CANCELLED. The only kitchen transitions are NEW → READY and NEW → CANCELLED,
 for the entire quantity on that line. Neither role can cancel READY, undo a terminal state or process
-a partial quantity. Cancellation requires human confirmation of table, dish, quantity and removed
-amount, with a prompt to check with the kitchen; no reason is stored.
+a partial quantity. Cancellation requires human confirmation of table, dish and quantity, saying the
+dish leaves the bill, with a prompt to check with the kitchen; no reason is stored.
 
 An order remains NEW while any line is NEW, then becomes PROCESSED. `processedAt` is the latest terminal
 line timestamp. Original snapshots, quantities and order total never change; payable amount excludes
@@ -37,6 +37,12 @@ While any line is NEW, terminal lines remain compactly in original position. The
 moves the order to Processed, where full details remain visible. There is no separate cancelled tab or
 whole-order action. Kitchen requests 100 orders per page; if more remain, Dishes warns that totals are
 incomplete and offers load-more.
+
+Kitchen cards show no prices, amounts or order IDs: the kitchen needs the dishes, the session name and
+the times, and the bill lives on the bills page. Times are hours and minutes. A terminal line's state
+carries its time ("Ready 10:24", "Cancelled 10:24"), and a processed card ends with "Processed 10:24".
+A pending-action notice still names the order and line IDs, because it is the reference for checking the
+result in history.
 
 ### Category screens
 
@@ -98,18 +104,35 @@ give `SESSION_CLOSED`. A cancelling bill version at its limit gives `BILL_LIMIT_
 
 The pass lists READY lines with null `servedAt` in ACTIVE visits, grouped by visit in the UI. Visits
 sort by their earliest waiting line, and lines by ready time/ID. Waits of at least five minutes receive
-a warning color without changing order. The entry is on Home for OWNER and STAFF, outside primary tabs.
+a warning color without changing order. STAFF reach it from the tabs and OWNER from Home.
+
+The page has two sections in that order: tables (dine-in) and pickup & delivery (online). Their headings
+show only while the restaurant offers both services; otherwise the single section keeps its heading for
+screen readers, and the page description names only the service it has. A table card keeps one "Served"
+button per dish, because dishes go to the table as they are ready. An online card lists its dishes without
+per-dish buttons and offers one button for the whole order, "Handed to customer" for pickup or "Handed
+to rider" for delivery. While the order still has a dish in the kitchen (`orderStatus` is `NEW`) the button
+is disabled and the card says the other dishes are still cooking, because an online order leaves the
+restaurant at once.
 
 | Method and path                                     | Input                                  | Success                                            |
 | --------------------------------------------------- | -------------------------------------- | -------------------------------------------------- |
 | `GET /api/staff/pass`                               | cursor, limit 50/max 100 (UI uses 100) | `{ items, nextCursor, totalCount, latestReadyAt }` |
 | `POST /api/staff/orders/{id}/items/{itemId}/served` | No business fields                     | The updated pass item                              |
 
-Pass items contain `id`, `orderId`, `sessionId`, `channel`, `tableLabel`, `online` (as in the kitchen),
+Pass items contain `id`, `orderId`, `orderStatus` (`NEW` while any line of the order is still in the
+kitchen, otherwise `PROCESSED`), `sessionId`, `channel`, `tableLabel`, `online` (as in the kitchen),
 `defaultLanguage`, `itemCode`, three names, `quantity`, `remark`, the `options` snapshot, `readyAt` and
 nullable `servedAt`. They contain no prices or request IDs. The explicit "served" action means
-handed to the guest or pickup customer, and for a delivery order handed to the rider; the button keeps
-its wording in every channel. Closure can also write this field without a handover.
+handed to the guest or pickup customer, and for a delivery order handed to the rider. Closure can also
+write this field without a handover.
+
+The online handover has no endpoint of its own: the page calls the served endpoint for each of the order's
+lines in turn. A line another device or a closure already settled (`ORDER_ITEM_CHANGED`,
+`ORDER_ITEM_NOT_FOUND`, `SESSION_CLOSED`, `SESSION_NOT_FOUND`) is skipped; any other failure stops the
+sequence, shows its error (or that the result is unconfirmed when the answer was lost) and refreshes the
+list, so the lines still listed show what remains and a human taps again. Like a single served write it
+persists no marker.
 The list uses ascending `(readyAt, id)` keyset paging with tenant-bound cursors. Rows, count and
 watermark come from one Repeatable Read snapshot. `latestReadyAt` is the restaurant-wide maximum ready
 time of waiting READY lines; closure stamping keeps closed work out of that partial waiting index.

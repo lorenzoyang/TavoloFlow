@@ -1151,27 +1151,34 @@ gets `ONLINE_REQUEST_CHANGED`, and the pending list itself shows whether a lost 
 With online ordering on, `StaffLayout` mounts `OnlinePendingBanner` for signed-in staff. It polls
 `GET /api/staff/online/pending` every 10 seconds while the page is visible and online (store key
 `["online-pending", restaurantId, userId]`, shared with the online orders page) and, while requests
-wait, shows one sticky line above every staff page: "N online orders to accept · View", or a warning
-once the 20-request cap stops customers. Paid requests are counted in a `success` pill beside the line
+wait, shows one sticky line above every staff page: "N to accept · View" ("N 单待接"), or a warning
+once the 20-request cap stops customers ("N to accept: customers can't order"). The text wraps instead
+of being cut, so no language loses its key word at 360px. Paid requests are counted in a `success` pill beside the line
 ("2 paid"), because green text on the saffron bar lacks contrast. On the online orders page itself it drops "View". It rings `onlineRing` (low-high pairs, unlike the kitchen's
 rising pair and the pass's three beeps), or `onlineRingTwice` (the same ring twice) while any waiting request is paid, every 3 seconds while the newest list is under 30 seconds old,
 has someone waiting and the shared `syncIsFresh` rule passes (no failed read, visible and online,
 and refreshed since resume). A failed, stale or paused view stops the ringing; cached counts remain
 visible without a separate unsynchronized state. There is no mute or device switch: `useAlertSound(null, …)` is always on, and the kitchen's sound switch does not
 touch it. The banner stays mounted at zero, so the first tap anywhere unlocks the browser's audio;
-until then it says "tap the page to turn on the ringing".
+until then it says "tap the page to turn on the ringing". The kitchen and pass pages show their own
+sound notice when audio is blocked or unsupported (marked `data-sound-prompt`), and the banner hides
+its tap line while such a notice is on the page (`:root:has([data-sound-prompt])`), so a screen asks
+for one tap only once. With the kitchen or pass sound switched off on the device their notice is absent
+and the banner's line returns, because the online ringing cannot be muted.
 
 ### Online orders page
 
-`/staff/online` (the last tab, so without a back link) lists the pending requests, each with its
-number, fulfillment badge, name and phone, for delivery the address with the doorbell notes as text,
-then "Call" and, for delivery, "Route" side by side (`ContactActions`, outlined in the restaurant's
-primary colour): the route is the driving route from the restaurant's coordinates (`routeUrl`, the
-customer's own text as destination, so Google Maps shows the road distance that decides the band) or,
-without coordinates, "Open in Maps", a plain search (`mapsUrl`); then waited and remaining time on the
-server's clock
-(`requestTimes`, red under three minutes), the lines with options and remarks, and the subtotal; with a
-coupon, its line and discount, and for pickup the amount to collect. One tap on 10, 20, 30 or 45
+`/staff/online` (the last tab, so without a back link) lists the pending requests. Each card starts
+with its number, fulfillment and paid badges, and the waited and remaining time on the server's clock
+(`requestTimes`, red under three minutes); then the name and phone as text, with a 44px call icon
+button beside them (`CallIcon`, outlined in the restaurant's primary colour, labelled "Call
++39 …" for screen readers); a reservation's requested time; the lines with options and remarks, and
+the subtotal; with a coupon, its line and discount, and for pickup the amount to collect. A delivery
+then shows the address with the doorbell notes as text and a route icon button beside it (`RouteIcon`):
+the driving route from the restaurant's coordinates (`routeUrl`, the customer's own text as
+destination, so Google Maps shows the road distance that decides the band) or, without coordinates, a
+plain search (`mapsUrl`, labelled "Open in Maps"), right above the band choice it decides. The line
+that says how to accept carries a small outlined red "Reject" button on its right. One tap on 10, 20, 30 or 45
 minutes accepts an immediate pickup. A reservation shows the requested date and time and offers only
 the preparation times that still fit. A quoted delivery shows "delivery fee X · about Y km · quoted to the
 customer", with no band to pick and its times enabled at once. Any other delivery first takes a band,
@@ -1192,7 +1199,8 @@ pending, active, kitchen, pass and bills views, and an unknown result says to ch
 Below, the In progress list shows each accepted order's number, name, estimated or agreed time, the
 amount to collect (with the delivery fee it includes, while it counts, and a "coupon taken off" line)
 or "Paid online X €",
-phone, delivery address, the same call and map buttons (a plain search)
+phone, delivery address, "Call" and "Open in Maps" as labelled buttons side by side (`ContactActions`,
+a plain search, also used by the bills page)
 and progress (cooking, ready or all cancelled): the only place STAFF see an accepted customer's
 phone and address, and what a rider collects, since the kitchen and pass never show them and STAFF have
 no bills page. Before preparation, a reservation shows its kitchen start time. The card offers a

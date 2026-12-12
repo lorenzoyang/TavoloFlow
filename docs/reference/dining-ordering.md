@@ -75,6 +75,17 @@ the shared bill summary's `sessionId`. Opening returns that full summary under `
 Floor entrance data, tables and aggregates come from one Repeatable Read snapshot.
 The Floor switch pauses new guest QR submissions across the restaurant. Staff can still take
 orders for an open table, and guests can still browse and read previously submitted table orders.
+Turning it off asks first in a `ConfirmDialog` (it stops every table at once); turning it on applies
+at once. The write sends the target value (`{ enabled }`), so a state changed meanwhile on another device
+is never flipped the wrong way. While paused, the switch card takes the warning colours and says in bold
+that QR ordering is paused and staff take the orders.
+
+Each Floor tile puts the table label alone on its first line, cut with an ellipsis when it does not fit
+(the full label is in the tile's accessible name and tooltip, and in the opening confirmation and
+detail titles). An open table shows its opening time, then the amount with the count of dishes still in
+the kitchen beside it; a free table shows "Free" with the plus sign. A just-opened table's detail offers
+"Close empty table" as an outlined button below the empty bill, so taking the order stays the one
+primary action.
 
 Joining returns no code. Guest cookies are HttpOnly, Path `/api/public`, fixed 12-hour session tickets
 without sliding renewal. Identity selection, CSRF scope and production cookie policy are shared with
