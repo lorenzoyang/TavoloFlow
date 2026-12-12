@@ -283,8 +283,9 @@ Online payment is built in steps 12–15 of design §17 (`docs/zh-CN/online-orde
 ([staff decisions](#staff-decisions)), releases the holds of orders that did not go ahead, refunds
 what a closed bill no longer charges ([payment settlement](#payment-settlement)) and keeps the Stripe
 connection while payments are pending ([pending payments](accounts-platform.md#pending-payments)).
-Step 15 added the privacy text and the guides; its last part, a full test-mode run on the real domain
-with a demo restaurant, follows the release, and no restaurant connects a live key before it passes.
+Step 15 added the privacy text and the guides, and its last part, a full test-mode run on the real
+domain with a demo restaurant, passed after the release (2026-12-12). No restaurant connects a live key
+before the open points of design §17.11 (accounting, privacy review) are answered.
 Until a restaurant chooses otherwise every restaurant stays `OFFLINE_ONLY`. The platform connects the restaurant's own Stripe account
 ([accounts and platform](accounts-platform.md#stripe-connection)); the OWNER then chooses how
 customers pay for online orders.
