@@ -48,3 +48,12 @@ export function staffManagementRoutes(account: NavAccount): StaffRoute[] {
   // STAFF have Pass as a tab; OWNER's fourth tab is Bill, so Pass stays here for them.
   return [...service, "/staff/pass", "/staff/history", "/staff/settings", "/staff/subscription"];
 }
+
+// Which installation steps fit this device. iPadOS reports a Mac user agent, so a Mac with a touch
+// screen counts as an iPad (no Mac has one).
+export type InstallDevice = "apple" | "android" | "desktop";
+export function installDevice(userAgent: string, maxTouchPoints: number): InstallDevice {
+  if (/iPhone|iPad|iPod/.test(userAgent) || (userAgent.includes("Macintosh") && maxTouchPoints > 1))
+    return "apple";
+  return /Android/.test(userAgent) ? "android" : "desktop";
+}

@@ -1,3 +1,4 @@
+import { installDevice } from "../accounts/state.ts";
 import type { AppScope } from "../accounts/useInstallApp";
 import { pushSupport, isOrderNotification, type PushSupport } from "./state.ts";
 
@@ -10,9 +11,7 @@ export function devicePushSupport(): PushSupport {
     pushManager: "PushManager" in window,
     notification: "Notification" in window,
     secureContext: window.isSecureContext,
-    appleMobile:
-      /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-      (navigator.userAgent.includes("Macintosh") && navigator.maxTouchPoints > 1),
+    appleMobile: installDevice(navigator.userAgent, navigator.maxTouchPoints) === "apple",
     standalone:
       window.matchMedia("(display-mode: standalone)").matches ||
       navigatorWithStandalone.standalone === true,

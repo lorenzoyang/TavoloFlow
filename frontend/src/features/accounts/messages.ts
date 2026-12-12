@@ -56,6 +56,7 @@ const zh = {
     "iPhone / iPad：在 Safari 中点按「分享」（新版位于「⋯」菜单内），选择「添加到主屏幕」。首次从图标打开需要重新登录。",
   installAndroid: "Android：在 Chrome 菜单中选择「添加到主屏幕」或「安装应用」。",
   installDesktop: "电脑：在 Chrome 或 Edge 中点按地址栏的安装图标，或在菜单中选择安装。",
+  installOtherDevices: "其他设备",
   installKitchenSound:
     "厨房提醒声：在 Android 和电脑上从图标打开即可直接播放；iPhone / iPad 仍需先点按一次页面。",
   // Tab labels must stay one short word: the phone tab bar gives each about 70px.
@@ -147,6 +148,7 @@ export const accountMessages: Record<Language, typeof zh> = {
       "Android: nel menu di Chrome scegli «Aggiungi a schermata Home» o «Installa app».",
     installDesktop:
       "Computer: in Chrome o Edge tocca l’icona di installazione nella barra degli indirizzi, oppure scegli Installa dal menu.",
+    installOtherDevices: "Altri dispositivi",
     installKitchenSound:
       "Suoni della cucina: su Android e computer suonano subito aprendo dall’icona; su iPhone / iPad serve ancora un tocco sulla pagina.",
     nav: {
@@ -238,6 +240,7 @@ export const accountMessages: Record<Language, typeof zh> = {
     installAndroid: "Android: in the Chrome menu choose “Add to Home screen” or “Install app”.",
     installDesktop:
       "Computer: in Chrome or Edge tap the install icon in the address bar, or choose Install from the menu.",
+    installOtherDevices: "Other devices",
     installKitchenSound:
       "Kitchen sounds: on Android and computers they play as soon as you open the app from its icon; on iPhone / iPad one tap on the page is still needed.",
     nav: {
