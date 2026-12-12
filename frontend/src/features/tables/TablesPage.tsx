@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, QrCode, RefreshCw, Trash2 } from "lucide-react";
+import { MoreHorizontal, Pencil, Plus, QrCode, RefreshCw, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
@@ -16,6 +16,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -190,28 +198,28 @@ function TablesContent({ account }: { account: CurrentAccount }) {
           description={owner ? m.ownerEmpty : m.staffEmpty}
         />
       )}
-      {/* Columns follow the width left beside the nav rail, so each card keeps room for its three
-          labelled actions on one line. */}
+      {/* One compact row per table. Columns follow the width left beside the nav rail. */}
       <div className="@container">
-        <div className="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
+        <div className="grid gap-2 @2xl:grid-cols-2 @5xl:grid-cols-3">
           {tables?.map((table) => (
             <article
               key={table.id}
               className={cn(
-                "flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4 shadow-xs",
+                "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border bg-card py-1 pr-1 pl-4 shadow-xs",
                 !table.isEnabled && "border-dashed bg-muted/60",
               )}
             >
-              <div className="flex items-start justify-between gap-3">
-                <h2 className="min-w-0 text-xl font-semibold wrap-break-word">
+              <div className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                <h2 className="min-w-0 text-lg font-semibold wrap-break-word">
                   {table.tableLabel}
                 </h2>
                 <Badge variant={table.activeSessionId ? "default" : "outline"}>
                   {table.activeSessionId ? m.dining : m.free}
                 </Badge>
+                {!owner && !table.isEnabled && <Badge variant="outline">{m.disabled}</Badge>}
               </div>
-              {owner ? (
-                <div className="flex items-center gap-3">
+              {owner && (
+                <>
                   <Switch
                     aria-label={m.enable(table.tableLabel)}
                     checked={table.isEnabled}
@@ -221,55 +229,65 @@ function TablesContent({ account }: { account: CurrentAccount }) {
                       mutation.mutate(() => setTableEnabled(table.id, !table.isEnabled));
                     }}
                   />
-                  <span className="text-sm text-muted-foreground">
-                    {table.isEnabled ? m.enabledHint : m.disabledHint}
-                  </span>
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={m.moreActions(table.tableLabel)}
+                        />
+                      }
+                    >
+                      <MoreHorizontal />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-auto min-w-44">
+                      <DropdownMenuItem onClick={() => setQrId(table.id)}>
+                        <QrCode />
+                        {m.qr}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={busy || !!editor}
+                        onClick={() => open({ kind: "rename", table })}
+                      >
+                        <Pencil />
+                        {m.rename}
+                      </DropdownMenuItem>
+                      {/* An open visit blocks deletion; the group's label says why. */}
+                      <DropdownMenuGroup>
+                        <DropdownMenuItem
+                          variant="destructive"
+                          disabled={busy || !!editor || !!table.activeSessionId}
+                          onClick={() => open({ kind: "delete", table })}
+                        >
+                          <Trash2 />
+                          {m.remove}
+                        </DropdownMenuItem>
+                        {table.activeSessionId && (
+                          <DropdownMenuLabel className="max-w-56 font-normal leading-5">
+                            {m.activeHint}
+                          </DropdownMenuLabel>
+                        )}
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </>
+              )}
+              {/* Enabled is the usual state; only a disabled table says what guests can still do. */}
+              {owner && !table.isEnabled && (
+                <p className="basis-full pb-2 text-sm text-muted-foreground">{m.disabledHint}</p>
+              )}
+              {!editor && inline === table.id && (
+                <div className="basis-full pr-3 pb-3">
+                  {mutation.isError ? (
+                    <Notice tone="error">
+                      {errorMessage(mutation.error, m.unknownResult, language)}
+                    </Notice>
+                  ) : (
+                    notice && <Notice tone="success">{notice}</Notice>
+                  )}
                 </div>
-              ) : (
-                <Badge variant={table.isEnabled ? "secondary" : "outline"}>
-                  {table.isEnabled ? m.enabled : m.disabled}
-                </Badge>
               )}
-              {owner && (
-                // Each button fills a third of the row, so slimmer padding only gives the label room
-                // and keeps one-word labels on one line on 360px phones.
-                <div className="mt-auto grid grid-cols-3 gap-2 border-t pt-3">
-                  <Button variant="outline" className="px-2" onClick={() => setQrId(table.id)}>
-                    <QrCode />
-                    {m.qr}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="px-2"
-                    disabled={busy || !!editor}
-                    onClick={() => open({ kind: "rename", table })}
-                  >
-                    <Pencil />
-                    {m.rename}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="px-2"
-                    disabled={busy || !!editor || !!table.activeSessionId}
-                    onClick={() => open({ kind: "delete", table })}
-                  >
-                    <Trash2 />
-                    {m.remove}
-                  </Button>
-                </div>
-              )}
-              {table.activeSessionId && (
-                <p className="text-xs leading-5 text-muted-foreground">{m.activeHint}</p>
-              )}
-              {!editor &&
-                inline === table.id &&
-                (mutation.isError ? (
-                  <Notice tone="error">
-                    {errorMessage(mutation.error, m.unknownResult, language)}
-                  </Notice>
-                ) : (
-                  notice && <Notice tone="success">{notice}</Notice>
-                ))}
             </article>
           ))}
         </div>

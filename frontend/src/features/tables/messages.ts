@@ -2,7 +2,7 @@ import type { Language } from "@/lib/language";
 
 const zh = {
   title: "桌位与二维码",
-  ownerHint: "维护桌位，下载二维码和桌卡，供顾客扫码点餐。",
+  ownerHint: "维护桌位，下载二维码和桌卡。关掉某桌的开关，顾客扫码后只能浏览菜单。",
   staffHint: "查看本店桌位与当前用餐状态；桌位由老板维护。",
   refresh: "重新读取桌位",
   unknownResult: "操作结果待确认，请重新读取桌位列表并核对，再决定是否操作。",
@@ -18,11 +18,9 @@ const zh = {
   dining: "用餐中",
   free: "空桌",
   enable: (table: string) => `启用桌位：${table}`,
-  enabledHint: "已启用：顾客可扫码点餐",
   disabledHint: "已停用：顾客只能浏览菜单",
-  enabled: "已启用",
   disabled: "已停用",
-  // Each of the three card buttons gets about 60px for its label on a 360px phone.
+  moreActions: (table: string) => `更多操作：${table}`,
   qr: "二维码",
   rename: "改名",
   remove: "删除",
@@ -61,7 +59,8 @@ export const tableMessages: Record<Language, typeof zh> = {
   zh,
   it: {
     title: "Tavoli e QR",
-    ownerHint: "Gestisci i tavoli e scarica QR e segnatavolo per gli ordini dei clienti.",
+    ownerHint:
+      "Gestisci i tavoli e scarica QR e segnatavolo. Se spegni l’interruttore di un tavolo, chi inquadra il QR vede solo il menu.",
     staffHint: "Tavoli del locale e visite in corso; li gestisce il titolare.",
     refresh: "Ricarica tavoli",
     unknownResult:
@@ -78,10 +77,9 @@ export const tableMessages: Record<Language, typeof zh> = {
     dining: "Occupato",
     free: "Libero",
     enable: (table) => `Tavolo attivo: ${table}`,
-    enabledHint: "Attivo: i clienti possono ordinare",
     disabledHint: "Disattivato: i clienti vedono solo il menu",
-    enabled: "Attivo",
     disabled: "Disattivato",
+    moreActions: (table) => `Altre azioni: ${table}`,
     qr: "QR",
     rename: "Rinomina",
     remove: "Elimina",
@@ -118,7 +116,8 @@ export const tableMessages: Record<Language, typeof zh> = {
   },
   en: {
     title: "Tables & QR",
-    ownerHint: "Manage tables and download QR codes and table cards for guest ordering.",
+    ownerHint:
+      "Manage tables and download QR codes and table cards. With a table’s switch off, guests who scan its QR code only see the menu.",
     staffHint: "The restaurant’s tables and open visits; the owner manages them.",
     refresh: "Reload tables",
     unknownResult: "Result not confirmed: reload the table list and check before trying again.",
@@ -134,10 +133,9 @@ export const tableMessages: Record<Language, typeof zh> = {
     dining: "Occupied",
     free: "Free",
     enable: (table) => `Table enabled: ${table}`,
-    enabledHint: "Enabled: guests can order",
     disabledHint: "Disabled: guests only see the menu",
-    enabled: "Enabled",
     disabled: "Disabled",
+    moreActions: (table) => `More actions: ${table}`,
     qr: "QR",
     rename: "Rename",
     remove: "Delete",
