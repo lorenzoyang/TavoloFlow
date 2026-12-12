@@ -33,11 +33,13 @@ import {
   paymentSettling,
   paymentPage,
   pickupTimeIssue,
+  PICKUP_TIMES_SHOWN,
   readOrderToken,
   readReservations,
   rememberOnlineOrder,
   restoreOnlineCart,
   saveOrderToken,
+  shownPickupTimes,
   statusCopy,
   submissionBody,
   submissionFailure,
@@ -1281,6 +1283,33 @@ test("a rejected time is hidden while its refreshed calendar is loading", () => 
   const calendar = { today: "2026-11-21", days: [tomorrow, nextDay] };
   assert.deepEqual(omitRefusedPickupTime(calendar, time), { ...calendar, days: [nextDay] });
   assert.equal(calendar.days.length, 2);
+});
+
+test("a long pickup slot shows its first times until the customer asks for more", () => {
+  const quarters = (count: number) =>
+    Array.from({ length: count }, (_, i) =>
+      new Date(Date.UTC(2026, 11, 12, 11, 30 + 15 * i)).toISOString(),
+    );
+  const lunch = quarters(12);
+  const dinner = quarters(22);
+  // A slot of three hours stays whole: folding would hide only a row.
+  assert.deepEqual(shownPickupTimes(lunch, undefined, false), { shown: lunch, hidden: 0 });
+  assert.deepEqual(shownPickupTimes(dinner, undefined, false), {
+    shown: dinner.slice(0, PICKUP_TIMES_SHOWN),
+    hidden: dinner.length - PICKUP_TIMES_SHOWN,
+  });
+  assert.deepEqual(shownPickupTimes(dinner, undefined, true), { shown: dinner, hidden: 0 });
+  // A chosen time among the first ones keeps the slot folded; a later one keeps it in view.
+  assert.equal(
+    shownPickupTimes(dinner, dinner[2], false).hidden,
+    dinner.length - PICKUP_TIMES_SHOWN,
+  );
+  assert.equal(shownPickupTimes(dinner, dinner[PICKUP_TIMES_SHOWN], false).hidden, 0);
+  // A time chosen on another day leaves this one folded.
+  assert.equal(
+    shownPickupTimes(dinner, "2026-12-13T18:00:00.000Z", false).hidden,
+    dinner.length - PICKUP_TIMES_SHOWN,
+  );
 });
 
 test("a reservation stays findable after an immediate order is placed", () => {

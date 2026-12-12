@@ -72,6 +72,7 @@ const zh = {
   feeConfirmed: "餐厅按实际路程确认配送费，接单后显示在订单页。",
   feeTitle: "配送费（按路程）",
   tierLine: (distance: string) => `${distance} 内`,
+  tierFreeFrom: (amount: string) => `满 ${amount} 免配送费`,
   free: "免费",
   beyondTiers: (distance: string) => `超过 ${distance} 不配送。`,
   feeSummary: (fees: string, distance: string) => `配送费 ${fees}，最远送到 ${distance}。`,
@@ -116,8 +117,13 @@ const zh = {
   unpricedOffline: "这个地址的配送费由餐厅确认，所以只能货到付款。",
   testMode: "测试模式，不会真实扣款。",
   payNow: (amount: string) => `去付款 ${amount}`,
-  holdTerms: (amount: string) =>
-    `下单时冻结 ${amount}，餐厅接单时才扣款；被拒或 10 分钟内没有确认，冻结自动解除。接单后未取餐不退款。`,
+  // Right above the pay button: what tapping it does to the card.
+  holdTerms: (amount: string) => `先冻结 ${amount}，餐厅接单才扣款。`,
+  // Under the payment choice: what happens to the hold after the order is sent.
+  holdRules: (delivery: boolean): string =>
+    delivery
+      ? "没接单会自动解除；接单后拒收或无人收货不退款。"
+      : "没接单会自动解除；接单后不来取不退款。",
   onlineNeedsQuote:
     "这家餐厅只接受在线付款，需要先算出配送费：请补全门牌号和城市再算一次，或改为自取。",
   onlineNoDelivery: "这家餐厅只接受在线付款，配送费又要餐厅确认，所以不能下配送单。可以改为自取。",
@@ -349,6 +355,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       "Il ristorante conferma il costo in base alla distanza su strada: lo vedrai nella pagina dell’ordine dopo l’accettazione.",
     feeTitle: "Costo di consegna (per distanza su strada)",
     tierLine: (distance) => `Entro ${distance}`,
+    tierFreeFrom: (amount) => `Consegna gratuita da ${amount}`,
     free: "gratis",
     beyondTiers: (distance) => `Oltre ${distance} non consegniamo.`,
     feeSummary: (fees, distance) => `Consegna ${fees}, fino a ${distance}.`,
@@ -395,8 +402,11 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       "Il costo di consegna per questo indirizzo lo conferma il ristorante: si paga alla consegna.",
     testMode: "Modalità di prova: nessun addebito reale.",
     payNow: (amount) => `Paga ${amount}`,
-    holdTerms: (amount) =>
-      `Ordinando blocchi ${amount} sulla carta, addebitati solo quando il ristorante accetta; se rifiuta o non conferma entro 10 minuti, il blocco si annulla da solo. Dopo l’accettazione, un ordine non ritirato non viene rimborsato.`,
+    holdTerms: (amount) => `Blocchi ${amount} sulla carta: addebito solo se il ristorante accetta.`,
+    holdRules: (delivery) =>
+      delivery
+        ? "Se il ristorante non accetta, il blocco si annulla; dopo l’accettazione un ordine rifiutato o senza nessuno a riceverlo non viene rimborsato."
+        : "Se il ristorante non accetta, il blocco si annulla; dopo l’accettazione un ordine non ritirato non viene rimborsato.",
     onlineNeedsQuote:
       "Questo ristorante accetta solo pagamenti online, quindi serve il costo di consegna: completa numero civico e comune e ricalcola, oppure scegli il ritiro.",
     onlineNoDelivery:
@@ -641,6 +651,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       "The restaurant confirms the fee from the road distance; you’ll see it on the order page once accepted.",
     feeTitle: "Delivery fee (by road distance)",
     tierLine: (distance) => `Within ${distance}`,
+    tierFreeFrom: (amount) => `Free delivery from ${amount}`,
     free: "free",
     beyondTiers: (distance) => `No delivery beyond ${distance}.`,
     feeSummary: (fees, distance) => `Delivery ${fees}, up to ${distance}.`,
@@ -689,7 +700,11 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     testMode: "Test mode: no real charge.",
     payNow: (amount) => `Pay ${amount}`,
     holdTerms: (amount) =>
-      `Ordering holds ${amount} on your card, charged only when the restaurant accepts; if it declines or doesn’t confirm within 10 minutes, the hold is released. Once accepted, an order not collected is not refunded.`,
+      `${amount} is held on your card and charged only if the restaurant accepts.`,
+    holdRules: (delivery) =>
+      delivery
+        ? "If the restaurant doesn’t accept, the hold is released; once accepted, an order refused or with nobody to receive it isn’t refunded."
+        : "If the restaurant doesn’t accept, the hold is released; once accepted, an order not collected isn’t refunded.",
     onlineNeedsQuote:
       "This restaurant takes online payments only, so it needs the delivery fee: add the house number and town and calculate again, or switch to pickup.",
     onlineNoDelivery:

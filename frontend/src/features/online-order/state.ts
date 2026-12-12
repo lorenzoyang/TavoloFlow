@@ -138,6 +138,22 @@ export function omitRefusedPickupTime(calendar: PickupCalendar | null, refusedTi
   return { ...calendar, days };
 }
 
+// How many of a slot's pickup times show before "More times": a long slot of quarter hours would
+// otherwise push the contact fields screens away. A slot with only a few more stays whole, and so does
+// one whose chosen time is further on, so the choice is always in view.
+export const PICKUP_TIMES_SHOWN = 8;
+const PICKUP_TIMES_FOLDED_ABOVE = 12;
+
+export function shownPickupTimes(times: string[], selected: string | undefined, expanded: boolean) {
+  const whole =
+    expanded ||
+    times.length <= PICKUP_TIMES_FOLDED_ABOVE ||
+    (selected !== undefined && times.indexOf(selected) >= PICKUP_TIMES_SHOWN);
+  return whole
+    ? { shown: times, hidden: 0 }
+    : { shown: times.slice(0, PICKUP_TIMES_SHOWN), hidden: times.length - PICKUP_TIMES_SHOWN };
+}
+
 // The server's rounding (OnlineCoupons.DiscountCents): the percentage of the dishes, down to the cent.
 export const couponDiscountCents = (itemsCents: number, percentOff: number) =>
   Number((BigInt(itemsCents) * BigInt(percentOff)) / 100n);
