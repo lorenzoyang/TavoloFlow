@@ -116,7 +116,6 @@ export const setServices = (id: string, services: RestaurantServices, signal: Ab
 export const setSlug = (id: string, slug: string, signal: AbortSignal) =>
   platformWrite<Restaurant>(`/api/platform/restaurants/${id}/slug`, "PATCH", { slug }, signal);
 
-// Account writes carry the credential version the administrator saw; a mismatch returns ACCOUNT_CHANGED.
 // The key travels only in this request: it is never cached, stored or returned.
 export const connectStripe = (id: string, restrictedKey: string, signal: AbortSignal) =>
   platformWrite<StripeConnection>(
@@ -128,6 +127,7 @@ export const connectStripe = (id: string, restrictedKey: string, signal: AbortSi
 export const disconnectStripe = (id: string, signal: AbortSignal) =>
   platformWrite<void>(`/api/platform/restaurants/${id}/stripe`, "DELETE", undefined, signal);
 
+// Account writes carry the credential version the administrator saw; a mismatch returns ACCOUNT_CHANGED.
 export const setAccountActive = (
   id: string,
   account: ManagedAccount,
