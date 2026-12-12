@@ -154,7 +154,7 @@ const zh = {
     // Paid online: captured on acceptance, nothing left to collect.
     billTotal: "账单合计",
     paidOnline: (amount: string) => `已在线付款 ${amount}`,
-    paidBadge: "在线付款",
+    paidBadge: "已在线付款",
     prepaidButton: "已取餐",
     prepaidDeliveredButton: "已送达",
     prepaidTitle: "确认已取餐",
