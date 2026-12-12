@@ -1,6 +1,13 @@
+import { formatMoney } from "@/lib/format";
 import type { Language } from "@/lib/language";
 import type { SessionChannel } from "@/lib/session-label";
-import type { CloseKind, ClosureCopy } from "./state";
+import {
+  closureCopy,
+  refundOnClose,
+  type BillSummary,
+  type CloseKind,
+  type ClosureCopy,
+} from "./state";
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -22,8 +29,8 @@ const zh = {
   unitPrice: (amount: string) => `单价 ${amount}`,
   readyAt: (time: string) => `出餐：${time}`,
   cancelledAt: (time: string) => `取消：${time}`,
-  // The bill total.
-  closedAmount: "关闭记录金额",
+  // The bill total; a closed one says whether its amount was received (closedAmountKind).
+  closedAmount: { received: "实收", notReceived: "未收", bill: "账单金额" },
   totalDue: "整桌应收",
   dining: "用餐中",
   counts: (orders: number, items: number, waiting: number, cancelled: number) =>
@@ -35,7 +42,7 @@ const zh = {
   loading: "正在读取账单…",
   shown: (shown: number, total: number) =>
     `已显示 ${shown} / ${total} 笔订单；应收已包含全部订单。`,
-  noOrders: "本轮从未产生订单。",
+  noOrders: "这一桌没有点过菜。",
   loadMore: "加载更多账单订单",
   // Closing the visit.
   checkout: "本轮结账",
@@ -56,7 +63,7 @@ const zh = {
   closeButton: {
     PAID: "核对收款并清桌",
     EMPTY: "关闭空桌",
-    VOIDED: "关闭全部取消的零账单",
+    VOIDED: "全部取消，关闭账单",
     NO_SHOW: "顾客未取餐",
   } as Record<CloseKind, string>,
   ownerCollects: "本轮仍有应收，请由老板核对收款。",
@@ -68,13 +75,14 @@ const zh = {
   } as Record<CloseKind, string>,
   confirmPaid: "请完成线下收款，再确认关闭本轮用餐。",
   confirmZero: "此操作不记录收款。请核对订单并确认顾客已离桌。",
+  confirmEmpty: "这一桌没有点过菜。请确认顾客已离桌后关闭。",
   confirmPaidLabel: "已线下收款并清桌",
   confirmZeroLabel: "确认关闭本轮用餐",
   backToBill: "返回账单",
   checkAmount: (amount: string) => `核对金额：${amount}`,
   changed: "账单已变化，原确认已失效。请返回账单，核对最新金额后重新确认。",
   checkedPaid: "已核对桌号和金额，并完成线下收款",
-  checkedZero: "已核对零账单，确认顾客已离桌",
+  checkedZero: "顾客已离桌",
   historyHint: "已关闭账单只读，内容来自本轮用餐和下单快照。",
   refreshHistoryDetail: "刷新历史详情",
   // Closure feedback.
@@ -106,11 +114,13 @@ const zh = {
   tableSummary: (orders: number, time: string) => `共 ${orders} 笔 · ${time} 开桌`,
   // Accepted online orders (pickup): the same bill, worded for a customer who collects.
   online: {
+    bill: "账单",
     totalDue: "应收",
     active: "进行中",
     times: (accepted: string, closed: string | null) =>
       `接单：${accepted}${closed ? ` · 关闭：${closed}` : ""}`,
     estimated: (time: string) => `预计 ${time}`,
+    closedTitle: (name: string) => `${name} · 已结束`,
     closedHint: "这一单已结束，顾客的订单页会显示结果。",
     summary: (time: string) => `${time} 接单`,
     paidButton: "已取餐，核对收款",
@@ -119,7 +129,8 @@ const zh = {
     confirmPaidLabel: "已取餐并收款",
     checkedPaid: "已核对单号和金额，顾客已取餐并付款",
     confirmZero: "此操作不记录收款。请核对订单，并确认已通知顾客。",
-    checkedZero: "已核对零账单，并已通知顾客",
+    confirmZeroLabel: "确认关闭这一单",
+    checkedZero: "已通知顾客",
     confirmNoShow: "这一单按「未取」关闭：记录没收到的应收款，不记录收款。请先打电话联系顾客。",
     confirmNoShowLabel: "按未取关闭",
     checkedNoShow: "已核对单号和金额，顾客没有来取餐",
@@ -144,6 +155,7 @@ const zh = {
     confirmCoupon: (code: string, amount: string) =>
       `已减优惠券 ${code}：${amount}，收银时请给出同样的折扣`,
     editFee: "修改配送费",
+    editFeeShort: "修改",
     editFeeHint: "改正接单时填写的配送费。保存后账单会更新，结账时按新金额核对。",
     feeLabel: "配送费（€）",
     feeInvalid: "请填写配送费，例如 2 或 2.50；免费填 0。",
@@ -165,10 +177,20 @@ const zh = {
     confirmPrepaidDelivered: "顾客已在线付款，无需收款。请确认已送到顾客手中，再关闭这一单。",
     confirmPrepaidDeliveredLabel: "已送达，关闭",
     checkedPrepaidDelivered: "已核对单号，已送到顾客手中",
-    confirmPrepaidNoShow:
-      "这一单按「未取」关闭：顾客已在线付款，账单金额不退。请先打电话联系顾客。",
-    confirmPrepaidNotDelivered:
-      "这一单按「未送达」关闭：顾客已在线付款，账单金额不退。请先打电话联系顾客。",
+    // The rule only; the ledger below says how much goes back and how much the restaurant keeps.
+    confirmPrepaidNoShow: "顾客没来取餐，做好的菜不退款。请先打电话联系顾客。",
+    checkedPrepaidNoShow: "已核对单号，顾客没有来取餐",
+    confirmPrepaidNotDelivered: "没能送到顾客手中，做好的菜不退款。请先打电话联系顾客。",
+    checkedPrepaidNotDelivered: "已核对单号，顾客拒收或无法送达",
+    // Every dish cancelled on a bill paid online: closing refunds the whole payment.
+    refundAndClose: (amount: string) => `关单并退款 ${amount}`,
+    refundTitle: "确认关单并退款",
+    confirmRefund: "菜品全部取消，顾客付的钱全额退回。请确认已通知顾客。",
+    // A prepaid closure's ledger: paid, given back, kept.
+    ledgerPaid: "顾客已付",
+    ledgerRefundCancelled: "退回取消的菜",
+    ledgerRefundAll: "全额退回",
+    ledgerKept: "餐厅保留",
     // Every closure refunds the payment less the final bill; Stripe makes the refund shortly after.
     refundOnClose: (amount: string) => `关单后退回顾客 ${amount}`,
     refunding: (amount: string) => `退款中 ${amount}`,
@@ -215,7 +237,11 @@ export const billingMessages: Record<Language, typeof zh> = {
     unitPrice: (amount) => `Prezzo unitario ${amount}`,
     readyAt: (time) => `Pronto: ${time}`,
     cancelledAt: (time) => `Annullato: ${time}`,
-    closedAmount: "Importo registrato",
+    closedAmount: {
+      received: "Incassato",
+      notReceived: "Non incassato",
+      bill: "Importo del conto",
+    },
     totalDue: "Totale da incassare",
     dining: "In corso",
     counts: (orders, items, waiting, cancelled) =>
@@ -226,7 +252,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     loading: "Caricamento del conto…",
     shown: (shown, total) =>
       `Visualizzati ${shown} di ${total} ordini; il totale li comprende tutti.`,
-    noOrders: "Nessun ordine in questa visita.",
+    noOrders: "Il tavolo non ha ordinato nulla.",
     loadMore: "Carica altri ordini",
     checkout: "Chiusura della visita",
     bill: "Conto della visita",
@@ -251,7 +277,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     closeButton: {
       PAID: "Incassa e libera il tavolo",
       EMPTY: "Chiudi tavolo vuoto",
-      VOIDED: "Chiudi conto a zero",
+      VOIDED: "Tutto annullato, chiudi il conto",
       NO_SHOW: "Cliente non venuto",
     },
     ownerCollects: "C’è ancora da incassare: il titolare deve verificare il pagamento.",
@@ -264,6 +290,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     confirmPaid: "Prima incassa il pagamento, poi conferma la chiusura della visita.",
     confirmZero:
       "Non viene registrato alcun incasso. Controlla gli ordini e conferma che i clienti sono andati via.",
+    confirmEmpty: "Il tavolo non ha ordinato nulla. Chiudilo quando i clienti sono andati via.",
     confirmPaidLabel: "Incassato, libera tavolo",
     confirmZeroLabel: "Chiudi la visita",
     backToBill: "Torna al conto",
@@ -271,7 +298,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     changed:
       "Il conto è cambiato e questa conferma non vale più. Torna al conto, controlla l’importo aggiornato e conferma di nuovo.",
     checkedPaid: "Ho controllato tavolo e importo e ho incassato il pagamento",
-    checkedZero: "Ho controllato il conto a zero e i clienti sono andati via",
+    checkedZero: "I clienti sono andati via",
     historyHint:
       "I conti chiusi sono in sola lettura e riportano gli ordini come erano al momento dell’invio.",
     refreshHistoryDetail: "Aggiorna dettaglio",
@@ -304,10 +331,12 @@ export const billingMessages: Record<Language, typeof zh> = {
     pendingBadge: (count) => `Da fare ${count}`,
     tableSummary: (orders, time) => `${plural(orders, "ordine", "ordini")} · aperto ${time}`,
     online: {
+      bill: "Conto",
       totalDue: "Da incassare",
       active: "In corso",
       times: (accepted, closed) => `Accettato: ${accepted}${closed ? ` · Chiuso: ${closed}` : ""}`,
       estimated: (time) => `Previsto ${time}`,
+      closedTitle: (name) => `${name} · ordine chiuso`,
       closedHint: "Ordine concluso: la pagina del cliente mostra l’esito.",
       summary: (time) => `accettato ${time}`,
       paidButton: "Ritirato, verifica incasso",
@@ -317,7 +346,8 @@ export const billingMessages: Record<Language, typeof zh> = {
       checkedPaid: "Ho controllato numero e importo: il cliente ha ritirato e pagato",
       confirmZero:
         "Non viene registrato alcun incasso. Controlla l’ordine e conferma di aver avvisato il cliente.",
-      checkedZero: "Ho controllato il conto a zero e ho avvisato il cliente",
+      confirmZeroLabel: "Chiudi l’ordine",
+      checkedZero: "Ho avvisato il cliente",
       confirmNoShow:
         "L’ordine si chiude come non ritirato: registra l’importo non incassato, nessun pagamento. Prima prova a chiamare il cliente.",
       confirmNoShowLabel: "Chiudi come non ritirato",
@@ -344,6 +374,7 @@ export const billingMessages: Record<Language, typeof zh> = {
       confirmCoupon: (code, amount) =>
         `Già scontato con il codice ${code}: ${amount}. Applica lo stesso sconto in cassa`,
       editFee: "Modifica costo di consegna",
+      editFeeShort: "Modifica",
       editFeeHint:
         "Correggi il costo inserito all’accettazione. Il conto si aggiorna e l’incasso va confermato sul nuovo importo.",
       feeLabel: "Costo di consegna (€)",
@@ -369,9 +400,20 @@ export const billingMessages: Record<Language, typeof zh> = {
       confirmPrepaidDeliveredLabel: "Consegnato, chiudi",
       checkedPrepaidDelivered: "Ho controllato il numero: consegnato al cliente",
       confirmPrepaidNoShow:
-        "L’ordine si chiude come non ritirato: il cliente ha pagato online e l’importo del conto non viene rimborsato. Prima prova a chiamarlo.",
+        "Il cliente non è venuto: i piatti preparati non si rimborsano. Prima prova a chiamarlo.",
+      checkedPrepaidNoShow: "Ho controllato il numero: il cliente non è venuto a ritirare",
       confirmPrepaidNotDelivered:
-        "L’ordine si chiude come non consegnato: il cliente ha pagato online e l’importo del conto non viene rimborsato. Prima prova a chiamarlo.",
+        "Ordine non consegnato: i piatti preparati non si rimborsano. Prima prova a chiamare il cliente.",
+      checkedPrepaidNotDelivered:
+        "Ho controllato il numero: il cliente ha rifiutato o non era raggiungibile",
+      refundAndClose: (amount) => `Chiudi e rimborsa ${amount}`,
+      refundTitle: "Conferma chiusura e rimborso",
+      confirmRefund:
+        "Tutti i piatti annullati: il pagamento viene rimborsato per intero. Conferma di aver avvisato il cliente.",
+      ledgerPaid: "Pagato dal cliente",
+      ledgerRefundCancelled: "Rimborso piatti annullati",
+      ledgerRefundAll: "Rimborso totale",
+      ledgerKept: "Resta al ristorante",
       refundOnClose: (amount) => `Alla chiusura si rimborsano ${amount} al cliente`,
       refunding: (amount) => `Rimborso in corso: ${amount}`,
       refunded: (amount) => `Rimborsati al cliente ${amount}`,
@@ -414,7 +456,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     unitPrice: (amount) => `Unit price ${amount}`,
     readyAt: (time) => `Ready: ${time}`,
     cancelledAt: (time) => `Cancelled: ${time}`,
-    closedAmount: "Recorded amount",
+    closedAmount: { received: "Received", notReceived: "Not received", bill: "Bill amount" },
     totalDue: "Total due",
     dining: "Dining",
     counts: (orders, items, waiting, cancelled) =>
@@ -424,7 +466,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     readError: "Can’t update the bill: refresh when the connection is back.",
     loading: "Loading the bill…",
     shown: (shown, total) => `Showing ${shown} of ${total} orders; the total includes them all.`,
-    noOrders: "No orders in this visit.",
+    noOrders: "This table ordered nothing.",
     loadMore: "Load more orders",
     checkout: "Close the visit",
     bill: "Visit bill",
@@ -447,7 +489,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     closeButton: {
       PAID: "Take payment, free table",
       EMPTY: "Close empty table",
-      VOIDED: "Close zero bill",
+      VOIDED: "All cancelled, close the bill",
       NO_SHOW: "Customer didn’t come",
     },
     ownerCollects: "There’s still money due: the owner must check the payment.",
@@ -459,6 +501,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     },
     confirmPaid: "Take the payment first, then confirm closing the visit.",
     confirmZero: "No payment is recorded. Check the orders and confirm the guests have left.",
+    confirmEmpty: "This table ordered nothing. Close it once the guests have left.",
     confirmPaidLabel: "Paid, free table",
     confirmZeroLabel: "Close the visit",
     backToBill: "Back to bill",
@@ -466,7 +509,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     changed:
       "The bill has changed and this confirmation no longer applies. Go back to the bill, check the updated amount and confirm again.",
     checkedPaid: "I checked the table and amount and took the payment",
-    checkedZero: "I checked the zero bill and the guests have left",
+    checkedZero: "The guests have left",
     historyHint: "Closed bills are read-only and show the orders as they were when sent.",
     refreshHistoryDetail: "Refresh details",
     closedNotice: (table, reason, amount) =>
@@ -497,10 +540,12 @@ export const billingMessages: Record<Language, typeof zh> = {
     pendingBadge: (count) => `To do ${count}`,
     tableSummary: (orders, time) => `${plural(orders, "order", "orders")} · opened ${time}`,
     online: {
+      bill: "Bill",
       totalDue: "Due",
       active: "In progress",
       times: (accepted, closed) => `Accepted: ${accepted}${closed ? ` · Closed: ${closed}` : ""}`,
       estimated: (time) => `Expected ${time}`,
+      closedTitle: (name) => `${name} · order closed`,
       closedHint: "This order is closed: the customer’s order page shows the outcome.",
       summary: (time) => `accepted ${time}`,
       paidButton: "Collected, check payment",
@@ -509,7 +554,8 @@ export const billingMessages: Record<Language, typeof zh> = {
       confirmPaidLabel: "Collected and paid",
       checkedPaid: "I checked the number and amount; the customer collected and paid",
       confirmZero: "No payment is recorded. Check the order and confirm you told the customer.",
-      checkedZero: "I checked the zero bill and told the customer",
+      confirmZeroLabel: "Close the order",
+      checkedZero: "I told the customer",
       confirmNoShow:
         "The order closes as not collected: it records the amount not received, no payment. Try calling the customer first.",
       confirmNoShowLabel: "Close as not collected",
@@ -536,6 +582,7 @@ export const billingMessages: Record<Language, typeof zh> = {
       confirmCoupon: (code, amount) =>
         `Coupon ${code} already taken off: ${amount}. Give the same discount on the till`,
       editFee: "Edit delivery fee",
+      editFeeShort: "Edit",
       editFeeHint:
         "Correct the fee entered when the order was accepted. The bill updates and checkout confirms the new amount.",
       feeLabel: "Delivery fee (€)",
@@ -561,9 +608,20 @@ export const billingMessages: Record<Language, typeof zh> = {
       confirmPrepaidDeliveredLabel: "Delivered, close",
       checkedPrepaidDelivered: "I checked the number; delivered to the customer",
       confirmPrepaidNoShow:
-        "The order closes as not collected: the customer paid online and the bill amount is not refunded. Try calling them first.",
+        "The customer didn’t come: prepared dishes aren’t refunded. Try calling them first.",
+      checkedPrepaidNoShow: "I checked the number; the customer didn’t collect",
       confirmPrepaidNotDelivered:
-        "The order closes as not delivered: the customer paid online and the bill amount is not refunded. Try calling them first.",
+        "Not delivered: prepared dishes aren’t refunded. Try calling the customer first.",
+      checkedPrepaidNotDelivered:
+        "I checked the number; the customer refused it or couldn’t be reached",
+      refundAndClose: (amount) => `Close and refund ${amount}`,
+      refundTitle: "Confirm closing and refund",
+      confirmRefund:
+        "Every dish cancelled: the payment is refunded in full. Confirm you told the customer.",
+      ledgerPaid: "Customer paid",
+      ledgerRefundCancelled: "Refund for cancelled dishes",
+      ledgerRefundAll: "Full refund",
+      ledgerKept: "Restaurant keeps",
       refundOnClose: (amount) => `Closing refunds the customer ${amount}`,
       refunding: (amount) => `Refund pending: ${amount}`,
       refunded: (amount) => `Refunded to the customer: ${amount}`,
@@ -600,28 +658,27 @@ export function closeLabel(language: Language, reason: CloseKind, channel: Sessi
   return channel === "DELIVERY" ? m.online.notDelivered : m.online.notCollected;
 }
 
-// The words of each closureCopy: the button that starts the closure and its confirmation. kind names
-// the zero-bill closure (VOIDED or EMPTY), whose title and button say which.
-export function closureTexts(language: Language, kind: CloseKind) {
+// The words of a closure on this bill (closureCopy): the button that starts it and its confirmation.
+// kind names the zero-bill closure (VOIDED or EMPTY), whose title, button and description say which; a
+// zero bill paid online names the refund closing makes.
+export function closureTexts(language: Language, kind: CloseKind, bill: BillSummary) {
   const m = billingMessages[language];
   const o = m.online;
   const zero = {
     button: m.closeButton[kind],
     title: m.confirmTitle[kind],
-    label: m.confirmZeroLabel,
   };
   const notDelivered = {
     button: o.notDeliveredButton,
     title: o.notDeliveredTitle,
     label: o.confirmNotDeliveredLabel,
-    checked: o.checkedNotDelivered,
   };
   const noShow = {
     button: m.closeButton.NO_SHOW,
     title: m.confirmTitle.NO_SHOW,
     label: o.confirmNoShowLabel,
-    checked: o.checkedNoShow,
   };
+  const refund = o.refundAndClose(formatMoney(refundOnClose(bill) ?? 0, language));
   const texts: Record<
     ClosureCopy,
     { button: string; title: string; description: string; label: string; checked: string }
@@ -661,12 +718,41 @@ export function closureTexts(language: Language, kind: CloseKind) {
       label: o.confirmPrepaidDeliveredLabel,
       checked: o.checkedPrepaidDelivered,
     },
-    noShow: { ...noShow, description: o.confirmNoShow },
-    prepaidNoShow: { ...noShow, description: o.confirmPrepaidNoShow },
-    notDelivered: { ...notDelivered, description: o.confirmNotDelivered },
-    prepaidNotDelivered: { ...notDelivered, description: o.confirmPrepaidNotDelivered },
-    zero: { ...zero, description: m.confirmZero, checked: m.checkedZero },
-    onlineZero: { ...zero, description: o.confirmZero, checked: o.checkedZero },
+    noShow: { ...noShow, description: o.confirmNoShow, checked: o.checkedNoShow },
+    prepaidNoShow: {
+      ...noShow,
+      description: o.confirmPrepaidNoShow,
+      checked: o.checkedPrepaidNoShow,
+    },
+    notDelivered: {
+      ...notDelivered,
+      description: o.confirmNotDelivered,
+      checked: o.checkedNotDelivered,
+    },
+    prepaidNotDelivered: {
+      ...notDelivered,
+      description: o.confirmPrepaidNotDelivered,
+      checked: o.checkedPrepaidNotDelivered,
+    },
+    zero: {
+      ...zero,
+      description: kind === "EMPTY" ? m.confirmEmpty : m.confirmZero,
+      label: m.confirmZeroLabel,
+      checked: m.checkedZero,
+    },
+    onlineZero: {
+      ...zero,
+      description: o.confirmZero,
+      label: o.confirmZeroLabel,
+      checked: o.checkedZero,
+    },
+    prepaidZero: {
+      button: refund,
+      title: o.refundTitle,
+      description: o.confirmRefund,
+      label: refund,
+      checked: o.checkedZero,
+    },
   };
-  return texts;
+  return texts[closureCopy(kind, bill)];
 }

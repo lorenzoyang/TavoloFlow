@@ -35,10 +35,11 @@ import {
   billAmounts,
   canEditDeliveryFee,
   closeBadges,
-  closureCopy,
+  closedAmountKind,
   closureKind,
   confirmationChanged,
   noShowAllowed,
+  prepaidLedger,
   refundOnClose,
   refundState,
   totalWithFee,
@@ -52,39 +53,63 @@ import { useDeliveryFee } from "./useDeliveryFee";
 
 const itemBadges = { NEW: "warning", READY: "success", CANCELLED: "outline" } as const;
 
-function BillOrder({ order, timeZone }: { order: KitchenOrder; timeZone: string }) {
+// One order of a bill. An open bill shows what checkout needs: each line's dishes, options, remark,
+// price and state, with the unit price only for several portions, and for a table the time of each
+// round; the order's ID, exact times, amounts and dish codes stay in history, for disputes.
+function BillOrder({
+  order,
+  timeZone,
+  history,
+}: {
+  order: KitchenOrder;
+  timeZone: string;
+  history: boolean;
+}) {
   const language = useStaffLanguage();
   const m = billingMessages[language];
   const c = staffMessages[language];
   const cancelled = order.items.every((item) => item.status === "CANCELLED");
   return (
     <article className={cn("space-y-2 rounded-xl border p-3", cancelled && "bg-muted/60")}>
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={order.status === "NEW" ? "warning" : cancelled ? "outline" : "success"}>
-            {order.status === "NEW" ? m.orderNew : m.orderProcessed}
-          </Badge>
-          <div className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground">
-            <span>
-              {formatDateTime(order.createdAt, language, timeZone)} · #{shortId(order.id)}
+      {history ? (
+        <>
+          <header className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge
+                variant={order.status === "NEW" ? "warning" : cancelled ? "outline" : "success"}
+              >
+                {order.status === "NEW" ? m.orderNew : m.orderProcessed}
+              </Badge>
+              <div className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground">
+                <span>
+                  {formatDateTime(order.createdAt, language, timeZone)} · #{shortId(order.id)}
+                </span>
+                {order.isStaffPlaced && <span>{m.staffPlaced}</span>}
+              </div>
+            </div>
+            <span className="font-semibold tabular-nums">
+              {m.orderDishes(formatMoney(order.payableAmountCents, language))}
             </span>
+          </header>
+          {order.payableAmountCents !== order.totalAmountCents && (
+            <p className="text-sm text-muted-foreground">
+              {m.originalTotal(formatMoney(order.totalAmountCents, language))}
+            </p>
+          )}
+        </>
+      ) : (
+        order.channel === "DINE_IN" && (
+          <header className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+            <span>{formatTime(order.createdAt, language, timeZone)}</span>
             {order.isStaffPlaced && <span>{m.staffPlaced}</span>}
-          </div>
-        </div>
-        <span className="font-semibold tabular-nums">
-          {m.orderDishes(formatMoney(order.payableAmountCents, language))}
-        </span>
-      </header>
-      {order.payableAmountCents !== order.totalAmountCents && (
-        <p className="text-sm text-muted-foreground">
-          {m.originalTotal(formatMoney(order.totalAmountCents, language))}
-        </p>
+          </header>
+        )
       )}
       <ul className="divide-y">
         {order.items.map((item) => {
           const name = displayName(item, order.defaultLanguage, language);
           return (
-            <li key={item.id} className="space-y-1 py-2">
+            <li key={item.id} className="space-y-1 py-2 first:pt-0 last:pb-0">
               <div className="flex items-start justify-between gap-3">
                 <p
                   lang={name.language}
@@ -93,7 +118,7 @@ function BillOrder({ order, timeZone }: { order: KitchenOrder; timeZone: string 
                     item.status === "CANCELLED" && "text-muted-foreground line-through",
                   )}
                 >
-                  {item.itemCode && (
+                  {history && item.itemCode && (
                     <span className="mr-2 text-muted-foreground">{item.itemCode}</span>
                   )}
                   {item.quantity} × {name.text}
@@ -113,20 +138,22 @@ function BillOrder({ order, timeZone }: { order: KitchenOrder; timeZone: string 
                 </p>
               )}
               <Badge variant={itemBadges[item.status]}>{m.item[item.status]}</Badge>
-              <p className="text-xs text-muted-foreground">
-                {m.unitPrice(formatMoney(item.unitPriceCents, language))}
-              </p>
+              {item.quantity > 1 && (
+                <p className="text-xs text-muted-foreground">
+                  {m.unitPrice(formatMoney(item.unitPriceCents, language))}
+                </p>
+              )}
               {item.remark && (
                 <p className="text-sm whitespace-pre-wrap wrap-break-word">
                   {c.remark(item.remark)}
                 </p>
               )}
-              {item.readyAt && (
+              {history && item.readyAt && (
                 <p className="text-xs text-muted-foreground">
                   {m.readyAt(formatDateTime(item.readyAt, language, timeZone))}
                 </p>
               )}
-              {item.cancelledAt && (
+              {history && item.cancelledAt && (
                 <p className="text-xs text-muted-foreground">
                   {m.cancelledAt(formatDateTime(item.cancelledAt, language, timeZone))}
                 </p>
@@ -158,24 +185,76 @@ function RefundLine({ bill }: { bill: BillSummary }) {
   );
 }
 
-function BillTotal({ bill, timeZone }: { bill: BillSummary; timeZone: string }) {
+// What a closure confirmation asks the owner to check: the amount to collect or record; for a bill paid
+// online, where the payment goes instead, since nothing is collected; nothing for a zero bill.
+function ClosureAmounts({ bill }: { bill: BillSummary }) {
+  const language = useStaffLanguage();
+  const m = billingMessages[language];
+  const ledger = prepaidLedger(bill);
+  if (ledger)
+    return (
+      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-y-1 tabular-nums">
+        <dt>{m.online.ledgerPaid}</dt>
+        <dd className="pl-3 text-right font-medium text-success">
+          {formatMoney(ledger.paid, language)}
+        </dd>
+        {ledger.refund > 0 && (
+          <>
+            <dt className="text-muted-foreground">
+              {ledger.kept === 0 ? m.online.ledgerRefundAll : m.online.ledgerRefundCancelled}
+            </dt>
+            <dd className="pl-3 text-right text-muted-foreground">
+              −{formatMoney(ledger.refund, language)}
+            </dd>
+            <dt className="border-t pt-1 font-semibold">{m.online.ledgerKept}</dt>
+            <dd className="border-t pt-1 pl-3 text-right font-semibold">
+              {formatMoney(ledger.kept, language)}
+            </dd>
+          </>
+        )}
+      </dl>
+    );
+  if (bill.totalAmountCents === 0) return null;
+  return (
+    <p className="text-2xl font-semibold tabular-nums">
+      {m.checkAmount(formatMoney(bill.totalAmountCents, language))}
+    </p>
+  );
+}
+
+// The owner's correction of an open delivery's fee, started from the fee's own row.
+type FeeAction = { disabled: boolean; onClick: () => void };
+
+function BillTotal({
+  bill,
+  timeZone,
+  feeAction,
+}: {
+  bill: BillSummary;
+  timeZone: string;
+  feeAction?: FeeAction;
+}) {
   const language = useStaffLanguage();
   const m = billingMessages[language];
   const online = bill.online;
   const amounts = billAmounts(bill);
   const opened = formatDateTime(bill.openedAt, language, timeZone);
   const closed = bill.closedAt && formatDateTime(bill.closedAt, language, timeZone);
+  // A table that never ordered has nothing to count: it only needs its guests gone.
+  const empty = bill.orderCount === 0;
   return (
     <div className="space-y-2 rounded-2xl bg-secondary p-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          {bill.status === "CLOSED"
-            ? m.closedAmount
-            : online?.payment
-              ? m.online.billTotal
-              : online
-                ? m.online.totalDue
-                : m.totalDue}
+        <p className={cn("min-w-0", empty ? "font-medium" : "text-sm text-muted-foreground")}>
+          {empty
+            ? m.noOrders
+            : bill.status === "CLOSED"
+              ? m.closedAmount[closedAmountKind(bill)]
+              : online?.payment
+                ? m.online.billTotal
+                : online
+                  ? m.online.totalDue
+                  : m.totalDue}
         </p>
         <Badge variant={bill.closeReason ? closeBadges[bill.closeReason] : "secondary"}>
           {bill.closeReason
@@ -185,9 +264,11 @@ function BillTotal({ bill, timeZone }: { bill: BillSummary; timeZone: string }) 
               : m.dining}
         </Badge>
       </div>
-      <p className="text-3xl font-semibold tabular-nums">
-        {formatMoney(bill.totalAmountCents, language)}
-      </p>
+      {!empty && (
+        <p className="text-3xl font-semibold tabular-nums">
+          {formatMoney(bill.totalAmountCents, language)}
+        </p>
+      )}
       {online?.payment && (
         <p className="text-sm font-medium text-success tabular-nums">
           {m.online.paidOnline(formatMoney(online.payment.paidCents, language))}
@@ -210,10 +291,23 @@ function BillTotal({ bill, timeZone }: { bill: BillSummary; timeZone: string }) 
           )}
           {amounts.fee !== null && (
             <>
-              <dt className="text-muted-foreground">{m.online.deliveryFee}</dt>
+              <dt className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
+                {m.online.deliveryFee}
+                {feeAction && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={m.online.editFee}
+                    disabled={feeAction.disabled}
+                    onClick={feeAction.onClick}
+                  >
+                    {m.online.editFeeShort}
+                  </Button>
+                )}
+              </dt>
               <dd
                 className={cn(
-                  "text-right tabular-nums",
+                  "self-center text-right tabular-nums",
                   !amounts.feeCounted && "text-muted-foreground line-through",
                 )}
               >
@@ -228,9 +322,12 @@ function BillTotal({ bill, timeZone }: { bill: BillSummary; timeZone: string }) 
           )}
         </dl>
       )}
-      <p className="text-sm text-muted-foreground">
-        {m.counts(bill.orderCount, bill.itemCount, bill.newItemCount, bill.cancelledItemCount)}
-      </p>
+      {/* Only a table's rounds need counting: an online order is always one order. */}
+      {!online && !empty && (
+        <p className="text-sm text-muted-foreground">
+          {m.counts(bill.orderCount, bill.itemCount, bill.newItemCount, bill.cancelledItemCount)}
+        </p>
+      )}
       {online && (
         <div className="space-y-2 border-t pt-2">
           {online.customerName && (
@@ -264,10 +361,14 @@ function BillTotal({ bill, timeZone }: { bill: BillSummary; timeZone: string }) 
 
 function BillDetails({
   model,
+  history = false,
   timeZone = RESTAURANT_TIME_ZONE,
+  feeAction,
 }: {
   model: ReturnType<typeof useBill>;
+  history?: boolean;
   timeZone?: string;
+  feeAction?: FeeAction;
 }) {
   const language = useStaffLanguage();
   const m = billingMessages[language];
@@ -280,7 +381,7 @@ function BillDetails({
       {!bill && !model.query.isError && <LoadingState label={m.loading} />}
       {bill && (
         <>
-          <BillTotal bill={bill} timeZone={timeZone} />
+          <BillTotal bill={bill} timeZone={timeZone} feeAction={feeAction} />
           {/* Only while some orders are not loaded; the amount above always counts them all. */}
           {model.query.hasNextPage && (
             <p className="text-sm leading-6 text-muted-foreground">
@@ -288,9 +389,8 @@ function BillDetails({
             </p>
           )}
           {model.orders.map((order) => (
-            <BillOrder key={order.id} order={order} timeZone={timeZone} />
+            <BillOrder key={order.id} order={order} timeZone={timeZone} history={history} />
           ))}
-          {bill.orderCount === 0 && <p className="text-muted-foreground">{m.noOrders}</p>}
           {model.query.hasNextPage && (
             <Button
               variant="outline"
@@ -328,11 +428,10 @@ export function ActiveBillPanel({
   const bill = model.head?.summary;
   const kind = bill ? closureKind(bill, account.role) : null;
   const changed = !!confirmation && (!bill || confirmationChanged(confirmation, bill));
-  // The confirmation keeps the words of the bill it froze (closureCopy).
-  const confirming = confirmation?.kind ?? "VOIDED";
-  const copy = closureTexts(language, confirming)[
-    confirmation ? closureCopy(confirming, confirmation.bill) : "zero"
-  ];
+  // The confirmation keeps the words of the bill it froze; closed, the dialog keeps its last text.
+  const copy = confirmation && closureTexts(language, confirmation.kind, confirmation.bill);
+  // Known from the session before the bill loads, so the title never changes channel.
+  const naming = bill ?? model.session.data;
   function confirm(next: CloseKind) {
     closure.clearFeedback();
     fees.clearNotice();
@@ -377,8 +476,10 @@ export function ActiveBillPanel({
   return (
     <section aria-label={m.checkout} className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="font-semibold">{m.bill}</h3>
-        <div className="flex items-center gap-2">
+        {naming && (
+          <h3 className="font-semibold">{naming.channel === "DINE_IN" ? m.bill : m.online.bill}</h3>
+        )}
+        <div className="ml-auto flex items-center gap-2">
           {bill?.newItemCount ? (
             <Link
               to="/staff/kitchen"
@@ -437,7 +538,9 @@ export function ActiveBillPanel({
       {model.closed && model.session.data ? (
         <div className="space-y-3 rounded-2xl border bg-secondary p-4">
           <h3 className="text-lg font-semibold">
-            {m.closedTitle(sessionTitle(model.session.data, language))}
+            {(model.session.data.online ? m.online.closedTitle : m.closedTitle)(
+              sessionTitle(model.session.data, language),
+            )}
           </h3>
           <p>
             {m.closedSummary(
@@ -471,7 +574,7 @@ export function ActiveBillPanel({
               disabled={!model.fresh || locked}
               onClick={() => confirm(kind)}
             >
-              {bill && closureTexts(language, kind)[closureCopy(kind, bill)].button}
+              {bill && closureTexts(language, kind, bill).button}
             </Button>
           )}
           {bill && noShowAllowed(bill, account.role) && (
@@ -482,17 +585,7 @@ export function ActiveBillPanel({
               disabled={!model.fresh || locked}
               onClick={() => confirm("NO_SHOW")}
             >
-              {closureTexts(language, "NO_SHOW")[closureCopy("NO_SHOW", bill)].button}
-            </Button>
-          )}
-          {bill && canEditDeliveryFee(bill, account.role) && (
-            <Button
-              variant="outline"
-              className="w-full"
-              disabled={!model.fresh || locked}
-              onClick={editFee}
-            >
-              {m.online.editFee}
+              {closureTexts(language, "NO_SHOW", bill).button}
             </Button>
           )}
           {bill &&
@@ -502,14 +595,19 @@ export function ActiveBillPanel({
             bill.totalAmountCents > 0 && (
               <p className="text-sm text-muted-foreground">{m.ownerCollects}</p>
             )}
-          <BillDetails model={model} />
+          <BillDetails
+            model={model}
+            feeAction={
+              bill && canEditDeliveryFee(bill, account.role)
+                ? { disabled: !model.fresh || locked, onClick: editFee }
+                : undefined
+            }
+          />
           <ConfirmDialog
             open={!!confirmation}
-            title={
-              confirmation ? `${copy.title} · ${sessionTitle(confirmation.bill, language)}` : ""
-            }
-            description={copy.description}
-            confirmLabel={copy.label}
+            title={copy ? `${copy.title} · ${sessionTitle(confirmation.bill, language)}` : ""}
+            description={copy?.description}
+            confirmLabel={copy?.label}
             cancelLabel={m.backToBill}
             busy={busy}
             confirmDisabled={!checked || changed || locked || !model.fresh}
@@ -517,19 +615,9 @@ export function ActiveBillPanel({
             onConfirm={() => void submit()}
             onCancel={dismiss}
           >
-            {confirmation && (
+            {copy && (
               <div className="space-y-4">
-                <p className="text-2xl font-semibold tabular-nums">
-                  {m.checkAmount(formatMoney(confirmation.bill.totalAmountCents, language))}
-                </p>
-                {confirmation.bill.online?.payment && (
-                  <p className="text-sm font-medium text-success tabular-nums">
-                    {m.online.paidOnline(
-                      formatMoney(confirmation.bill.online.payment.paidCents, language),
-                    )}
-                  </p>
-                )}
-                <RefundLine bill={confirmation.bill} />
+                <ClosureAmounts bill={confirmation.bill} />
                 {confirmation.bill.deliveryFeeCents !== null &&
                   billAmounts(confirmation.bill).feeCounted && (
                     <p className="text-sm text-muted-foreground tabular-nums">
@@ -639,7 +727,7 @@ export function HistoricalBill({
           <RefreshCw className={cn(model.query.isFetching && "animate-spin")} />
         </Button>
       </div>
-      <BillDetails model={model} timeZone={timeZone} />
+      <BillDetails model={model} history timeZone={timeZone} />
     </div>
   );
 }
