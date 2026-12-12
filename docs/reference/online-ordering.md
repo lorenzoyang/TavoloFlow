@@ -410,8 +410,8 @@ otherwise) signs connections that have no stored secret: locally no webhook is c
 `stripe listen` forwards events with its own secret.
 
 **Back on the menu.** Cancelling on Stripe returns to `/r/{slug}`. The tab kept the cart and its
-intent, so the GET recovery finds the request `AWAITING` and the cart (also the top of the phone menu)
-offers "Continue paying X €" (the payment check, then the page) and "Change order", which frees the
+intent, so the GET recovery finds the request `AWAITING`: the phone cart bar reads "Awaiting payment"
+with the amount, and the cart (also the top of the phone menu) offers "Continue paying X €" (the payment check, then the page) and "Change order", which frees the
 intent and keeps the dishes; the unpaid request lapses on its own, and a payment still made on its
 page counts. `AUTHORIZED` clears the cart without leaving the menu, `LAPSED` frees the intent and says
 the order never reached the restaurant. Both ways of freeing the intent refill checkout from it
@@ -1004,11 +1004,16 @@ accepted the fee appears above the total
 the card is held (`paymentLine`), so the customer can tell which step the money is at: the held amount
 while the restaurant decides; for an order that did not go ahead, "the hold is released automatically"
 until the settlement has released it, then "the hold was released, the bank may take a few days";
-"Paid online X €" once accepted and captured; and after a closure with a refund, or a capture whose
-order was never created, "will be refunded" and then "refunded, usually within 5–10 business days",
+"Paid online X €" once accepted and captured, followed, while the open bill is below the payment
+because the restaurant cancelled dishes, by what closing will refund ("refunded when the restaurant
+closes the order", naming the difference, or "in full" when every dish is cancelled); and after a
+closure with a refund, or a capture whose order was never created, "will be refunded" and then "refunded, usually within 5–10 business days",
 naming the cancelled dishes' amount or the whole payment. A closure with nothing to refund keeps "Paid
 online". The status response's `payment` carries `released`, `refundCents` and `refunded` for this, and
-the page keeps polling an ended order while a release or refund is still pending (`paymentSettling`). When the order did not go ahead (expired, rejected, all cancelled) the phone moves from the header
+the page keeps polling an ended order while a release or refund is still pending (`paymentSettling`).
+An order paid to the restaurant has the same line once accepted, while its bill is open and above zero:
+"Pay at pickup X €" or "Pay on delivery X €" with the bill amount (`amountDue`), without naming cash or
+card, since restaurants take both. When the order did not go ahead (expired, rejected, all cancelled) the phone moves from the header
 into the status card. Customers cannot cancel; the page says to call instead.
 
 The privacy page opens with a few plain lines "in short" (only for this order, no analytics or
