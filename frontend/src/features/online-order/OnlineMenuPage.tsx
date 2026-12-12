@@ -250,6 +250,8 @@ function MenuContent({
                 language={language}
                 open={cartSheet.show}
                 note={closed ? m.cartBarClosed : undefined}
+                // Back from Stripe without paying: the order waits for its payment, not a lookup.
+                label={cart.unpaid ? m.cartBarUnpaid : undefined}
               />
             )}
             <Sheet

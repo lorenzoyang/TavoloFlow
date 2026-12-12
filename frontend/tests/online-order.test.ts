@@ -17,6 +17,7 @@ import {
   feeStatus,
   forgetReservations,
   omitRefusedPickupTime,
+  amountDue,
   onlineCartAmounts,
   onlineCartKey,
   quotedDeliveryTier,
@@ -524,7 +525,13 @@ test("the status link is remembered per restaurant and ignored when malformed", 
 
 type Status = Pick<
   OnlineOrder,
-  "phase" | "sessionStatus" | "closeReason" | "items" | "fulfillment" | "rejectReason"
+  | "phase"
+  | "sessionStatus"
+  | "closeReason"
+  | "items"
+  | "fulfillment"
+  | "rejectReason"
+  | "totalAmountCents"
 > &
   Partial<Pick<OnlineOrder, "payment">>;
 const line = (status: OnlineOrder["items"][number]["status"]) => ({
@@ -545,6 +552,7 @@ const order = (patch: Partial<Status>): Status => ({
   items: [line("NEW")],
   fulfillment: "PICKUP",
   rejectReason: null,
+  totalAmountCents: 2400,
   ...patch,
 });
 
@@ -714,6 +722,13 @@ test("the payment line follows the hold, the charge, the release and the refund"
       false,
     ],
     [paid(true, true), "paid", false],
+    // Accepted and still open with dishes cancelled: closing will refund the difference, or everything.
+    [{ totalAmountCents: 1700, ...paid(true, true) }, "refundOnClose", false],
+    [
+      { items: [line("CANCELLED")], totalAmountCents: 0, ...paid(true, true) },
+      "refundOnClose",
+      false,
+    ],
     [{ sessionStatus: "CLOSED", closeReason: "PAID", ...paid(true, true) }, "paid", false],
     [
       { sessionStatus: "CLOSED", closeReason: "PAID", ...paid(true, true, { refundCents: 0 }) },
@@ -744,6 +759,36 @@ test("the payment line follows the hold, the charge, the release and the refund"
     assert.equal(paymentLine(value), expected, JSON.stringify(patch));
     assert.equal(paymentSettling(value), settling, JSON.stringify(patch));
   }
+});
+
+// An order paid to the restaurant says what to pay at pickup or on delivery while its bill is open.
+test("an accepted offline order asks for its open bill", () => {
+  const unaccepted = { sessionStatus: null, items: [line(null)] };
+  const cases: [Partial<Status>, number | null][] = [
+    [{}, 2400],
+    [{ fulfillment: "DELIVERY", totalAmountCents: 2200 }, 2200],
+    [{ items: [line("READY")] }, 2400],
+    [{ phase: "WAITING", ...unaccepted }, null],
+    [{ phase: "REJECTED", ...unaccepted }, null],
+    [{ sessionStatus: "CLOSED", closeReason: "PAID" }, null],
+    [{ items: [line("CANCELLED")], totalAmountCents: 0 }, null],
+    [
+      {
+        payment: {
+          amountCents: 2400,
+          authorized: true,
+          captured: true,
+          testMode: false,
+          released: false,
+          refundCents: null,
+          refunded: false,
+        },
+      },
+      null,
+    ],
+  ];
+  for (const [patch, expected] of cases)
+    assert.equal(amountDue(order(patch)), expected, JSON.stringify(patch));
 });
 
 // Three steps (sent, accepted, ready); a collected order is past the last one, every step done.

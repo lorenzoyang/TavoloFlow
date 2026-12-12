@@ -45,6 +45,8 @@ const zh = {
   empty: "购物车是空的。",
   checkout: "去结账",
   cartBarClosed: "暂时不能下单",
+  // The phone cart bar while its order waits for the customer's payment.
+  cartBarUnpaid: "待付款",
   checkoutTitle: "确认订单",
   back: "返回购物车",
   addMore: "返回加菜",
@@ -140,6 +142,14 @@ const zh = {
     full
       ? `已全额退回 ${paid}，通常 5–10 个工作日到账。`
       : `已在线付款 ${paid}，已取消菜品的 ${refund} 已退回，通常 5–10 个工作日到账。`,
+  // Accepted and still open, with dishes cancelled: closing refunds the difference (full: every dish).
+  paymentRefundOnClose: (paid: string, refund: string, full: boolean) =>
+    full
+      ? `已在线付款 ${paid}，餐厅关单后全额退回。`
+      : `已在线付款 ${paid}，餐厅关单后退回 ${refund}。`,
+  // An accepted order paid to the restaurant: what to have ready at pickup or on delivery.
+  amountDue: (amount: string, delivery: boolean) =>
+    delivery ? `货到付款 ${amount}。` : `到店付款 ${amount}。`,
   // Submission problems; each notice also offers the restaurant's phone
   changed: "菜单有变化，请检查最新的价格和供应情况，再提交。",
   closed: "现在不在线上接单时间内，订单没有提交。",
@@ -186,7 +196,7 @@ const zh = {
     readyPickup: "可取餐",
     readyDelivery: "已做好",
   },
-  pickupAround: "预计可取时间，请尽快前来",
+  pickupAround: "预计取餐时间",
   deliveryAround: "预计送达时间",
   items: "菜品",
   cancelled: "已取消",
@@ -204,7 +214,7 @@ const zh = {
   status: {
     awaitingPayment: "等待付款",
     unpaid: "订单没有付款",
-    waiting: "已提交，等待餐厅确认",
+    waiting: "等待餐厅确认",
     expired: "订单未生效",
     rejectedSoldOut: "餐厅没有接单",
     rejectedBusy: "餐厅没有接单",
@@ -311,6 +321,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     empty: "Il carrello è vuoto.",
     checkout: "Vai alla cassa",
     cartBarClosed: "Ordini non disponibili ora",
+    cartBarUnpaid: "Da pagare",
     checkoutTitle: "Conferma l’ordine",
     back: "Torna al carrello",
     addMore: "Aggiungi piatti",
@@ -416,6 +427,12 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       full
         ? `Rimborsati per intero ${paid}: di solito arrivano in 5–10 giorni lavorativi.`
         : `Pagato online: ${paid}. Rimborsati ${refund} dei piatti annullati: di solito arrivano in 5–10 giorni lavorativi.`,
+    paymentRefundOnClose: (paid, refund, full) =>
+      full
+        ? `Pagato online: ${paid}. Ti verranno rimborsati per intero alla chiusura dell’ordine.`
+        : `Pagato online: ${paid}. Alla chiusura dell’ordine ti verranno rimborsati ${refund}.`,
+    amountDue: (amount, delivery) =>
+      delivery ? `Da pagare alla consegna: ${amount}.` : `Da pagare al ritiro: ${amount}.`,
     changed: "Il menu è cambiato: controlla prezzi e disponibilità aggiornati, poi invia di nuovo.",
     closed: "Ora siamo fuori dall’orario degli ordini online: l’ordine non è stato inviato.",
     linkGone: "Questo link per ordinare online non vale più: l’ordine non è stato inviato.",
@@ -470,7 +487,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       readyPickup: "Pronto",
       readyDelivery: "Pronto",
     },
-    pickupAround: "Ritiro previsto: passa appena puoi",
+    pickupAround: "Ritiro previsto",
     deliveryAround: "Consegna prevista",
     items: "Piatti",
     cancelled: "Annullato",
@@ -488,7 +505,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     status: {
       awaitingPayment: "In attesa di pagamento",
       unpaid: "Ordine non pagato",
-      waiting: "Inviato, in attesa di conferma",
+      waiting: "In attesa di conferma",
       expired: "Ordine non confermato",
       rejectedSoldOut: "Ordine non accettato",
       rejectedBusy: "Ordine non accettato",
@@ -597,6 +614,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     empty: "Your cart is empty.",
     checkout: "Checkout",
     cartBarClosed: "Can’t order right now",
+    cartBarUnpaid: "Awaiting payment",
     checkoutTitle: "Confirm your order",
     back: "Back to cart",
     addMore: "Add dishes",
@@ -702,6 +720,12 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       full
         ? `${paid} refunded in full; it usually arrives within 5–10 business days.`
         : `Paid online: ${paid}. ${refund} for cancelled dishes refunded; it usually arrives within 5–10 business days.`,
+    paymentRefundOnClose: (paid, refund, full) =>
+      full
+        ? `Paid online: ${paid}. It will be refunded in full when the restaurant closes the order.`
+        : `Paid online: ${paid}. ${refund} will be refunded when the restaurant closes the order.`,
+    amountDue: (amount, delivery) =>
+      delivery ? `Pay on delivery: ${amount}.` : `Pay at pickup: ${amount}.`,
     changed: "The menu has changed. Check the latest prices and availability, then send again.",
     closed: "Online ordering is outside its hours right now; the order wasn’t sent.",
     linkGone: "This online ordering link no longer works; the order wasn’t sent.",
@@ -754,7 +778,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       readyPickup: "Ready",
       readyDelivery: "Ready",
     },
-    pickupAround: "Estimated pickup: come as soon as you can",
+    pickupAround: "Estimated pickup",
     deliveryAround: "Estimated delivery",
     items: "Dishes",
     cancelled: "Cancelled",
@@ -772,7 +796,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     status: {
       awaitingPayment: "Waiting for payment",
       unpaid: "Order not paid",
-      waiting: "Sent, waiting for the restaurant",
+      waiting: "Waiting for the restaurant",
       expired: "Order not confirmed",
       rejectedSoldOut: "Order not accepted",
       rejectedBusy: "Order not accepted",
