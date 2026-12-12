@@ -15,6 +15,7 @@ using TavoloFlow.Api.Guests;
 using TavoloFlow.Api.Kitchen;
 using TavoloFlow.Api.Menus;
 using TavoloFlow.Api.Ordering;
+using TavoloFlow.Api.Payments;
 using TavoloFlow.Api.Platform;
 using TavoloFlow.Api.Tables;
 using static TavoloFlow.Api.Tests.AccountTestHost;
@@ -854,7 +855,11 @@ public sealed class OrderTests(PostgreSqlFixture database) : IClassFixture<Postg
         async Task Mutate()
         {
             if (kind == "close")
-                await new BillingService(mutationDb, host.Clock).CloseEmptyAsync(
+                await new BillingService(
+                    mutationDb,
+                    host.Clock,
+                    new SettlementSignal()
+                ).CloseEmptyAsync(
                     s.Guest.RestaurantId,
                     s.Guest.SessionId,
                     new(1, 0, true),
@@ -997,7 +1002,7 @@ public sealed class OrderTests(PostgreSqlFixture database) : IClassFixture<Postg
                 default
             );
         Task<BillSummaryResponse> Close() =>
-            new BillingService(closeDb, host.Clock).CloseEmptyAsync(
+            new BillingService(closeDb, host.Clock, new SettlementSignal()).CloseEmptyAsync(
                 s.Guest.RestaurantId,
                 s.Guest.SessionId,
                 new(1, 0, true),

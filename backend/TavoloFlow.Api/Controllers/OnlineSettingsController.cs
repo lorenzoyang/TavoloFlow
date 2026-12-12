@@ -5,7 +5,7 @@ using TavoloFlow.Api.Online;
 
 namespace TavoloFlow.Api.Controllers;
 
-// Phone, hours, delivery and coupons belong to OWNER; STAFF and OWNER read the settings and pause or
+// Phone, hours, pickup, payment, delivery and coupons belong to OWNER; STAFF and OWNER read the settings and pause or
 // resume.
 [ApiController]
 [Authorize(Policy = StoreAuthentication.StaffPolicy)]
@@ -35,6 +35,11 @@ public sealed class OnlineSettingsController(OnlineSettingsService service, Curr
     [Authorize(Policy = StoreAuthentication.OwnerPolicy)]
     public async Task<IActionResult> Pickup(OnlinePickupInput input, CancellationToken ct) =>
         Ok(await service.SetPickupAsync(RestaurantId, input, ct));
+
+    [HttpPut("api/owner/online/payment")]
+    [Authorize(Policy = StoreAuthentication.OwnerPolicy)]
+    public async Task<IActionResult> Payment(OnlinePaymentInput input, CancellationToken ct) =>
+        Ok(await service.SetPaymentAsync(RestaurantId, input, ct));
 
     [HttpPut("api/owner/online/delivery")]
     [Authorize(Policy = StoreAuthentication.OwnerPolicy)]

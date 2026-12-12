@@ -113,7 +113,7 @@ public sealed class OnlineAbuseTests(PostgreSqlFixture database) : IClassFixture
                 r.RestaurantId == shop.RestaurantId
             );
             firstId = request.Id;
-            var staff = new OnlineStaffService(db, host.Clock);
+            var staff = OnlineTestData.Staff(db, host.Clock);
             if (outcome == "ACCEPTED")
                 await staff.AcceptAsync(shop.RestaurantId, request.Id, new(20, null), default);
             else if (outcome == "REJECTED")
@@ -170,7 +170,8 @@ public sealed class OnlineAbuseTests(PostgreSqlFixture database) : IClassFixture
                             NoPush,
                             SubmissionLimits,
                             NoVerification,
-                            Quotes
+                            Quotes,
+                            NoPayments(db, clock)
                         ).SubmitAsync(shop.Slug, Body(shop), source, default);
                         Assert.True(result.Created);
                         return "CREATED";
@@ -225,12 +226,9 @@ public sealed class OnlineAbuseTests(PostgreSqlFixture database) : IClassFixture
                 .OnlineRequests.Where(r => r.RestaurantId == shop.RestaurantId)
                 .OrderBy(r => r.Number)
                 .FirstAsync();
-            await new OnlineStaffService(db, host.Clock).RejectAsync(
-                shop.RestaurantId,
-                first.Id,
-                new(null),
-                default
-            );
+            await OnlineTestData
+                .Staff(db, host.Clock)
+                .RejectAsync(shop.RestaurantId, first.Id, new(null), default);
         }
         Assert.Equal(HttpStatusCode.Created, (await Submit(blocked, shop)).StatusCode);
     }

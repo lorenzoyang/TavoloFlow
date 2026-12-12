@@ -92,7 +92,8 @@ export function OnlineHeader({
   );
 }
 
-// Shared by the menu and cart sheet to explain disabled checkout.
+// Shared by the menu and cart sheet to explain disabled checkout, and to offer finishing the payment
+// of an order this browser placed elsewhere, which blocks nothing.
 export function OrderingContextNotice({
   model,
   language,
@@ -116,6 +117,27 @@ export function OrderingContextNotice({
           }
         >
           {m.browserPending}
+        </Notice>
+      )}
+      {model.otherUnpaid && (
+        <Notice
+          tone="warning"
+          action={
+            <>
+              <Button disabled={model.busy || !model.live} onClick={() => void model.pay()}>
+                {m.continuePayment(null)}
+              </Button>
+              <Link
+                to="/o/$token"
+                params={{ token: model.otherUnpaid.statusToken }}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                {m.viewOrder}
+              </Link>
+            </>
+          }
+        >
+          {m.otherUnpaid}
         </Notice>
       )}
       {model.contextFailed ? (
@@ -154,6 +176,8 @@ export function ActiveOrder({
   });
   const query = useQuery({ ...onlineOrderQuery(token ?? ""), enabled: token !== null });
   const finished = query.data === null || (!!query.data && orderEnded(query.data));
+  // An order not paid yet has its own notice, which offers to continue paying.
+  const unpaid = !!query.data && orderView(query.data) === "awaitingPayment";
   useEffect(() => {
     if (!token || !finished) return;
     const storage = deviceStorage();
@@ -162,7 +186,7 @@ export function ActiveOrder({
     // oxlint-disable-next-line react/set-state-in-effect
     setToken(null);
   }, [token, finished, restaurantId]);
-  if (!token || !query.data || finished) return null;
+  if (!token || !query.data || finished || unpaid) return null;
   const m = onlineOrderMessages[language];
   return (
     <Notice
@@ -333,8 +357,38 @@ export function MessageNotices({
   );
 }
 
+// The cart's order, stored but not paid yet (the customer came back from Stripe without paying): the
+// next step is paying, or freeing the cart to change the order, which then never takes effect.
+export function UnpaidNotice({
+  model,
+  language,
+}: {
+  model: ReturnType<typeof useOnlineCart>;
+  language: Language;
+}) {
+  const m = onlineOrderMessages[language];
+  const amount = model.amounts.payableCents;
+  return (
+    <Notice
+      tone="warning"
+      action={
+        <>
+          <Button disabled={model.busy || !model.live} onClick={() => void model.pay()}>
+            {m.continuePayment(amount === null ? null : formatMoney(amount, language))}
+          </Button>
+          <Button variant="outline" disabled={model.busy} onClick={model.release}>
+            {m.editOrder}
+          </Button>
+        </>
+      }
+    >
+      {m.unpaidCart}
+    </Notice>
+  );
+}
+
 // A submission whose result is unknown: the cart stays locked until a GET finds the original, and only
-// an explicit retry resends the same request.
+// an explicit retry resends the same request. Once found unpaid, paying is the next step instead.
 export function PendingNotice({
   model,
   language,
@@ -347,6 +401,7 @@ export function PendingNotice({
   callAction: ReactNode;
 }) {
   const m = onlineOrderMessages[language];
+  if (model.unpaid) return <UnpaidNotice model={model} language={language} />;
   return (
     <Notice
       tone="warning"
@@ -476,7 +531,7 @@ export function OnlineCartPanel({
       >
         {!noticesInFooter && notices}
         <OrderingContextNotice model={model} language={language} />
-        {pending && verification.challenge}
+        {pending && !model.unpaid && verification.challenge}
         {pending && (
           <PendingNotice
             model={model}

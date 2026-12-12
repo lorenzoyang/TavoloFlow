@@ -75,6 +75,11 @@ public sealed class BrowserCsrfScope : IAntiforgeryAdditionalDataProvider
         additionalData == GetAdditionalData(context);
 }
 
+// A server-to-server endpoint, such as Stripe's webhook: no browser calls it, so it carries no CSRF
+// token and authenticates each request by its own signature instead. Mark only such endpoints.
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
+public sealed class ExternalCallbackAttribute : Attribute;
+
 // Registered globally: AddControllers does not validate antiforgery tokens for JSON requests by itself.
 public sealed class CsrfValidationFilter(IAntiforgery antiforgery) : IAsyncAuthorizationFilter
 {
@@ -85,6 +90,7 @@ public sealed class CsrfValidationFilter(IAntiforgery antiforgery) : IAsyncAutho
             HttpMethods.IsGet(method)
             || HttpMethods.IsHead(method)
             || HttpMethods.IsOptions(method)
+            || context.ActionDescriptor.EndpointMetadata.OfType<ExternalCallbackAttribute>().Any()
         )
         {
             return;

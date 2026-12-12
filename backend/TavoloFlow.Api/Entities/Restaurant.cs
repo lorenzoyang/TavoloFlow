@@ -16,6 +16,14 @@ public enum RestaurantTheme
     Taro,
 }
 
+// How online customers may pay (OWNER). Anything but OFFLINE_ONLY needs a connected Stripe account.
+public enum PaymentMode
+{
+    OfflineOnly,
+    OnlineOnly,
+    Either,
+}
+
 public sealed class Restaurant
 {
     public Guid Id { get; set; }
@@ -55,6 +63,11 @@ public sealed class Restaurant
     // delivery is on. Staff pages draw the route from here to the customer's address.
     public decimal? DeliveryOriginLat { get; set; }
     public decimal? DeliveryOriginLng { get; set; }
+
+    // Online payment (OWNER): the customer's choices, and whether scheduled pickups must be paid online
+    // when both are offered. Changes apply to later submissions only.
+    public PaymentMode PaymentMode { get; set; } = PaymentMode.OfflineOnly;
+    public bool PrepayScheduledPickup { get; set; } = true;
 
     public DateTime CreatedAt { get; set; }
     public string? GoogleMapsUrl { get; set; }

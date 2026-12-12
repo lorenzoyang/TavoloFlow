@@ -19,6 +19,7 @@ import {
   MAX_WAITING_REQUESTS,
   normalizeCouponCode,
   normalizePhone,
+  paymentDeliveryWarning,
   pendingBanner,
   PICKUP_MINUTES,
   rejectReasons,
@@ -155,12 +156,19 @@ test("invalid days name the weekday and the problem", () => {
   );
 });
 
-test("the banner counts waiting requests and warns once the cap stops new orders", () => {
-  assert.equal(pendingBanner(0), null);
-  assert.deepEqual(pendingBanner(3), { full: false, count: 3 });
-  assert.deepEqual(pendingBanner(MAX_WAITING_REQUESTS), { full: true, count: 20 });
+test("the banner counts waiting and paid requests and warns once the cap stops new orders", () => {
+  const requests = (count: number, paid = 0) =>
+    Array.from({ length: count }, (_, i) => ({ paid: i < paid }));
+  assert.equal(pendingBanner([]), null);
+  assert.deepEqual(pendingBanner(requests(3)), { full: false, count: 3, paid: 0 });
+  assert.deepEqual(pendingBanner(requests(3, 2)), { full: false, count: 3, paid: 2 });
+  assert.deepEqual(pendingBanner(requests(MAX_WAITING_REQUESTS, 1)), {
+    full: true,
+    count: 20,
+    paid: 1,
+  });
   // The banner can still describe an oversized list, including requests made before the cross-day lock.
-  assert.deepEqual(pendingBanner(21), { full: true, count: 21 });
+  assert.deepEqual(pendingBanner(requests(21)), { full: true, count: 21, paid: 0 });
 });
 
 test("waiting and remaining time follow the server's clock, not the device's", () => {
@@ -511,4 +519,43 @@ test("an incomplete date cannot create a coupon with no expiry; clearing or comp
     ok: false,
     problems: ["code", "percent", "date"],
   });
+});
+
+test("online payment only warns that delivery cannot be ordered without automatic quotes", () => {
+  const delivery = {
+    deliveryEnabled: true,
+    deliveryNoteZh: null,
+    deliveryNoteIt: null,
+    deliveryNoteEn: null,
+    deliveryMinOrderCents: null,
+    deliveryOriginLat: 43.880153,
+    deliveryOriginLng: 11.096122,
+    deliveryTiers: [{ maxMeters: 3000, feeCents: 200, freeDeliveryMinCents: null }],
+    deliveryAutoQuote: true,
+  };
+  assert.equal(paymentDeliveryWarning("ONLINE_ONLY", delivery), false);
+  assert.equal(
+    paymentDeliveryWarning("ONLINE_ONLY", { ...delivery, deliveryAutoQuote: false }),
+    true,
+  );
+  assert.equal(
+    paymentDeliveryWarning("ONLINE_ONLY", {
+      ...delivery,
+      deliveryOriginLat: null,
+      deliveryOriginLng: null,
+    }),
+    true,
+  );
+  assert.equal(paymentDeliveryWarning("ONLINE_ONLY", { ...delivery, deliveryTiers: [] }), true);
+  // In person stays possible for unpriced deliveries, and without delivery there is nothing to warn.
+  for (const mode of ["OFFLINE_ONLY", "EITHER"] as const)
+    assert.equal(paymentDeliveryWarning(mode, { ...delivery, deliveryAutoQuote: false }), false);
+  assert.equal(
+    paymentDeliveryWarning("ONLINE_ONLY", {
+      ...delivery,
+      deliveryEnabled: false,
+      deliveryAutoQuote: false,
+    }),
+    false,
+  );
 });

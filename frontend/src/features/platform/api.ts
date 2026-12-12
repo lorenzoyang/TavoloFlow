@@ -8,6 +8,7 @@ import type {
   RestaurantDetail,
   RestaurantServices,
   RestaurantsSearch,
+  StripeConnection,
   TemporaryCredential,
 } from "./state";
 
@@ -114,6 +115,17 @@ export const setServices = (id: string, services: RestaurantServices, signal: Ab
 // A new link replaces the old one at once; the old link and its printed QR codes stop working.
 export const setSlug = (id: string, slug: string, signal: AbortSignal) =>
   platformWrite<Restaurant>(`/api/platform/restaurants/${id}/slug`, "PATCH", { slug }, signal);
+
+// The key travels only in this request: it is never cached, stored or returned.
+export const connectStripe = (id: string, restrictedKey: string, signal: AbortSignal) =>
+  platformWrite<StripeConnection>(
+    `/api/platform/restaurants/${id}/stripe`,
+    "PUT",
+    { restrictedKey: restrictedKey.trim() },
+    signal,
+  );
+export const disconnectStripe = (id: string, signal: AbortSignal) =>
+  platformWrite<void>(`/api/platform/restaurants/${id}/stripe`, "DELETE", undefined, signal);
 
 // Account writes carry the credential version the administrator saw; a mismatch returns ACCOUNT_CHANGED.
 export const setAccountActive = (

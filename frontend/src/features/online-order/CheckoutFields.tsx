@@ -1,5 +1,5 @@
 import type { KeyboardEvent, RefObject } from "react";
-import { Bike, ShoppingBag } from "lucide-react";
+import { Banknote, Bike, CreditCard, ShoppingBag } from "lucide-react";
 import { Notice } from "@/components/notice";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +21,7 @@ import {
   type CheckoutProblem,
   type FeeStatus,
   type Fulfillment,
+  type PaymentMethod,
 } from "./state";
 
 export function FulfillmentFields({
@@ -89,6 +90,105 @@ export function FulfillmentFields({
         />
       )}
     </>
+  );
+}
+
+// How the customer pays, after everything the choice depends on (fulfillment, pickup time, address
+// and its fee). Two methods are a choice nobody makes for them; one is a line saying which and why;
+// none shows nothing here, because the footer explains why delivery cannot go.
+export function PaymentFields({
+  checkout,
+  fieldRef,
+  showMissing,
+  fee,
+}: {
+  checkout: OnlineCheckoutContextValue;
+  fieldRef: RefObject<HTMLFieldSetElement | null>;
+  showMissing: boolean;
+  fee: FeeStatus;
+}) {
+  const { cart: model, data, language } = checkout;
+  const m = onlineOrderMessages[language];
+  const options = model.paymentOptions;
+  if (options.length === 0) return null;
+  const delivery = model.form.fulfillment === "DELIVERY";
+  const label = (method: PaymentMethod) =>
+    method === "ONLINE" ? m.payOnline : delivery ? m.payOnDelivery : m.payAtPickup;
+  // With both methods allowed, why only one is offered for this order. An address out of range has no
+  // reason here: the footer already says it cannot be delivered to.
+  const reason =
+    data.payment.mode !== "EITHER" || options.length > 1
+      ? null
+      : options[0] === "ONLINE"
+        ? m.prepayScheduled
+        : fee === "manual" || fee === "UNKNOWN"
+          ? m.unpricedOffline
+          : null;
+  const testMode = data.payment.testMode && options.includes("ONLINE") && (
+    <p className="text-sm text-muted-foreground">{m.testMode}</p>
+  );
+  if (options.length === 1)
+    return (
+      <div className="space-y-1">
+        <p className="text-sm font-medium">{m.payment}</p>
+        <p className="flex items-center gap-2 text-sm">
+          {options[0] === "ONLINE" ? (
+            <CreditCard aria-hidden="true" className="size-4 shrink-0 text-primary" />
+          ) : (
+            <Banknote aria-hidden="true" className="size-4 shrink-0 text-primary" />
+          )}
+          {label(options[0])}
+        </p>
+        {reason && <p className="text-sm text-muted-foreground">{reason}</p>}
+        {testMode}
+      </div>
+    );
+  return (
+    <fieldset
+      ref={fieldRef}
+      tabIndex={-1}
+      aria-invalid={showMissing || undefined}
+      aria-describedby={showMissing ? "online-payment-required" : undefined}
+      className="space-y-2"
+    >
+      <legend id="online-payment" className="mb-2 text-sm font-medium">
+        {m.payment}
+      </legend>
+      <RadioGroup
+        aria-labelledby="online-payment"
+        // Nothing is preselected: null until the customer picks.
+        value={model.form.payment}
+        disabled={model.busy}
+        onValueChange={(value) => model.choosePayment(value as PaymentMethod)}
+      >
+        {(["ONLINE", "OFFLINE"] as const).map((method) => {
+          const Icon = method === "ONLINE" ? CreditCard : Banknote;
+          return (
+            <label
+              key={method}
+              className="flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm font-medium transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent"
+            >
+              <RadioGroupItem value={method} aria-invalid={showMissing || undefined} />
+              <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              <span className="min-w-0">
+                {label(method)}
+                {method === "ONLINE" && (
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    {m.payOnlineHint}
+                  </span>
+                )}
+              </span>
+            </label>
+          );
+        })}
+      </RadioGroup>
+      {showMissing && (
+        <p id="online-payment-required" className="text-sm text-destructive">
+          {m.paymentMissing}
+        </p>
+      )}
+      {testMode}
+    </fieldset>
   );
 }
 

@@ -142,6 +142,27 @@ export type DeliverySettings = {
   // the fee for the customer's address.
   deliveryAutoQuote: boolean;
 };
+// How customers pay for online orders (§17.3); without a Stripe connection only OFFLINE_ONLY saves.
+export const PAYMENT_MODES = ["OFFLINE_ONLY", "ONLINE_ONLY", "EITHER"] as const;
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+export type PaymentSettings = {
+  paymentMode: PaymentMode;
+  // Only applies with EITHER: scheduled pickups must then be paid online.
+  prepayScheduledPickup: boolean;
+  // The restaurant's Stripe connection, set by the platform; null when not connected.
+  stripe: { testMode: boolean } | null;
+};
+// An online payment holds exactly what acceptance charges, so a delivery whose fee checkout cannot
+// compute can only be paid in person. With online payment only, delivery then cannot be ordered at
+// all unless checkout prices addresses automatically (a Geoapify key, coordinates and bands).
+export const paymentDeliveryWarning = (mode: PaymentMode, delivery: DeliverySettings) =>
+  mode === "ONLINE_ONLY" &&
+  delivery.deliveryEnabled &&
+  !(
+    delivery.deliveryAutoQuote &&
+    delivery.deliveryOriginLat !== null &&
+    delivery.deliveryTiers.length > 0
+  );
 export type DeliveryInput = {
   enabled: boolean;
   noteZh: string | null;
@@ -400,9 +421,14 @@ export const routeUrl = ({ lat, lng }: Coordinates, address: string) =>
 
 // The banner above every staff page: nothing at zero, the count while customers can still order, and
 // a warning once the cap stops new orders.
-export function pendingBanner(count: number) {
+export function pendingBanner(items: readonly { paid: boolean }[]) {
+  const count = items.length;
   if (count <= 0) return null;
-  return { full: count >= MAX_WAITING_REQUESTS, count };
+  return {
+    full: count >= MAX_WAITING_REQUESTS,
+    count,
+    paid: items.filter((item) => item.paid).length,
+  };
 }
 
 // Waited and remaining time of a request on the server's clock. The list carries the server's now,

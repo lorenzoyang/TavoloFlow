@@ -4,10 +4,15 @@ using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Dining;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Online;
+using TavoloFlow.Api.Payments;
 
 namespace TavoloFlow.Api.Billing;
 
-public sealed class BillingService(ApplicationDbContext db, TimeProvider clock)
+public sealed class BillingService(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    SettlementSignal settlement
+)
 {
     public Task<BillSummaryResponse> CheckoutAsync(
         Guid restaurantId,
@@ -78,7 +83,7 @@ public sealed class BillingService(ApplicationDbContext db, TimeProvider clock)
     // OWNER corrects a delivery fee before closure. Like a cancellation it changes the bill, so it takes
     // only the session UPDATE lock, requires the confirmed version and increments it; the version alone
     // makes a lost or repeated request harmless, so the browser persists no marker. An unchanged fee
-    // writes nothing and keeps the version.
+    // writes nothing and keeps the version. A delivery paid online keeps its fee (SESSION_PREPAID).
     public async Task<BillSummaryResponse> SetDeliveryFeeAsync(
         Guid restaurantId,
         Guid id,
@@ -101,6 +106,13 @@ public sealed class BillingService(ApplicationDbContext db, TimeProvider clock)
             throw BillingErrors.Conflict(
                 "SESSION_NOT_DELIVERY",
                 "Only delivery orders have a delivery fee.",
+                bill
+            );
+        // The customer paid the quoted fee online; the captured amount can only be refunded, never raised.
+        if (session.OnlinePaidCents is not null)
+            throw BillingErrors.Conflict(
+                "SESSION_PREPAID",
+                "This delivery was paid online with its fee: the fee can't change.",
                 bill
             );
         if (fee == session.DeliveryFeeCents)
@@ -156,6 +168,10 @@ public sealed class BillingService(ApplicationDbContext db, TimeProvider clock)
 
     // PAID, VOIDED, EMPTY and NO_SHOW share one path. Order creation, kitchen transitions and closure all serialize
     // on this session's UPDATE lock, so the bill checked here is exactly the bill that gets closed.
+    // A session paid online records what goes back to the card, whatever the closure: the payment less
+    // the final bill. Collected or delivered returns the cancelled dishes, voided (a cancelled
+    // reservation too) returns everything, and not collected keeps the bill but returns the dishes the
+    // restaurant cancelled. The settlement refunds it once the closure commits.
     private async Task<BillSummaryResponse> CloseAsync(
         Guid restaurantId,
         Guid id,
@@ -238,6 +254,9 @@ public sealed class BillingService(ApplicationDbContext db, TimeProvider clock)
             now = latest.Value;
         if (latestServedAt is not null && now < latestServedAt)
             now = latestServedAt.Value;
+        long? refundDue = session.OnlinePaidCents is { } paid
+            ? Math.Max(paid - bill.TotalAmountCents, 0)
+            : null;
         var changed = await db
             .DiningSessions.Where(s =>
                 s.RestaurantId == restaurantId
@@ -251,6 +270,7 @@ public sealed class BillingService(ApplicationDbContext db, TimeProvider clock)
                         .SetProperty(s => s.ReservationCancelReason, reservationCancelReason)
                         .SetProperty(s => s.ClosedAt, now)
                         .SetProperty(s => s.ClosedTotalCents, bill.TotalAmountCents)
+                        .SetProperty(s => s.RefundDueCents, refundDue)
                         .SetProperty(s => s.JoinCodeCiphertext, (string?)null),
                 ct
             );
@@ -272,6 +292,8 @@ public sealed class BillingService(ApplicationDbContext db, TimeProvider clock)
             );
         var result = await SessionSummaries.ReadAsync(db, restaurantId, id, ct);
         await tx.CommitAsync(ct);
+        if (refundDue > 0)
+            settlement.Wake();
         return result;
     }
 

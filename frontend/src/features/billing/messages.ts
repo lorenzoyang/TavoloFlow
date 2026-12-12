@@ -1,6 +1,6 @@
 import type { Language } from "@/lib/language";
 import type { SessionChannel } from "@/lib/session-label";
-import type { CloseKind } from "./state";
+import type { CloseKind, ClosureCopy } from "./state";
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -151,6 +151,29 @@ const zh = {
     saveFee: "保存配送费",
     feeSaved: (fee: string, total: string) => `配送费已改为 ${fee}，应收 ${total}。`,
     feeUnknown: "配送费是否已修改待确认，账单已刷新：请核对当前配送费再决定。",
+    // Paid online: captured on acceptance, nothing left to collect.
+    billTotal: "账单合计",
+    paidOnline: (amount: string) => `已在线付款 ${amount}`,
+    paidBadge: "在线付款",
+    prepaidButton: "已取餐",
+    prepaidDeliveredButton: "已送达",
+    prepaidTitle: "确认已取餐",
+    confirmPrepaid: "顾客已在线付款，无需收款。请确认顾客已取餐，再关闭这一单。",
+    confirmPrepaidLabel: "已取餐，关闭",
+    checkedPrepaid: "已核对单号，顾客已取餐",
+    prepaidDeliveredTitle: "确认已送达",
+    confirmPrepaidDelivered: "顾客已在线付款，无需收款。请确认已送到顾客手中，再关闭这一单。",
+    confirmPrepaidDeliveredLabel: "已送达，关闭",
+    checkedPrepaidDelivered: "已核对单号，已送到顾客手中",
+    confirmPrepaidNoShow:
+      "这一单按「未取」关闭：顾客已在线付款，账单金额不退。请先打电话联系顾客。",
+    confirmPrepaidNotDelivered:
+      "这一单按「未送达」关闭：顾客已在线付款，账单金额不退。请先打电话联系顾客。",
+    // Every closure refunds the payment less the final bill; Stripe makes the refund shortly after.
+    refundOnClose: (amount: string) => `关单后退回顾客 ${amount}`,
+    refunding: (amount: string) => `退款中 ${amount}`,
+    refunded: (amount: string) => `已退回顾客 ${amount}`,
+    refundingBadge: "退款中",
   },
   // History.
   historyTitle: "历史账单",
@@ -330,6 +353,29 @@ export const billingMessages: Record<Language, typeof zh> = {
       feeSaved: (fee, total) => `Consegna ${fee}, da incassare ${total}.`,
       feeUnknown:
         "Esito da verificare, conto aggiornato: controlla il costo di consegna attuale prima di riprovare.",
+      billTotal: "Totale del conto",
+      paidOnline: (amount) => `Pagato online ${amount}`,
+      paidBadge: "Pagato online",
+      prepaidButton: "Ritirato",
+      prepaidDeliveredButton: "Consegnato",
+      prepaidTitle: "Conferma ritiro",
+      confirmPrepaid:
+        "Il cliente ha già pagato online: non c’è niente da incassare. Conferma che ha ritirato l’ordine, poi chiudilo.",
+      confirmPrepaidLabel: "Ritirato, chiudi",
+      checkedPrepaid: "Ho controllato il numero: il cliente ha ritirato",
+      prepaidDeliveredTitle: "Conferma consegna",
+      confirmPrepaidDelivered:
+        "Il cliente ha già pagato online: non c’è niente da incassare. Conferma che l’ordine è stato consegnato, poi chiudilo.",
+      confirmPrepaidDeliveredLabel: "Consegnato, chiudi",
+      checkedPrepaidDelivered: "Ho controllato il numero: consegnato al cliente",
+      confirmPrepaidNoShow:
+        "L’ordine si chiude come non ritirato: il cliente ha pagato online e l’importo del conto non viene rimborsato. Prima prova a chiamarlo.",
+      confirmPrepaidNotDelivered:
+        "L’ordine si chiude come non consegnato: il cliente ha pagato online e l’importo del conto non viene rimborsato. Prima prova a chiamarlo.",
+      refundOnClose: (amount) => `Alla chiusura si rimborsano ${amount} al cliente`,
+      refunding: (amount) => `Rimborso in corso: ${amount}`,
+      refunded: (amount) => `Rimborsati al cliente ${amount}`,
+      refundingBadge: "Da rimborsare",
     },
     historyTitle: "Storico conti",
     historyDescription:
@@ -499,6 +545,29 @@ export const billingMessages: Record<Language, typeof zh> = {
       feeSaved: (fee, total) => `Delivery fee now ${fee}, ${total} due.`,
       feeUnknown:
         "Result unconfirmed, bill refreshed: check the current delivery fee before trying again.",
+      billTotal: "Bill total",
+      paidOnline: (amount) => `Paid online ${amount}`,
+      paidBadge: "Paid online",
+      prepaidButton: "Collected",
+      prepaidDeliveredButton: "Delivered",
+      prepaidTitle: "Confirm collection",
+      confirmPrepaid:
+        "The customer already paid online: there is nothing to collect. Confirm they collected the order, then close it.",
+      confirmPrepaidLabel: "Collected, close",
+      checkedPrepaid: "I checked the number; the customer collected",
+      prepaidDeliveredTitle: "Confirm delivery",
+      confirmPrepaidDelivered:
+        "The customer already paid online: there is nothing to collect. Confirm the order reached them, then close it.",
+      confirmPrepaidDeliveredLabel: "Delivered, close",
+      checkedPrepaidDelivered: "I checked the number; delivered to the customer",
+      confirmPrepaidNoShow:
+        "The order closes as not collected: the customer paid online and the bill amount is not refunded. Try calling them first.",
+      confirmPrepaidNotDelivered:
+        "The order closes as not delivered: the customer paid online and the bill amount is not refunded. Try calling them first.",
+      refundOnClose: (amount) => `Closing refunds the customer ${amount}`,
+      refunding: (amount) => `Refund pending: ${amount}`,
+      refunded: (amount) => `Refunded to the customer: ${amount}`,
+      refundingBadge: "Refund pending",
     },
     historyTitle: "Bill history",
     historyDescription:
@@ -529,4 +598,75 @@ export function closeLabel(language: Language, reason: CloseKind, channel: Sessi
   const m = billingMessages[language];
   if (reason !== "NO_SHOW") return m.close[reason];
   return channel === "DELIVERY" ? m.online.notDelivered : m.online.notCollected;
+}
+
+// The words of each closureCopy: the button that starts the closure and its confirmation. kind names
+// the zero-bill closure (VOIDED or EMPTY), whose title and button say which.
+export function closureTexts(language: Language, kind: CloseKind) {
+  const m = billingMessages[language];
+  const o = m.online;
+  const zero = {
+    button: m.closeButton[kind],
+    title: m.confirmTitle[kind],
+    label: m.confirmZeroLabel,
+  };
+  const notDelivered = {
+    button: o.notDeliveredButton,
+    title: o.notDeliveredTitle,
+    label: o.confirmNotDeliveredLabel,
+    checked: o.checkedNotDelivered,
+  };
+  const noShow = {
+    button: m.closeButton.NO_SHOW,
+    title: m.confirmTitle.NO_SHOW,
+    label: o.confirmNoShowLabel,
+    checked: o.checkedNoShow,
+  };
+  const texts: Record<
+    ClosureCopy,
+    { button: string; title: string; description: string; label: string; checked: string }
+  > = {
+    paid: {
+      button: m.closeButton.PAID,
+      title: m.confirmTitle.PAID,
+      description: m.confirmPaid,
+      label: m.confirmPaidLabel,
+      checked: m.checkedPaid,
+    },
+    onlinePaid: {
+      button: o.paidButton,
+      title: o.paidTitle,
+      description: o.confirmPaid,
+      label: o.confirmPaidLabel,
+      checked: o.checkedPaid,
+    },
+    delivered: {
+      button: o.deliveredButton,
+      title: o.deliveredTitle,
+      description: o.confirmDelivered,
+      label: o.confirmDeliveredLabel,
+      checked: o.checkedDelivered,
+    },
+    prepaid: {
+      button: o.prepaidButton,
+      title: o.prepaidTitle,
+      description: o.confirmPrepaid,
+      label: o.confirmPrepaidLabel,
+      checked: o.checkedPrepaid,
+    },
+    prepaidDelivered: {
+      button: o.prepaidDeliveredButton,
+      title: o.prepaidDeliveredTitle,
+      description: o.confirmPrepaidDelivered,
+      label: o.confirmPrepaidDeliveredLabel,
+      checked: o.checkedPrepaidDelivered,
+    },
+    noShow: { ...noShow, description: o.confirmNoShow },
+    prepaidNoShow: { ...noShow, description: o.confirmPrepaidNoShow },
+    notDelivered: { ...notDelivered, description: o.confirmNotDelivered },
+    prepaidNotDelivered: { ...notDelivered, description: o.confirmPrepaidNotDelivered },
+    zero: { ...zero, description: m.confirmZero, checked: m.checkedZero },
+    onlineZero: { ...zero, description: o.confirmZero, checked: o.checkedZero },
+  };
+  return texts;
 }

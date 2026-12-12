@@ -55,6 +55,15 @@ public sealed class DiningSession
     public ReservationCancelReason? ReservationCancelReason { get; set; }
     public long? ClosedTotalCents { get; set; }
 
+    // Pickup and delivery paid online only: the amount captured on acceptance, which was the bill then.
+    // The bill can only go down afterwards (cancelled dishes, a cancelled reservation).
+    public long? OnlinePaidCents { get; set; }
+
+    // Set at closure of a session paid online: what was paid less the final bill, so cancelled dishes and
+    // a voided bill go back to the card. RefundedAt is when Stripe accepted that refund.
+    public long? RefundDueCents { get; set; }
+    public DateTime? RefundedAt { get; set; }
+
     public Restaurant Restaurant { get; set; } = null!;
     public RestaurantTable? Table { get; set; }
 

@@ -74,6 +74,10 @@ internal sealed class RestaurantConfiguration : IEntityTypeConfiguration<Restaur
                     "ck_restaurant_delivery_min_order",
                     "delivery_min_order_cents IS NULL OR delivery_min_order_cents BETWEEN 1 AND 9007199254740991"
                 );
+                table.HasCheckConstraint(
+                    "ck_restaurant_payment_mode",
+                    "payment_mode IN ('OFFLINE_ONLY', 'ONLINE_ONLY', 'EITHER')"
+                );
                 // InputRules.IsSlug: 3-40 lowercase letters, digits and hyphens, no hyphen at either end.
                 table.HasCheckConstraint(
                     "ck_restaurant_slug",
@@ -209,6 +213,19 @@ internal sealed class RestaurantConfiguration : IEntityTypeConfiguration<Restaur
             .Property(restaurant => restaurant.DeliveryOriginLng)
             .HasColumnName("delivery_origin_lng")
             .HasPrecision(9, 6);
+
+        builder
+            .Property(restaurant => restaurant.PaymentMode)
+            .HasColumnName("payment_mode")
+            .HasMaxLength(16)
+            .HasConversion<UppercaseEnumConverter<PaymentMode>>()
+            .HasDefaultValue(PaymentMode.OfflineOnly)
+            .ValueGeneratedNever();
+        builder
+            .Property(restaurant => restaurant.PrepayScheduledPickup)
+            .HasColumnName("prepay_scheduled_pickup")
+            .HasDefaultValue(true)
+            .ValueGeneratedNever();
 
         builder
             .Property(restaurant => restaurant.OwnerContact)

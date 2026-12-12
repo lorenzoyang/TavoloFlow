@@ -14,6 +14,7 @@ using TavoloFlow.Api.Dining;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Guests;
 using TavoloFlow.Api.Menus;
+using TavoloFlow.Api.Payments;
 using TavoloFlow.Api.Tables;
 using static TavoloFlow.Api.Tests.AccountTestHost;
 
@@ -705,7 +706,7 @@ public sealed class DiningAndGuestTests(PostgreSqlFixture database)
                 .AddInterceptors(new FailCloseInterceptor())
                 .Options
         );
-        var service = new BillingService(db, host.Clock);
+        var service = new BillingService(db, host.Clock, new SettlementSignal());
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.CloseEmptyAsync(
                 user.RestaurantId,
@@ -827,7 +828,7 @@ public sealed class DiningAndGuestTests(PostgreSqlFixture database)
         var guestDb = closeFirst ? secondDb : firstDb;
         var codes = host.Services.GetRequiredService<JoinCodes>();
         async Task<object> Close() =>
-            await new BillingService(closeDb, host.Clock).CloseEmptyAsync(
+            await new BillingService(closeDb, host.Clock, new SettlementSignal()).CloseEmptyAsync(
                 user.RestaurantId,
                 opened.Session.SessionId,
                 CloseInput(),

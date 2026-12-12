@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   checkoutBlock,
   checkoutFields,
+  checkoutFormFromIntent,
   checkoutProblems,
   clearOrderToken,
   couponDiscountCents,
@@ -24,6 +25,12 @@ import {
   orderProgress,
   orderTokenKey,
   orderView,
+  otherUnpaidOrder,
+  paymentChoice,
+  paymentOptions,
+  paymentLine,
+  paymentSettling,
+  paymentPage,
   pickupTimeIssue,
   readOrderToken,
   readReservations,
@@ -31,7 +38,9 @@ import {
   restoreOnlineCart,
   saveOrderToken,
   statusCopy,
+  submissionBody,
   submissionFailure,
+  submissionOutcome,
   type AddressQuote,
   type OnlineCart,
   type OrderView,
@@ -60,8 +69,12 @@ const item = {
   imageId: null,
   optionGroupIds: [] as string[],
 };
+// The payment checkout settled on; an offline intent ignores the language.
+const offline = { method: "OFFLINE" as const, language: "it" as const };
+const online = { method: "ONLINE" as const, language: "zh" as const };
 const form = {
   fulfillment: "PICKUP" as const,
+  payment: null as "OFFLINE" | "ONLINE" | null,
   name: "  Marco Rossi ",
   phone: "+39 333 123 4567",
   address: "",
@@ -147,6 +160,7 @@ test("the checkout button says the first reason it cannot go", () => {
     fee: "manual" as const,
     shortfallCents: 0,
     amountTooLarge: false,
+    noPaymentMethod: false,
     settling: false,
     verifying: false,
   };
@@ -166,10 +180,130 @@ test("the checkout button says the first reason it cannot go", () => {
   );
   assert.equal(checkoutBlock({ ...ready, fee: "UNKNOWN", verifying: true }), "verifying");
   assert.equal(checkoutBlock({ ...ready, fee: "UNKNOWN" }), null);
+  // Online only, with a delivery fee the restaurant confirms itself: after the lookup, before the rest.
+  const unpayable = { ...ready, fee: "UNKNOWN" as const, noPaymentMethod: true };
+  assert.equal(checkoutBlock({ ...unpayable, settling: true }), "onlinePaymentNeedsFee");
+  assert.equal(checkoutBlock({ ...unpayable, fee: "lookup" }), null);
+  assert.equal(checkoutBlock({ ...unpayable, amountTooLarge: true }), "amount");
+});
+
+test("payment options follow the restaurant's mode, the schedule and the delivery fee", () => {
+  const mode = (value: "OFFLINE_ONLY" | "ONLINE_ONLY" | "EITHER", prepay = true) => ({
+    mode: value,
+    prepayScheduledPickup: prepay,
+    testMode: false,
+  });
+  const scheduled = { ...form, pickupTime: "2026-12-10T11:00:00Z" };
+  const quoted = { ...delivery, quote: null };
+  assert.deepEqual(paymentOptions(mode("OFFLINE_ONLY"), form, "manual"), ["OFFLINE"]);
+  assert.deepEqual(paymentOptions(mode("OFFLINE_ONLY"), scheduled, "manual"), ["OFFLINE"]);
+  assert.deepEqual(paymentOptions(mode("ONLINE_ONLY"), form, "manual"), ["ONLINE"]);
+  assert.deepEqual(paymentOptions(mode("EITHER"), form, "manual"), ["OFFLINE", "ONLINE"]);
+  // A scheduled pickup is paid ahead while the restaurant asks for it; a chosen date counts too.
+  assert.deepEqual(paymentOptions(mode("EITHER"), scheduled, "manual"), ["ONLINE"]);
+  assert.deepEqual(
+    paymentOptions(mode("EITHER"), { ...form, pickupDate: "2026-12-10" }, "manual"),
+    ["ONLINE"],
+  );
+  assert.deepEqual(paymentOptions(mode("EITHER", false), scheduled, "manual"), [
+    "OFFLINE",
+    "ONLINE",
+  ]);
+  // A delivery is paid online only at a quoted fee; until it is asked for, it may still get one.
+  assert.deepEqual(paymentOptions(mode("EITHER"), quoted, "QUOTED"), ["OFFLINE", "ONLINE"]);
+  assert.deepEqual(paymentOptions(mode("EITHER"), quoted, "lookup"), ["OFFLINE", "ONLINE"]);
+  for (const fee of ["manual", "UNKNOWN", "OUT_OF_RANGE"] as const) {
+    assert.deepEqual(paymentOptions(mode("EITHER"), quoted, fee), ["OFFLINE"], fee);
+    assert.deepEqual(paymentOptions(mode("ONLINE_ONLY"), quoted, fee), [], fee);
+  }
+  assert.deepEqual(paymentOptions(mode("ONLINE_ONLY"), quoted, "QUOTED"), ["ONLINE"]);
+  // Delivery has no schedule, even with a stale pickup time left in the form.
+  assert.deepEqual(paymentOptions(mode("EITHER"), { ...quoted, pickupTime: "x" }, "QUOTED"), [
+    "OFFLINE",
+    "ONLINE",
+  ]);
+});
+
+test("two payment methods are the customer's choice, one needs none, and none means no order", () => {
+  assert.equal(paymentChoice(["OFFLINE", "ONLINE"], null), "choose");
+  assert.equal(paymentChoice(["OFFLINE", "ONLINE"], "ONLINE"), "ONLINE");
+  assert.equal(paymentChoice(["OFFLINE", "ONLINE"], "OFFLINE"), "OFFLINE");
+  // A choice no longer offered gives way to the only method left.
+  assert.equal(paymentChoice(["OFFLINE"], "ONLINE"), "OFFLINE");
+  assert.equal(paymentChoice(["ONLINE"], null), "ONLINE");
+  assert.equal(paymentChoice([], "ONLINE"), null);
+});
+
+test("an online intent carries the page's language and restores only exactly as saved", () => {
+  const cart = filled();
+  const intent = createOnlineIntent(cart, form, requestId, online);
+  assert.equal(intent.paymentMethod, "ONLINE");
+  assert.equal(intent.language, "zh");
+  const saved = { ...cart, pending: intent };
+  assert.deepEqual(restoreOnlineCart(JSON.stringify(saved), restaurant), saved);
+  for (const pending of [
+    { ...intent, paymentMethod: "OFFLINE" },
+    { ...intent, language: null },
+    { ...intent, language: "fr" },
+    { ...intent, paymentMethod: "CARD" },
+    { ...intent, paymentMethod: undefined },
+  ])
+    throwsIssue(
+      () => restoreOnlineCart(JSON.stringify({ ...cart, pending }), restaurant),
+      "damaged",
+    );
+  // An offline intent never keeps a language.
+  throwsIssue(
+    () =>
+      restoreOnlineCart(
+        JSON.stringify({
+          ...cart,
+          pending: { ...createOnlineIntent(cart, form, requestId, offline), language: "it" },
+        }),
+        restaurant,
+      ),
+    "damaged",
+  );
+  throwsIssue(
+    () =>
+      createOnlineIntent(cart, form, requestId, {
+        method: "ONLINE",
+        language: "fr" as unknown as "it",
+      }),
+    "limits",
+  );
+  throwsIssue(
+    () =>
+      createOnlineIntent(cart, form, requestId, {
+        method: "CARD" as unknown as "ONLINE",
+        language: "it",
+      }),
+    "limits",
+  );
+});
+
+test("a stored submission is placed, paid now, still unpaid or lapsed", () => {
+  const url = "https://checkout.stripe.com/c/pay/cs_test_1";
+  assert.equal(submissionOutcome({}), "placed");
+  assert.equal(submissionOutcome({ paymentStatus: "AUTHORIZED" }), "placed");
+  assert.equal(submissionOutcome({ paymentStatus: "AWAITING", paymentUrl: url }), "pay");
+  // A recovery read carries no page: the customer continues when they choose.
+  assert.equal(submissionOutcome({ paymentStatus: "AWAITING" }), "unpaid");
+  assert.equal(submissionOutcome({ paymentStatus: "LAPSED" }), "lapsed");
+  // The tab leaves only for an HTTPS page.
+  for (const bad of [
+    "http://checkout.stripe.com/x",
+    "javascript:alert(1)",
+    "/o/token",
+    "not a url",
+  ])
+    assert.equal(submissionOutcome({ paymentStatus: "AWAITING", paymentUrl: bad }), "unpaid", bad);
+  assert.equal(paymentPage(url), url);
+  assert.equal(paymentPage(null), null);
 });
 
 test("the intent sends trimmed contact details and the confirmed lines", () => {
-  const intent = createOnlineIntent(filled(), form, requestId);
+  const intent = createOnlineIntent(filled(), form, requestId, offline);
   assert.deepEqual(intent, {
     clientRequestId: requestId,
     fulfillment: "PICKUP",
@@ -188,32 +322,41 @@ test("the intent sends trimmed contact details and the confirmed lines", () => {
     ],
     coupon: null,
     deliveryQuote: null,
+    paymentMethod: "OFFLINE",
+    language: null,
   });
-  throwsIssue(() => createOnlineIntent(emptyOnlineCart(restaurant), form, requestId), "limits");
-  throwsIssue(() => createOnlineIntent(filled(), form, "not-a-uuid"), "limits");
-  throwsIssue(() => createOnlineIntent(filled(), { ...form, phone: "123" }, requestId), "limits");
   throwsIssue(
-    () => createOnlineIntent({ ...filled(), pending: intent }, form, requestId),
+    () => createOnlineIntent(emptyOnlineCart(restaurant), form, requestId, offline),
+    "limits",
+  );
+  throwsIssue(() => createOnlineIntent(filled(), form, "not-a-uuid", offline), "limits");
+  throwsIssue(
+    () => createOnlineIntent(filled(), { ...form, phone: "123" }, requestId, offline),
+    "limits",
+  );
+  throwsIssue(
+    () => createOnlineIntent({ ...filled(), pending: intent }, form, requestId, offline),
     "limits",
   );
   // Pickup never sends an address, even if the form still holds one from switching back.
   assert.equal(
-    createOnlineIntent(filled(), { ...form, address: "Via Roma 1" }, requestId).deliveryAddress,
+    createOnlineIntent(filled(), { ...form, address: "Via Roma 1" }, requestId, offline)
+      .deliveryAddress,
     null,
   );
 });
 
 test("a delivery intent sends the trimmed address and notes, and blank notes as null", () => {
-  const intent = createOnlineIntent(filled(), delivery, requestId);
+  const intent = createOnlineIntent(filled(), delivery, requestId, offline);
   assert.equal(intent.fulfillment, "DELIVERY");
   assert.equal(intent.deliveryAddress, "Via Roma 1, Milano");
   assert.equal(intent.deliveryNotes, "Citofono 3");
   assert.equal(
-    createOnlineIntent(filled(), { ...delivery, notes: "   " }, requestId).deliveryNotes,
+    createOnlineIntent(filled(), { ...delivery, notes: "   " }, requestId, offline).deliveryNotes,
     null,
   );
   throwsIssue(
-    () => createOnlineIntent(filled(), { ...delivery, address: "" }, requestId),
+    () => createOnlineIntent(filled(), { ...delivery, address: "" }, requestId, offline),
     "limits",
   );
   throwsIssue(
@@ -222,6 +365,7 @@ test("a delivery intent sends the trimmed address and notes, and blank notes as 
         filled(),
         { ...form, fulfillment: "COURIER" as unknown as "PICKUP" },
         requestId,
+        offline,
       ),
     "limits",
   );
@@ -241,7 +385,7 @@ test("a delivery intent sends the trimmed address and notes, and blank notes as 
       "damaged",
     );
   // A pickup intent carrying an address was not written by this page.
-  const pickup = createOnlineIntent(cart, form, requestId);
+  const pickup = createOnlineIntent(cart, form, requestId, offline);
   throwsIssue(
     () =>
       restoreOnlineCart(
@@ -271,14 +415,14 @@ test("the delivery note follows the customer's language, then the restaurant's f
 test("a saved cart restores only for its restaurant, with a pending intent matching its lines", () => {
   assert.deepEqual(restoreOnlineCart(null, restaurant), emptyOnlineCart(restaurant));
   const cart = filled();
-  const pending = createOnlineIntent(cart, form, requestId);
+  const pending = createOnlineIntent(cart, form, requestId, offline);
   const saved = JSON.stringify({ ...cart, pending });
   assert.deepEqual(restoreOnlineCart(saved, restaurant), { ...cart, pending });
   assert.deepEqual(restoreOnlineCart(JSON.stringify(cart), restaurant), cart);
 
   throwsIssue(() => restoreOnlineCart(saved, "00000000-0000-4000-8000-000000000099"), "damaged");
   throwsIssue(
-    () => restoreOnlineCart(JSON.stringify({ ...cart, version: 2 }), restaurant),
+    () => restoreOnlineCart(JSON.stringify({ ...cart, version: 3 }), restaurant),
     "damaged",
   );
   throwsIssue(() => restoreOnlineCart("{", restaurant), "damaged");
@@ -326,8 +470,11 @@ test("an understood rejection frees the cart; after an unknown result only one t
     "COUPON_INVALID",
     "DELIVERY_MIN_ORDER",
     "DELIVERY_QUOTE_INVALID",
+    "PAYMENT_METHOD_NOT_ALLOWED",
   ])
     assert.equal(submissionFailure(409, code, true), "editable", code);
+  // The payment page could not be created after the request was stored: never freed.
+  assert.equal(submissionFailure(503, "ONLINE_PAYMENT_UNAVAILABLE", false), "unknown");
   for (const code of [
     "VALIDATION_FAILED",
     "ONLINE_LINK_NOT_FOUND",
@@ -378,7 +525,8 @@ test("the status link is remembered per restaurant and ignored when malformed", 
 type Status = Pick<
   OnlineOrder,
   "phase" | "sessionStatus" | "closeReason" | "items" | "fulfillment" | "rejectReason"
->;
+> &
+  Partial<Pick<OnlineOrder, "payment">>;
 const line = (status: OnlineOrder["items"][number]["status"]) => ({
   itemCode: null,
   nameZh: null,
@@ -403,6 +551,62 @@ const order = (patch: Partial<Status>): Status => ({
 test("the status page follows the phase, then the session and its dishes", () => {
   const cases: [Partial<Status>, string, string, boolean][] = [
     [{ phase: "WAITING", sessionStatus: null, items: [line(null)] }, "waiting", "waiting", false],
+    [
+      {
+        phase: "AWAITING_PAYMENT",
+        sessionStatus: null,
+        payment: {
+          amountCents: 2400,
+          authorized: false,
+          captured: false,
+          testMode: false,
+          released: false,
+          refundCents: null,
+          refunded: false,
+        },
+      },
+      "awaitingPayment",
+      "awaitingPayment",
+      false,
+    ],
+    // Expired before payment: nothing reached the restaurant.
+    [
+      {
+        phase: "EXPIRED",
+        sessionStatus: null,
+        payment: {
+          amountCents: 2400,
+          authorized: false,
+          captured: false,
+          testMode: false,
+          released: false,
+          refundCents: null,
+          refunded: false,
+        },
+      },
+      "unpaid",
+      "unpaid",
+      true,
+    ],
+    // Paid, but the restaurant did not confirm in time: an ordinary expiry, whose hold is released.
+    [
+      {
+        phase: "EXPIRED",
+        sessionStatus: null,
+        payment: {
+          amountCents: 2400,
+          authorized: true,
+          captured: false,
+          testMode: false,
+          released: false,
+          refundCents: null,
+          refunded: false,
+        },
+      },
+      "expired",
+      "expired",
+      true,
+    ],
     [{ phase: "EXPIRED", sessionStatus: null, items: [line(null)] }, "expired", "expired", true],
     [
       { phase: "REJECTED", sessionStatus: null, rejectReason: "SOLD_OUT" },
@@ -462,6 +666,86 @@ test("the status page follows the phase, then the session and its dishes", () =>
   }
 });
 
+// The card is held while the restaurant decides, charged on acceptance and released otherwise; a
+// closure or a charge without an order refunds, and the page keeps reading until that step is done.
+test("the payment line follows the hold, the charge, the release and the refund", () => {
+  const paid = (
+    authorized: boolean,
+    captured: boolean,
+    settled: { released?: boolean; refundCents?: number | null; refunded?: boolean } = {},
+  ) => ({
+    payment: {
+      amountCents: 2400,
+      authorized,
+      captured,
+      testMode: false,
+      released: false,
+      refundCents: null,
+      refunded: false,
+      ...settled,
+    },
+  });
+  const unaccepted = { sessionStatus: null, items: [line(null)] };
+  const cases: [Partial<OnlineOrder>, string | null, boolean][] = [
+    [{}, null, false],
+    [{ phase: "AWAITING_PAYMENT", ...unaccepted, ...paid(false, false) }, null, false],
+    [{ phase: "EXPIRED", ...unaccepted, ...paid(false, false) }, null, false],
+    [{ phase: "WAITING", ...unaccepted, ...paid(true, false) }, "held", false],
+    [{ phase: "EXPIRED", ...unaccepted, ...paid(true, false) }, "releasing", true],
+    [{ phase: "REJECTED", ...unaccepted, ...paid(true, false) }, "releasing", true],
+    [
+      { phase: "REJECTED", ...unaccepted, ...paid(true, false, { released: true }) },
+      "released",
+      false,
+    ],
+    // Charged, but the order was never created: refunded in full.
+    [
+      { phase: "EXPIRED", ...unaccepted, ...paid(true, true, { refundCents: 2400 }) },
+      "refunding",
+      true,
+    ],
+    [
+      {
+        phase: "EXPIRED",
+        ...unaccepted,
+        ...paid(true, true, { refundCents: 2400, refunded: true }),
+      },
+      "refunded",
+      false,
+    ],
+    [paid(true, true), "paid", false],
+    [{ sessionStatus: "CLOSED", closeReason: "PAID", ...paid(true, true) }, "paid", false],
+    [
+      { sessionStatus: "CLOSED", closeReason: "PAID", ...paid(true, true, { refundCents: 0 }) },
+      "paid",
+      false,
+    ],
+    [
+      {
+        sessionStatus: "CLOSED",
+        closeReason: "NO_SHOW",
+        ...paid(true, true, { refundCents: 1200 }),
+      },
+      "refunding",
+      true,
+    ],
+    [
+      {
+        sessionStatus: "CLOSED",
+        closeReason: "VOIDED",
+        ...paid(true, true, { refundCents: 2400, refunded: true }),
+      },
+      "refunded",
+      false,
+    ],
+  ];
+  for (const [patch, expected, settling] of cases) {
+    const value = order(patch);
+    assert.equal(paymentLine(value), expected, JSON.stringify(patch));
+    assert.equal(paymentSettling(value), settling, JSON.stringify(patch));
+  }
+});
+
 // Three steps (sent, accepted, ready); a collected order is past the last one, every step done.
 test("only an order going ahead shows its progress", () => {
   const expected: Record<OrderView, number | null> = {
@@ -482,7 +766,7 @@ test("only an order going ahead shows its progress", () => {
 test("a confirmed coupon travels in the intent and restores only exactly as saved", () => {
   const coupon = { code: "ESTATE10", percentOff: 10 };
   const cart = filled();
-  const intent = createOnlineIntent(cart, { ...form, coupon }, requestId);
+  const intent = createOnlineIntent(cart, { ...form, coupon }, requestId, offline);
   assert.deepEqual(intent.coupon, coupon);
   const saved = { ...cart, pending: intent };
   assert.deepEqual(restoreOnlineCart(JSON.stringify(saved), restaurant), saved);
@@ -503,7 +787,10 @@ test("a confirmed coupon travels in the intent and restores only exactly as save
     { code: "ESTATE10", percentOff: 51 },
     { code: "ES", percentOff: 10 },
   ])
-    throwsIssue(() => createOnlineIntent(cart, { ...form, coupon: bad }, requestId), "limits");
+    throwsIssue(
+      () => createOnlineIntent(cart, { ...form, coupon: bad }, requestId, offline),
+      "limits",
+    );
 });
 
 test("the coupon discount rounds down to the cent like the server", () => {
@@ -564,7 +851,7 @@ test("the delivery minimum compares the total shown, which takes the coupon off 
 test("an unknown submission keeps its saved coupon amount after reload, ahead of the form", () => {
   const cart = addItem(emptyOnlineCart(restaurant), { ...item, salePriceCents: 990 });
   const coupon = { code: "ESTATE15", percentOff: 15 };
-  const pending = createOnlineIntent(cart, { ...form, coupon }, requestId);
+  const pending = createOnlineIntent(cart, { ...form, coupon }, requestId, offline);
   const restored = restoreOnlineCart(JSON.stringify({ ...cart, pending }), restaurant);
   const expected = {
     itemsCents: 990,
@@ -582,7 +869,7 @@ test("an unknown submission keeps its saved coupon amount after reload, ahead of
   );
 
   // An explicit null in the saved intent must not fall back to a coupon in the checkout form.
-  const withoutCoupon = { ...cart, pending: createOnlineIntent(cart, form, requestId) };
+  const withoutCoupon = { ...cart, pending: createOnlineIntent(cart, form, requestId, offline) };
   assert.deepEqual(onlineCartAmounts(withoutCoupon, cart, { coupon }), {
     itemsCents: 990,
     coupon: null,
@@ -653,16 +940,18 @@ test("a delivery quote counts only for the address it was asked about", () => {
     "OUT_OF_RANGE",
   );
 
-  assert.deepEqual(createOnlineIntent(filled(), form, requestId).deliveryQuote, {
+  assert.deepEqual(createOnlineIntent(filled(), form, requestId, offline).deliveryQuote, {
     quote: "signed-quote",
     feeCents: 200,
+    town: "Milano",
+    distanceMeters: 2500,
   });
   for (const other of [
     { ...form, fulfillment: "PICKUP" as const },
     { ...form, address: "Via Roma 10, Milano" },
     { ...form, quote: { ...quoted, result: "UNKNOWN" as const, feeCents: null, quote: null } },
   ])
-    assert.equal(createOnlineIntent(filled(), other, requestId).deliveryQuote, null);
+    assert.equal(createOnlineIntent(filled(), other, requestId, offline).deliveryQuote, null);
 });
 
 test("a quoted fee joins the total during checkout and stays with an unknown submission", () => {
@@ -675,7 +964,7 @@ test("a quoted fee joins the total during checkout and stays with an unknown sub
   // Editing the cart shows the dishes only; the delivery minimum never counts the fee.
   assert.equal(onlineCartAmounts(cart, null, form).deliveryFeeCents, null);
 
-  const pending = createOnlineIntent(cart, form, requestId);
+  const pending = createOnlineIntent(cart, form, requestId, offline);
   const saved = JSON.stringify({ ...cart, pending });
   const restored = restoreOnlineCart(saved, restaurant);
   assert.deepEqual(restored.pending, pending);
@@ -715,11 +1004,174 @@ test("checkout reprices the matching band after a coupon and freezes the fee act
     [2160, 200, 2360],
   );
   assert.equal(freeDeliveryShortfall(band!, discounted.totalCents), 240);
-  const pending = createOnlineIntent(cart, form, requestId, free.deliveryFeeCents!);
-  assert.deepEqual(pending.deliveryQuote, { quote: "signed-quote", feeCents: 0 });
+  const pending = createOnlineIntent(cart, form, requestId, offline, free.deliveryFeeCents!);
+  assert.deepEqual(pending.deliveryQuote, {
+    quote: "signed-quote",
+    feeCents: 0,
+    town: "Milano",
+    distanceMeters: 2500,
+  });
   const restored = restoreOnlineCart(JSON.stringify({ ...cart, pending }), restaurant);
   assert.equal(onlineCartAmounts(restored, cart, withCoupon, tiers[2]).deliveryFeeCents, 0);
   assert.equal(submissionFailure(409, "DELIVERY_FEE_CHANGED", true), "editable");
+});
+
+test("the request body leaves the quote's town and distance in the tab", () => {
+  const cart = filled();
+  const intent = createOnlineIntent(cart, { ...delivery, quote: quoted }, requestId, online);
+  const { deliveryQuote, ...rest } = intent;
+  assert.deepEqual(deliveryQuote, {
+    quote: "signed-quote",
+    feeCents: 200,
+    town: "Milano",
+    distanceMeters: 2500,
+  });
+  assert.deepEqual(submissionBody(intent), {
+    ...rest,
+    deliveryQuote: { quote: "signed-quote", feeCents: 200 },
+  });
+  const pickup = createOnlineIntent(cart, form, requestId, offline);
+  assert.deepEqual(submissionBody(pickup), pickup);
+
+  // A town may be unknown; otherwise the saved town and distance must be as the server gave them.
+  const noTown = { ...intent, deliveryQuote: { ...deliveryQuote!, town: null } };
+  assert.deepEqual(
+    restoreOnlineCart(JSON.stringify({ ...cart, pending: noTown }), restaurant).pending,
+    noTown,
+  );
+  for (const quote of [
+    { ...deliveryQuote!, town: undefined },
+    { ...deliveryQuote!, town: "" },
+    { ...deliveryQuote!, town: 5 },
+    { ...deliveryQuote!, distanceMeters: undefined },
+    { ...deliveryQuote!, distanceMeters: 0 },
+    { ...deliveryQuote!, distanceMeters: 1.5 },
+    { ...deliveryQuote!, distanceMeters: "2500" },
+  ])
+    throwsIssue(
+      () =>
+        restoreOnlineCart(
+          JSON.stringify({ ...cart, pending: { ...intent, deliveryQuote: quote } }),
+          restaurant,
+        ),
+      "damaged",
+    );
+});
+
+test("freeing an unpaid intent refills checkout as the order was sent, its quote included", () => {
+  const cart = filled();
+  const sent = {
+    ...delivery,
+    payment: "ONLINE" as const,
+    coupon: { code: "EAT10", percentOff: 10 },
+    quote: quoted,
+  };
+  const tiers = [
+    { maxMeters: 2000, feeCents: 100, freeDeliveryMinCents: null },
+    { maxMeters: 4000, feeCents: 300, freeDeliveryMinCents: 3000 },
+  ];
+  // Two ramen less 10% stay below the band's free delivery.
+  const fee = onlineCartAmounts(
+    cart,
+    cart,
+    sent,
+    quotedDeliveryTier(sent, tiers),
+  ).deliveryFeeCents!;
+  assert.equal(fee, 300);
+  const intent = createOnlineIntent(cart, sent, requestId, online, fee);
+  const refilled = checkoutFormFromIntent(intent, null);
+  assert.deepEqual(refilled, {
+    fulfillment: "DELIVERY",
+    payment: "ONLINE",
+    name: "Marco Rossi",
+    phone: "+393331234567",
+    address: "Via Roma 1, Milano",
+    notes: "Citofono 3",
+    coupon: { code: "EAT10", percentOff: 10 },
+    quote: { ...quoted, feeCents: 300 },
+  });
+  // Checking out again unchanged sends the same request.
+  assert.deepEqual(createOnlineIntent(cart, refilled, requestId, online, fee), intent);
+
+  // The saved distance prices changed dishes with the current bands, without a new lookup.
+  assert.equal(feeStatus(refilled, true), "QUOTED");
+  assert.equal(currentQuote(refilled), refilled.quote);
+  assert.equal(quotedDeliveryTier(refilled, tiers), tiers[1]);
+  const more = addItem(cart, item);
+  assert.equal(onlineCartAmounts(more, more, refilled, tiers[1]).deliveryFeeCents, 0);
+  // Another address needs a lookup again.
+  assert.equal(feeStatus({ ...refilled, address: "Via Roma 10, Milano" }, true), "lookup");
+});
+
+test("a refilled reservation keeps its time while offered, and otherwise asks for another", () => {
+  const cart = filled();
+  const time = "2026-11-22T17:00:00Z";
+  const today = { date: "2026-11-21", periods: [["2026-11-21T17:00:00Z"]] };
+  const tomorrow = { date: "2026-11-22", periods: [["2026-11-22T16:45:00Z", time]] };
+  const calendar = { today: today.date, days: [today, tomorrow] };
+  const offered = calendar.days.flatMap((day) => day.periods.flat());
+  const scheduled = {
+    ...form,
+    payment: "ONLINE" as const,
+    pickupDate: tomorrow.date,
+    pickupTime: time,
+  };
+  const intent = createOnlineIntent(cart, scheduled, requestId, online);
+  const refilled = checkoutFormFromIntent(intent, calendar);
+  assert.deepEqual([refilled.pickupDate, refilled.pickupTime], [tomorrow.date, time]);
+  assert.equal(pickupTimeIssue(refilled, offered), null);
+  assert.deepEqual(
+    paymentOptions(
+      { mode: "EITHER", prepayScheduledPickup: true, testMode: true },
+      refilled,
+      "manual",
+    ),
+    ["ONLINE"],
+  );
+  assert.deepEqual(createOnlineIntent(cart, refilled, requestId, online), intent);
+
+  // The time is no longer offered: no day, and checkout asks for another time.
+  const stale = checkoutFormFromIntent(intent, { ...calendar, days: [today] });
+  assert.deepEqual([stale.pickupDate, stale.pickupTime], [undefined, time]);
+  assert.equal(pickupTimeIssue(stale, today.periods.flat()), "unavailable");
+
+  // An immediate pickup restores without a time.
+  assert.deepEqual(
+    checkoutFormFromIntent(createOnlineIntent(cart, form, requestId, online), calendar),
+    {
+      fulfillment: "PICKUP",
+      payment: "ONLINE",
+      name: "Marco Rossi",
+      phone: "+393331234567",
+      address: "",
+      notes: "",
+      coupon: null,
+      quote: null,
+    },
+  );
+});
+
+test("the menu offers paying another unpaid order only while nothing waits for the restaurant", () => {
+  const order = (token: string, number: number) => ({
+    statusToken: token.repeat(43),
+    number,
+    expiresAt: "2026-11-21T11:35:00Z",
+  });
+  const unpaid = order("a", 5);
+  const waiting = order("b", 6);
+  const none = { own: undefined, released: null };
+  assert.equal(otherUnpaidOrder(undefined, none), null);
+  assert.equal(otherUnpaidOrder({ pending: null, awaitingPayment: null }, none), null);
+  assert.equal(otherUnpaidOrder({ pending: null, awaitingPayment: unpaid }, none), unpaid);
+  assert.equal(otherUnpaidOrder({ pending: waiting, awaitingPayment: unpaid }, none), null);
+  // Never the cart's own order, nor one given up on in this tab.
+  const context = { pending: null, awaitingPayment: unpaid };
+  assert.equal(otherUnpaidOrder(context, { own: unpaid.statusToken, released: null }), null);
+  assert.equal(otherUnpaidOrder(context, { own: undefined, released: unpaid.statusToken }), null);
+  assert.equal(
+    otherUnpaidOrder(context, { own: "c".repeat(43), released: "d".repeat(43) }),
+    unpaid,
+  );
 });
 
 test("a quoted delivery must fit before discounts, including during unknown-result recovery", () => {
@@ -727,21 +1179,21 @@ test("a quoted delivery must fit before discounts, including during unknown-resu
   const form = { ...delivery, quote: quoted, coupon: { code: "EAT10", percentOff: 10 } };
   const feeAtLimit = Number.MAX_SAFE_INTEGER - 2400;
   const band = { maxMeters: 3000, feeCents: feeAtLimit, freeDeliveryMinCents: null };
-  const good = createOnlineIntent(cart, form, requestId, feeAtLimit);
+  const good = createOnlineIntent(cart, form, requestId, offline, feeAtLimit);
   assert.equal(
     onlineCartAmounts(cart, cart, form, band).payableCents,
     Number.MAX_SAFE_INTEGER - 240,
   );
   const tooHigh = { ...band, feeCents: feeAtLimit + 1 };
   assert.equal(onlineCartAmounts(cart, cart, form, tooHigh).payableCents, null);
-  throwsIssue(() => createOnlineIntent(cart, form, requestId, tooHigh.feeCents), "amount");
+  throwsIssue(() => createOnlineIntent(cart, form, requestId, offline, tooHigh.feeCents), "amount");
   assert.equal(
     onlineCartAmounts(cart, cart, form, { ...tooHigh, freeDeliveryMinCents: 2160 }).payableCents,
     2160,
   );
-  assert.equal(createOnlineIntent(cart, form, requestId, 0).deliveryQuote?.feeCents, 0);
+  assert.equal(createOnlineIntent(cart, form, requestId, offline, 0).deliveryQuote?.feeCents, 0);
 
-  const legacy = { ...good, deliveryQuote: { quote: quoted.quote!, feeCents: tooHigh.feeCents } };
+  const legacy = { ...good, deliveryQuote: { ...good.deliveryQuote!, feeCents: tooHigh.feeCents } };
   const restored = restoreOnlineCart(JSON.stringify({ ...cart, pending: legacy }), restaurant);
   assert.deepEqual(restored.pending, legacy);
   assert.equal(onlineCartAmounts(restored, null, form).payableCents, null);
@@ -751,13 +1203,16 @@ test("a quoted delivery must fit before discounts, including during unknown-resu
 test("scheduled pickup travels with the original frozen submission", () => {
   const cart = filled();
   const pickupTime = "2026-11-22T11:00:00Z";
-  const pending = createOnlineIntent(cart, { ...form, pickupTime }, requestId);
+  const pending = createOnlineIntent(cart, { ...form, pickupTime }, requestId, offline);
   assert.equal(pending.requestedPickupAt, pickupTime);
   assert.deepEqual(
     restoreOnlineCart(JSON.stringify({ ...cart, pending }), restaurant).pending,
     pending,
   );
-  throwsIssue(() => createOnlineIntent(cart, { ...delivery, pickupTime }, requestId), "limits");
+  throwsIssue(
+    () => createOnlineIntent(cart, { ...delivery, pickupTime }, requestId, offline),
+    "limits",
+  );
 });
 
 test("starting a reservation requires an explicit, currently offered pickup time", () => {
@@ -768,7 +1223,7 @@ test("starting a reservation requires an explicit, currently offered pickup time
   const selected = { ...draft, pickupTime: time };
   assert.equal(pickupTimeIssue(form, []), null);
   assert.equal(pickupTimeIssue(draft, [time]), "missing");
-  assert.throws(() => createOnlineIntent(cart, draft, requestId), CartError);
+  assert.throws(() => createOnlineIntent(cart, draft, requestId, offline), CartError);
   assert.equal(pickupTimeIssue(selected, [time]), null);
   assert.equal(pickupTimeIssue(selected, []), "unavailable");
   assert.equal(pickupTimeIssue(selected, [time], time), "unavailable");

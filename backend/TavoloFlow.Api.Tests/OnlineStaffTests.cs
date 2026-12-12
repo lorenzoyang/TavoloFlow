@@ -445,12 +445,9 @@ public sealed class OnlineStaffTests(PostgreSqlFixture database) : IClassFixture
         await using var firstDb = OnlineTestData.Intercepted(database, gate);
         await using var secondDb = OnlineTestData.Intercepted(database, waiting);
         async Task<object> Accept() =>
-            await new OnlineStaffService(acceptFirst ? firstDb : secondDb, host.Clock).AcceptAsync(
-                shop.RestaurantId,
-                request.Id,
-                new OnlineAcceptInput(10),
-                default
-            );
+            await OnlineTestData
+                .Staff(acceptFirst ? firstDb : secondDb, host.Clock)
+                .AcceptAsync(shop.RestaurantId, request.Id, new OnlineAcceptInput(10), default);
         async Task<object> Delete() =>
             await new CatalogDeletionService(acceptFirst ? secondDb : firstDb).DeleteMenuItemAsync(
                 shop.RestaurantId,

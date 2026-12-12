@@ -11,6 +11,8 @@ import type {
   DeliverySettings,
   OnlineCoupon,
   OnlineHour,
+  PaymentMode,
+  PaymentSettings,
   RejectReason,
   ReservationCancelReason,
 } from "./state";
@@ -34,7 +36,8 @@ export type OnlineSettings = {
   currentSlotEndsAt: string | null;
   // Ordered by code.
   coupons: OnlineCoupon[];
-} & DeliverySettings;
+} & DeliverySettings &
+  PaymentSettings;
 
 export const onlineSettingsKey = (account: AccountScope) => storeKey("online-settings", account);
 
@@ -66,6 +69,18 @@ export const savePickup = (
     { minNoticeMinutes, maxDaysAhead },
     signal,
   );
+// The server stores the switch as sent; only EITHER uses it.
+export const savePayment = (
+  mode: PaymentMode,
+  prepayScheduledPickup: boolean,
+  signal?: AbortSignal,
+) =>
+  write<OnlineSettings>(
+    "/api/owner/online/payment",
+    "PUT",
+    { mode, prepayScheduledPickup },
+    signal,
+  );
 export const savePublicPhone = (publicPhone: string | null, signal?: AbortSignal) =>
   write<OnlineSettings>("/api/owner/online/phone", "PATCH", { publicPhone }, signal);
 export const saveDelivery = (input: DeliveryInput, signal?: AbortSignal) =>
@@ -76,8 +91,8 @@ export const createCoupon = (input: CouponInput, signal?: AbortSignal) =>
 export const deleteCoupon = (id: string, signal?: AbortSignal) =>
   write<OnlineSettings>(`/api/owner/online/coupons/${id}`, "DELETE", undefined, signal);
 
-// Online requests waiting for staff, oldest first. Now is the server's clock when it answered, so the
-// page counts the ten minutes on the server's time rather than the device's.
+// Online requests waiting for staff, the first to expire first. Now is the server's clock when it
+// answered, so the page counts the ten minutes on the server's time rather than the device's.
 export type OnlinePendingRequest = {
   id: string;
   number: number;
@@ -100,6 +115,10 @@ export type OnlinePendingRequest = {
   deliveryDistanceMeters: number | null;
   requestedPickupAt: string | null;
   availablePreparationMinutes: number[] | null;
+  // Paid online: the card hold is placed (requests still awaiting payment never appear here), and
+  // acceptance captures heldCents, the whole hold.
+  paid: boolean;
+  heldCents: number | null;
 };
 // Set while a delivery request waits: whoever accepts picks one of the restaurant's current fee bands,
 // judging the distance on the route drawn from its coordinates.
@@ -137,6 +156,8 @@ export type OnlineActiveOrder = {
   // coupon.
   deliveryFeeCents: number | null;
   totalAmountCents: number;
+  // Paid online: captured on acceptance, so the rider collects nothing.
+  paidCents: number | null;
 };
 
 export const onlinePendingKey = (account: AccountScope) => storeKey("online-pending", account);

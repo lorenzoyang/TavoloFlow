@@ -5,10 +5,11 @@ import type {
   DeliveryQuote,
   OnlineMenu,
   OnlineOrder,
+  OnlineOrderingContext,
   OnlineSubmission,
   PickupCalendar,
 } from "./api.ts";
-import type { Language } from "../../lib/language.ts";
+import { isLanguage, type Language } from "../../lib/language.ts";
 import { isUuid } from "../../lib/ids.ts";
 import {
   deliveryFeeForTier,
@@ -30,11 +31,15 @@ import {
 } from "../orders/state.ts";
 
 export type Fulfillment = "PICKUP" | "DELIVERY";
+export type PaymentMethod = "OFFLINE" | "ONLINE";
 
-// What the tab sends; saved and read back before the POST, so a lost result is recovered by GET.
-// The address and notes are delivery only and null for pickup. The coupon carries the percentage the
-// customer saw, which the server checks like a line's expected price; null without one. The delivery
-// quote is the signed fee the customer saw for this address, null when the restaurant confirms it.
+// What the tab sends (submissionBody); saved and read back before the POST, so a lost result is
+// recovered by GET. The address and notes are delivery only and null for pickup. The coupon carries the
+// percentage the customer saw, which the server checks like a line's expected price; null without one.
+// The delivery quote is the signed distance and the fee the customer saw for this address, null when
+// the restaurant confirms the fee; its town and distance stay in the tab, so freeing an unpaid intent
+// can refill checkout without a new lookup (checkoutFormFromIntent). An online payment also carries
+// the customer's language, which the payment page speaks; null when paying the restaurant.
 export type OnlineIntent = {
   clientRequestId: string;
   fulfillment: Fulfillment;
@@ -45,14 +50,21 @@ export type OnlineIntent = {
   deliveryNotes: string | null;
   items: OrderLineInput[];
   coupon: CouponPreview | null;
-  deliveryQuote: { quote: string; feeCents: number } | null;
+  deliveryQuote: {
+    quote: string;
+    feeCents: number;
+    town: string | null;
+    distanceMeters: number | null;
+  } | null;
+  paymentMethod: PaymentMethod;
+  language: Language | null;
 };
 
-// The online cart of one restaurant in this tab. A pending submission freezes the lines. Version 3:
-// lines carry the dish's sale price and the pending intent its coupon and delivery quote; other
-// versions are damaged.
+// The online cart of one restaurant in this tab. A pending submission freezes the lines. Version 4:
+// lines carry the dish's sale price and the pending intent its coupon, delivery quote (with its town
+// and distance) and payment method; other versions are damaged.
 export type OnlineCart = {
-  version: 3;
+  version: 4;
   restaurantId: string;
   lines: CartLine[];
   pending: OnlineIntent | null;
@@ -62,7 +74,7 @@ export type OnlineCart = {
 export const onlineCartKey = (restaurantId: string) => cartKey(restaurantId, "online");
 
 export const emptyOnlineCart = (restaurantId: string): OnlineCart => ({
-  version: 3,
+  version: 4,
   restaurantId,
   lines: [],
   pending: null,
@@ -74,9 +86,10 @@ export const MAX_DELIVERY_NOTES_LENGTH = 100;
 
 // coupon is the code the restaurant confirmed at checkout (readCoupon), not what is being typed.
 // quote is the server's answer for the address it was asked about, which counts only while the
-// address is still the same (currentQuote).
+// address is still the same (currentQuote). payment is the customer's own choice, null until made.
 export type CheckoutForm = {
   fulfillment: Fulfillment;
+  payment: PaymentMethod | null;
   pickupDate?: string;
   pickupTime?: string;
   name: string;
@@ -91,6 +104,7 @@ export type CheckoutProblem = "name" | "phone" | "address" | "notes";
 
 export const emptyCheckoutForm: CheckoutForm = {
   fulfillment: "PICKUP",
+  payment: null,
   name: "",
   phone: "",
   address: "",
@@ -146,11 +160,47 @@ export function feeStatus(form: QuoteForm, autoQuote: boolean): FeeStatus {
   return autoQuote ? (result ?? "lookup") : "manual";
 }
 
-// The signed distance for the current address and the final fee shown, or null.
+// How customers may pay, the server's OnlinePaymentOptions: offline only, online only, or either,
+// where a scheduled pickup must be paid online while the restaurant asks for it. An online payment
+// holds exactly what acceptance charges, so a delivery whose fee the restaurant still has to confirm
+// cannot be paid online. Until the fee is asked for, a delivery counts as priceable: the button asks
+// for it first. Both methods come in the order checkout lists them; none means delivery cannot be paid.
+export function paymentOptions(
+  payment: OnlineMenu["payment"],
+  form: QuoteForm & Pick<CheckoutForm, "pickupDate" | "pickupTime">,
+  fee: FeeStatus,
+): PaymentMethod[] {
+  const unpriced = form.fulfillment === "DELIVERY" && fee !== "QUOTED" && fee !== "lookup";
+  const scheduled = form.fulfillment === "PICKUP" && !!(form.pickupDate || form.pickupTime);
+  const offline =
+    payment.mode === "OFFLINE_ONLY" ||
+    (payment.mode === "EITHER" && !(scheduled && payment.prepayScheduledPickup));
+  const online = payment.mode !== "OFFLINE_ONLY" && !unpriced;
+  return [...(offline ? ["OFFLINE" as const] : []), ...(online ? ["ONLINE" as const] : [])];
+}
+
+// The method the order will use: the only one offered, or the customer's choice among two, which is
+// never made for them ("choose" until they pick); null when none is offered.
+export function paymentChoice(
+  options: readonly PaymentMethod[],
+  chosen: PaymentMethod | null,
+): PaymentMethod | "choose" | null {
+  if (options.length === 0) return null;
+  if (options.length === 1) return options[0];
+  return chosen && options.includes(chosen) ? chosen : "choose";
+}
+
+// The signed distance for the current address and the final fee shown, or null; with the town and
+// distance checkout shows.
 function intentQuote(form: QuoteForm, finalFeeCents?: number): OnlineIntent["deliveryQuote"] {
   const quote = form.fulfillment === "DELIVERY" ? currentQuote(form) : null;
   return quote?.result === "QUOTED" && quote.quote && quote.feeCents !== null
-    ? { quote: quote.quote, feeCents: finalFeeCents ?? quote.feeCents }
+    ? {
+        quote: quote.quote,
+        feeCents: finalFeeCents ?? quote.feeCents,
+        town: quote.town,
+        distanceMeters: quote.distanceMeters,
+      }
     : null;
 }
 
@@ -205,7 +255,10 @@ const validQuote = (quote: OnlineIntent["deliveryQuote"]) =>
     quote.quote.length > 0 &&
     quote.quote.length <= 4096 &&
     Number.isSafeInteger(quote.feeCents) &&
-    quote.feeCents >= 0);
+    quote.feeCents >= 0 &&
+    (quote.town === null || (typeof quote.town === "string" && quote.town.length > 0)) &&
+    (quote.distanceMeters === null ||
+      (Number.isSafeInteger(quote.distanceMeters) && quote.distanceMeters > 0)));
 
 const validCoupon = (coupon: CouponPreview | null) =>
   coupon === null ||
@@ -263,16 +316,26 @@ export function feeRange(tiers: readonly { maxMeters: number; feeCents: number }
 // Why "Place order" cannot be tapped now, shown right above it; null when it can. The first reason
 // wins: the browser must be live and the ordering context known, then the address must be in range
 // and the dishes must reach the minimum. While the fee still has to be asked for, the same button asks
-// for it, so nothing else blocks. A fee that has just appeared holds the button for a moment, so a
-// repeated tap cannot place the order before the customer has seen it; then the security check.
+// for it, so nothing else blocks. A restaurant taking only online payments cannot take a delivery
+// whose fee it confirms itself (paymentOptions offers nothing). A fee that has just appeared holds the
+// button for a moment, so a repeated tap cannot place the order before the customer has seen it; then
+// the security check.
 export type CheckoutBlock =
-  "offline" | "context" | "outOfRange" | "minOrder" | "amount" | "settling" | "verifying";
+  | "offline"
+  | "context"
+  | "outOfRange"
+  | "minOrder"
+  | "amount"
+  | "onlinePaymentNeedsFee"
+  | "settling"
+  | "verifying";
 export function checkoutBlock(state: {
   live: boolean;
   contextReady: boolean;
   fee: FeeStatus;
   shortfallCents: number;
   amountTooLarge: boolean;
+  noPaymentMethod: boolean;
   settling: boolean;
   verifying: boolean;
 }): CheckoutBlock | null {
@@ -282,6 +345,7 @@ export function checkoutBlock(state: {
   if (state.shortfallCents > 0) return "minOrder";
   if (state.amountTooLarge) return "amount";
   if (state.fee === "lookup") return null;
+  if (state.noPaymentMethod) return "onlinePaymentNeedsFee";
   if (state.settling) return "settling";
   if (state.verifying) return "verifying";
   return null;
@@ -309,13 +373,15 @@ export function deliveryNote(
   return null;
 }
 
+// payment is the method paymentChoice settled on; language is the page's, for the payment page.
 export function createOnlineIntent(
   cart: OnlineCart,
   form: CheckoutForm,
   requestId: string,
+  payment: { method: PaymentMethod; language: Language },
   finalDeliveryFeeCents?: number,
 ): OnlineIntent {
-  const intent = checkoutIntent(cart, form, requestId, finalDeliveryFeeCents);
+  const intent = checkoutIntent(cart, form, requestId, payment, finalDeliveryFeeCents);
   if (
     intent.deliveryQuote &&
     !deliveryFeeFits(totalCents(cart.lines), intent.deliveryQuote.feeCents)
@@ -330,6 +396,7 @@ function checkoutIntent(
   cart: OnlineCart,
   form: CheckoutForm,
   requestId: string,
+  payment: { method: PaymentMethod; language: Language | null },
   finalDeliveryFeeCents?: number,
 ): OnlineIntent {
   validateCart(cart);
@@ -345,6 +412,9 @@ function checkoutIntent(
   if (form.pickupDate && !form.pickupTime) throw new CartError("limits");
   if (form.pickupTime !== undefined && (delivery || !validTime(form.pickupTime)))
     throw new CartError("limits");
+  const online = payment.method === "ONLINE";
+  if (!online && payment.method !== "OFFLINE") throw new CartError("limits");
+  if (online && !isLanguage(payment.language)) throw new CartError("limits");
   return {
     ...(form.pickupTime ? { requestedPickupAt: form.pickupTime } : {}),
     clientRequestId: requestId,
@@ -356,6 +426,57 @@ function checkoutIntent(
     items: intentItems(cart.lines),
     coupon: form.coupon && { code: form.coupon.code, percentOff: form.coupon.percentOff },
     deliveryQuote,
+    paymentMethod: payment.method,
+    language: online ? payment.language : null,
+  };
+}
+
+// The request body: the intent without its quote's town and distance, which only checkout shows (the
+// server refuses fields it does not know).
+export function submissionBody({ deliveryQuote, ...intent }: OnlineIntent) {
+  return {
+    ...intent,
+    deliveryQuote: deliveryQuote && {
+      quote: deliveryQuote.quote,
+      feeCents: deliveryQuote.feeCents,
+    },
+  };
+}
+
+// The checkout form an intent was made from, so freeing an unpaid intent never makes the customer fill
+// checkout again: the choices and contact details as sent, the coupon and the delivery quote, whose
+// saved distance reprices the fee for changed dishes without a new lookup (its fee is the one the order
+// sent, but checkout always prices from the distance and the current bands). The pickup date is the
+// calendar day that still offers the saved time; a time no longer offered gets none, and checkout's
+// pickupTimeIssue asks for another.
+export function checkoutFormFromIntent(
+  intent: OnlineIntent,
+  calendar: PickupCalendar | null,
+): CheckoutForm {
+  const time = intent.requestedPickupAt;
+  const date = time
+    ? calendar?.days.find((day) => day.periods.some((times) => times.includes(time)))?.date
+    : undefined;
+  const address = intent.deliveryAddress ?? "";
+  const quote = intent.deliveryQuote;
+  return {
+    fulfillment: intent.fulfillment,
+    payment: intent.paymentMethod,
+    ...(date ? { pickupDate: date } : {}),
+    ...(time !== undefined ? { pickupTime: time } : {}),
+    name: intent.customerName,
+    phone: intent.customerPhone,
+    address,
+    notes: intent.deliveryNotes ?? "",
+    coupon: intent.coupon,
+    quote: quote && {
+      address,
+      result: "QUOTED",
+      town: quote.town,
+      distanceMeters: quote.distanceMeters,
+      feeCents: quote.feeCents,
+      quote: quote.quote,
+    },
   };
 }
 
@@ -368,9 +489,9 @@ export function restoreOnlineCart(raw: string | null, restaurantId: string): Onl
   if (raw === null) return emptyOnlineCart(restaurantId);
   try {
     const value = JSON.parse(raw) as OnlineCart;
-    if (value.version !== 3 || value.restaurantId !== restaurantId) throw new Error();
+    if (value.version !== 4 || value.restaurantId !== restaurantId) throw new Error();
     const cart: OnlineCart = validateCart({
-      version: 3,
+      version: 4,
       restaurantId,
       lines: restoreLines(value.lines),
       pending: null,
@@ -378,29 +499,10 @@ export function restoreOnlineCart(raw: string | null, restaurantId: string): Onl
     if (value.pending !== null) {
       const p = value.pending;
       if (!p || !isUuid(p.clientRequestId)) throw new Error();
-      const expected = checkoutIntent(
-        cart,
-        {
-          fulfillment: p.fulfillment,
-          pickupTime: p.requestedPickupAt,
-          name: p.customerName ?? "",
-          phone: p.customerPhone ?? "",
-          address: p.deliveryAddress ?? "",
-          notes: p.deliveryNotes ?? "",
-          coupon: p.coupon ?? null,
-          quote: p.deliveryQuote
-            ? {
-                address: p.deliveryAddress ?? "",
-                result: "QUOTED",
-                town: null,
-                distanceMeters: null,
-                feeCents: p.deliveryQuote.feeCents,
-                quote: p.deliveryQuote.quote,
-              }
-            : null,
-        },
-        p.clientRequestId,
-      );
+      const expected = checkoutIntent(cart, checkoutFormFromIntent(p, null), p.clientRequestId, {
+        method: p.paymentMethod,
+        language: p.language,
+      });
       if (
         JSON.stringify(expected) !==
         JSON.stringify({
@@ -422,7 +524,11 @@ export function restoreOnlineCart(raw: string | null, restaurantId: string): Onl
           deliveryQuote: p.deliveryQuote && {
             quote: p.deliveryQuote.quote,
             feeCents: p.deliveryQuote.feeCents,
+            town: p.deliveryQuote.town,
+            distanceMeters: p.deliveryQuote.distanceMeters,
           },
+          paymentMethod: p.paymentMethod,
+          language: p.language,
         })
       )
         throw new Error();
@@ -455,6 +561,7 @@ const rejectedAfterDuplicateCheck = [
   "DELIVERY_TOTAL_TOO_LARGE",
   "ONLINE_BROWSER_PENDING",
   "ONLINE_IP_WAITING_LIMIT",
+  "PAYMENT_METHOD_NOT_ALLOWED",
 ];
 
 // Whether a failed submission frees the cart. Any understood rejection of a first attempt does. After an
@@ -478,6 +585,40 @@ export function submissionFailure(
   ].includes(code ?? "")
     ? "editable"
     : "unknown";
+}
+
+// Stripe's payment page, only over HTTPS: the tab leaves for it, so anything else is refused.
+export function paymentPage(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    return new URL(value).protocol === "https:" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+// What a stored submission means for the tab. placed: offline, or the online hold is already placed,
+// so the order is with the restaurant. pay: Stripe's payment page to open now (only a POST's answer
+// carries it). unpaid: stored but not paid yet; the page is fetched when the customer continues.
+// lapsed: the payment page expired unpaid, so the request never reached the restaurant.
+export type SubmissionOutcome = "placed" | "pay" | "unpaid" | "lapsed";
+export function submissionOutcome(
+  result: Pick<OnlineSubmission, "paymentStatus" | "paymentUrl">,
+): SubmissionOutcome {
+  if (result.paymentStatus === "AWAITING") return paymentPage(result.paymentUrl) ? "pay" : "unpaid";
+  return result.paymentStatus === "LAPSED" ? "lapsed" : "placed";
+}
+
+// The unpaid order of this browser that the menu offers to finish paying (the ordering context's
+// awaitingPayment): never the cart's own, never one given up on in this tab, and never while an order of
+// this browser waits for the restaurant, since paying it would put a second one before staff.
+export function otherUnpaidOrder(
+  context: OnlineOrderingContext | undefined,
+  skip: { own: string | undefined; released: string | null },
+): OnlineSubmission | null {
+  const unpaid = context?.awaitingPayment;
+  if (!unpaid || context.pending) return null;
+  return unpaid.statusToken === skip.own || unpaid.statusToken === skip.released ? null : unpaid;
 }
 
 // The status link of the customer's latest order at a restaurant, kept on the device so reopening the
@@ -595,7 +736,11 @@ export function rememberOnlineOrder(
 }
 
 // What the status page shows, from the server's phase and, once accepted, the session and its dishes.
+// An online payment adds awaitingPayment (not paid yet, so the restaurant does not see it) and unpaid
+// (the payment window closed before the customer paid).
 export type OrderView =
+  | "awaitingPayment"
+  | "unpaid"
   | "waiting"
   | "expired"
   | "rejected"
@@ -607,11 +752,12 @@ export type OrderView =
   | "closed";
 
 type ViewInput = Pick<OnlineOrder, "phase" | "sessionStatus" | "closeReason" | "items"> &
-  Partial<Pick<OnlineOrder, "awaitingPreparation">>;
+  Partial<Pick<OnlineOrder, "awaitingPreparation" | "payment">>;
 
 export function orderView(order: ViewInput): OrderView {
+  if (order.phase === "AWAITING_PAYMENT") return "awaitingPayment";
   if (order.phase === "WAITING") return "waiting";
-  if (order.phase === "EXPIRED") return "expired";
+  if (order.phase === "EXPIRED") return order.payment?.authorized === false ? "unpaid" : "expired";
   if (order.phase === "REJECTED") return "rejected";
   if (order.sessionStatus === "CLOSED")
     return order.closeReason === "PAID" ? "collected" : "closed";
@@ -621,9 +767,34 @@ export function orderView(order: ViewInput): OrderView {
   return order.items.some((item) => item.status === "NEW") ? "preparing" : "ready";
 }
 
+// What the status page says about an online payment once the card is held, so the customer can tell
+// which step the money is at: the hold while the restaurant decides; the release when the order did not
+// go ahead (releasing until it is done); the charge once accepted; and the refund at closure, or in
+// full for a charge whose order was never created (refunding until Stripe has made it). A closure
+// with nothing to refund keeps saying paid. Null for offline orders and before the hold.
+export type PaymentLine = "held" | "paid" | "releasing" | "released" | "refunding" | "refunded";
+
+export function paymentLine(order: ViewInput): PaymentLine | null {
+  const payment = order.payment;
+  if (!payment?.authorized) return null;
+  if (order.phase === "WAITING") return "held";
+  if (payment.refundCents) return payment.refunded ? "refunded" : "refunding";
+  if (order.phase === "ACCEPTED") return payment.captured ? "paid" : null;
+  if (order.phase === "EXPIRED" || order.phase === "REJECTED")
+    return payment.released ? "released" : "releasing";
+  return null;
+}
+
+// The hold or the refund is still to be settled: the page keeps reading an ended order until the
+// customer sees it done.
+export function paymentSettling(order: ViewInput) {
+  const line = paymentLine(order);
+  return line === "releasing" || line === "refunding";
+}
+
 // Ended orders stop polling and no longer show as "in progress" on the menu.
 export const orderEnded = (order: ViewInput) =>
-  ["expired", "rejected", "collected", "closed"].includes(orderView(order));
+  ["unpaid", "expired", "rejected", "collected", "closed"].includes(orderView(order));
 
 // How far an order going ahead has come: sent, accepted, ready. Nothing marks the handover reliably
 // (pass taps are optional, the bill closes later), and the customer meets staff at that point, so the
@@ -641,6 +812,8 @@ export const orderProgress = (view: OrderView): OrderStep | null => steps[view] 
 
 // The message key of each state; pickup and delivery differ where the customer's next step does.
 export type StatusCopy =
+  | "awaitingPayment"
+  | "unpaid"
   | "waiting"
   | "expired"
   | "rejectedSoldOut"

@@ -6,10 +6,12 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Online;
+using TavoloFlow.Api.Payments;
 using TavoloFlow.Api.Push;
 using static TavoloFlow.Api.Tests.AccountTestHost;
 
@@ -42,6 +44,33 @@ internal static class OnlineTestData
 
     // Quotes signed with a throwaway key: services built outside the host never see one.
     public static readonly DeliveryQuotes Quotes = new(new EphemeralDataProtectionProvider());
+
+    // For services built outside the host, which only submit offline orders: Stripe is never called.
+    public static OnlinePayments NoPayments(ApplicationDbContext db, TimeProvider clock) =>
+        new(
+            db,
+            new StripeClient(new NoHttpClients(), NullLogger<StripeClient>.Instance),
+            new StripeAccess(
+                db,
+                new StripeSecrets(new EphemeralDataProtectionProvider()),
+                clock,
+                NullLogger<StripeAccess>.Instance
+            ),
+            Options.Create(new StripeOptions()),
+            clock,
+            NoPush,
+            NullLogger<OnlinePayments>.Instance
+        );
+
+    // Staff decisions on offline requests, built outside the host: Stripe is never called.
+    public static OnlineStaffService Staff(ApplicationDbContext db, TimeProvider clock) =>
+        new(db, NoPayments(db, clock), new SettlementSignal(), clock);
+
+    private sealed class NoHttpClients : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) =>
+            throw new InvalidOperationException("Offline submissions never call Stripe.");
+    }
 
     public static OrderLineSnapshot Line(
         Guid menuItemId,

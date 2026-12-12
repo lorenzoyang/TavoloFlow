@@ -5,6 +5,7 @@ import { ApiError, withTimeout } from "@/lib/api";
 import { randomUuid } from "@/lib/ids";
 import { isLive, useLiveActive } from "@/lib/useLiveView";
 import { useOperations } from "@/lib/useOperations";
+import type { Language } from "@/lib/language";
 import type { MenuItem } from "@/features/menu/api";
 import {
   addItem,
@@ -17,6 +18,7 @@ import {
 import { freeDeliveryShortfall, normalizeCouponCode } from "@/features/online/state";
 import { deviceStorage } from "@/features/public-menu/useGuestLanguage";
 import {
+  checkPayment,
   onlineMenuKey,
   onlineContextQuery,
   readCoupon,
@@ -30,10 +32,13 @@ import {
 } from "./api";
 import { onlineOrderError, type OnlineOrderMessage } from "./messages";
 import {
+  checkoutFormFromIntent,
+  clearOrderToken,
   createOnlineIntent,
   currentQuote,
   deliveryShortfallCents,
   feeStatus,
+  forgetReservations,
   MAX_ADDRESS_LENGTH,
   emptyCheckoutForm,
   emptyOnlineCart,
@@ -41,11 +46,16 @@ import {
   omitRefusedPickupTime,
   onlineCartAmounts,
   onlineCartKey,
+  otherUnpaidOrder,
+  paymentChoice,
+  paymentOptions,
+  paymentPage,
   pickupTimeIssue,
   quotedDeliveryTier,
   restoreOnlineCart,
   rememberOnlineOrder,
   submissionFailure,
+  submissionOutcome,
   type CheckoutForm,
   type OnlineCart,
 } from "./state";
@@ -62,8 +72,10 @@ const closedMessages: Record<Exclude<OnlineStatus, "OPEN">, OnlineOrderMessage> 
 // The customer's online cart in this tab and the request it becomes. The full intent (request ID,
 // fulfillment, name, phone, address, lines and coupon) is saved and read back before the POST, so a lost
 // result is recovered by GET with that request ID, and only an explicit retry resends the same request.
-// One request at a time.
-export function useOnlineCart(slug: string, data: OnlineMenu) {
+// One request at a time. An online payment leaves for Stripe's payment page with the intent still
+// saved, so returning without paying finds it again: the customer continues paying or frees the cart.
+// language is the page's, which an online payment's page speaks.
+export function useOnlineCart(slug: string, data: OnlineMenu, language: Language) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const restaurantId = data.restaurant.id;
@@ -87,6 +99,10 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
   const [refusedPickupTime, setRefusedPickupTime] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [requestId, setRequestId] = useState<string | null>(null);
+  // The cart's submission, found stored but not paid yet; only its own read sets it.
+  const [unpaid, setUnpaid] = useState<OnlineSubmission | null>(null);
+  // An unpaid order the customer gave up on in this tab, which the ordering context stops offering.
+  const [released, setReleased] = useState<string | null>(null);
   const current = useRef(cart);
   const live = useRef(data);
   useLayoutEffect(() => {
@@ -98,7 +114,8 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
   const context = useQuery({
     ...contextOptions,
     enabled: active,
-    refetchInterval: (query) => (active && query.state.data?.pending ? 10_000 : false),
+    refetchInterval: (query) =>
+      active && (query.state.data?.pending || query.state.data?.awaitingPayment) ? 10_000 : false,
     refetchIntervalInBackground: false,
   });
   const contextReady = !!context.data && !context.isError && !context.data.pending;
@@ -119,11 +136,19 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
   // What checkout says about the delivery fee for the address now typed.
   const addressFee = feeStatus(form, data.restaurant.deliveryAutoQuote);
   const fee = addressFee === "QUOTED" && !tier ? "OUT_OF_RANGE" : addressFee;
+  const payOptions = paymentOptions(data.payment, form, fee);
+  const payment = paymentChoice(payOptions, form.payment);
   const waitingOrder = context.data?.pending;
+  // Another unpaid order of this browser (another tab, or a cart since lost), which the menu offers to
+  // finish paying (otherUnpaidOrder). Never while an order waits for the restaurant, so the device
+  // never remembers it over the waiting one.
+  const otherUnpaid = otherUnpaidOrder(context.data, { own: unpaid?.statusToken, released });
   useEffect(() => {
     const storage = deviceStorage();
-    if (waitingOrder && storage) rememberOnlineOrder(restaurantId, waitingOrder, storage);
-  }, [restaurantId, waitingOrder]);
+    if (!storage) return;
+    if (waitingOrder) rememberOnlineOrder(restaurantId, waitingOrder, storage);
+    if (otherUnpaid) rememberOnlineOrder(restaurantId, otherUnpaid, storage);
+  }, [restaurantId, waitingOrder, otherUnpaid]);
 
   const remember = useCallback(
     (next: OnlineCart, required = false) => {
@@ -186,16 +211,39 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
     };
   }
 
-  // The order exists: forget the cart, remember the status link for this restaurant and open it.
+  // The submission is stored (submissionOutcome). Placed: forget the cart, remember the status link
+  // for this restaurant and open it, except when a background read finds a payment completed on
+  // Stripe, whose return already showed the status page: the customer came back to the menu on purpose.
+  // Not paid yet: remember the link, keep the intent and open Stripe's page when there is one. Lapsed:
+  // nothing reached the restaurant, so the cart is free again with its dishes and checkout filled in
+  // as the order was sent.
   const success = useCallback(
-    (result: OnlineSubmission) => {
+    (result: OnlineSubmission, read = false) => {
+      const outcome = submissionOutcome(result);
+      const storage = deviceStorage();
+      if (outcome === "lapsed") {
+        const pending = current.current.pending;
+        setUnpaid(null);
+        setReview(null);
+        if (pending) setForm(checkoutFormFromIntent(pending, live.current.pickupCalendar));
+        remember({ ...current.current, pending: null });
+        setMessage("paymentLapsed");
+        return;
+      }
+      if (storage) rememberOnlineOrder(restaurantId, result, storage);
+      if (outcome !== "placed") {
+        setUnpaid(result);
+        const page = paymentPage(result.paymentUrl);
+        if (page) window.location.assign(page);
+        return;
+      }
+      setUnpaid(null);
       remember(emptyOnlineCart(restaurantId));
       setReview(null);
       setForm((value) => ({ ...value, pickupDate: undefined, pickupTime: undefined }));
       setRefusedPickupTime(undefined);
-      const storage = deviceStorage();
-      if (storage) rememberOnlineOrder(restaurantId, result, storage);
-      void navigate({ to: "/o/$token", params: { token: result.statusToken } });
+      if (!(read && result.paymentStatus === "AUTHORIZED"))
+        void navigate({ to: "/o/$token", params: { token: result.statusToken } });
     },
     [remember, restaurantId, navigate],
   );
@@ -209,7 +257,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
     try {
       const result = await readSubmission(slug, pending.clientRequestId, withTimeout(op.signal));
       if (op.isCurrent() && current.current.pending?.clientRequestId === pending.clientRequestId)
-        success(result);
+        success(result, true);
     } catch (e) {
       if (op.isCurrent()) setMessage(e instanceof ApiError ? onlineOrderError(e.code) : "offline");
     } finally {
@@ -228,6 +276,51 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
       window.clearInterval(interval);
     };
   }, [pendingId, recover]);
+
+  // Continues paying an unpaid order: Stripe's page while it still awaits payment. Without one it was
+  // paid, lapsed or decided meanwhile, which the cart's own read (or the ordering context) tells.
+  // Nothing is persisted: checking only records a hold Stripe has placed, so repeating it is harmless.
+  async function pay() {
+    const order = current.current.pending ? unpaid : otherUnpaid;
+    if (!order || !isLive()) return;
+    const work = start("order");
+    if (!work) return;
+    let reread = false;
+    try {
+      const { paymentUrl } = await checkPayment(order.statusToken, work.signal);
+      if (!work.active()) return;
+      const page = paymentPage(paymentUrl);
+      if (page) window.location.assign(page);
+      else reread = true;
+    } catch (e) {
+      if (work.active()) setMessage(e instanceof ApiError ? onlineOrderError(e.code) : "offline");
+    } finally {
+      work.finish();
+    }
+    if (!reread) return;
+    if (current.current.pending) void recover();
+    else void client.invalidateQueries({ queryKey: contextOptions.queryKey });
+  }
+
+  // Gives up on the cart's unpaid order to change it: the dishes stay for a new checkout, filled in as
+  // the order was sent, and the unpaid request lapses on its own, never reaching the restaurant. The
+  // device forgets its link, and a reservation leaves the recent list too, so nothing offers to pay
+  // it after the new order. A payment made on its page meanwhile still counts.
+  function release() {
+    const pending = current.current.pending;
+    if (!unpaid || !pending || ops.running()) return;
+    setReleased(unpaid.statusToken);
+    setUnpaid(null);
+    setReview(null);
+    setMessage(null);
+    setForm(checkoutFormFromIntent(pending, live.current.pickupCalendar));
+    const storage = deviceStorage();
+    if (storage) {
+      if (unpaid.requestedPickupAt) forgetReservations(restaurantId, [unpaid.statusToken], storage);
+      else clearOrderToken(restaurantId, storage);
+    }
+    remember({ ...current.current, pending: null });
+  }
 
   // Rereads the menu and its status, so the checkout shows current prices and the restaurant is open.
   async function checkout() {
@@ -343,6 +436,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
     if (blocked || !isLive()) return;
     if (!retry && (checkoutBlocked || minOrderShortfall > 0)) return;
     if (!retry && pickupTimeIssue(form, live.current.pickupTimes, refusedPickupTime)) return;
+    if (!retry && (payment === null || payment === "choose")) return;
     // A delivery is placed only once its fee is known for this address, and never out of range.
     if (!retry && form.fulfillment === "DELIVERY" && (fee === "lookup" || fee === "OUT_OF_RANGE"))
       return;
@@ -379,6 +473,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
           review!,
           form,
           requestId,
+          { method: payment as "OFFLINE" | "ONLINE", language },
           amounts.deliveryFeeCents ?? undefined,
         );
         if (!remember({ ...review!, pending }, true)) return;
@@ -409,7 +504,10 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
         await client.cancelQueries({ queryKey: contextOptions.queryKey });
         if (!work.active()) return;
         if (existing) {
-          client.setQueryData(contextOptions.queryKey, { pending: existing });
+          client.setQueryData(contextOptions.queryKey, {
+            pending: existing,
+            awaitingPayment: context.data?.awaitingPayment ?? null,
+          });
         } else {
           void client.invalidateQueries({ queryKey: contextOptions.queryKey });
         }
@@ -436,6 +534,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
           "DELIVERY_MIN_ORDER",
           "DELIVERY_QUOTE_INVALID",
           "DELIVERY_FEE_CHANGED",
+          "PAYMENT_METHOD_NOT_ALLOWED",
         ].includes(e.code)
       )
         void client.invalidateQueries({ queryKey: onlineMenuKey(slug) });
@@ -453,6 +552,13 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
   return {
     verificationRequestId: cart.pending?.clientRequestId ?? requestId,
     waitingOrder: context.data?.pending ?? null,
+    // The cart's own submission waiting for its payment; otherUnpaid is one from elsewhere.
+    unpaid: cart.pending ? unpaid : null,
+    otherUnpaid: cart.pending ? null : otherUnpaid,
+    paymentOptions: payOptions,
+    payment,
+    pay,
+    release,
     contextFailed: context.isError,
     contextChecking: !context.data && !context.isError,
     contextRefreshing: context.isFetching,
@@ -477,6 +583,8 @@ export function useOnlineCart(slug: string, data: OnlineMenu) {
     pickupIssue: pickupTimeIssue(form, data.pickupTimes, refusedPickupTime),
     pickupCalendar: omitRefusedPickupTime(data.pickupCalendar, refusedPickupTime),
     setForm,
+    choosePayment: (value: CheckoutForm["payment"]) =>
+      setForm((current) => ({ ...current, payment: value })),
     editPickup: ({
       date,
       time,

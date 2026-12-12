@@ -4,6 +4,7 @@ using TavoloFlow.Api.Common;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Dining;
 using TavoloFlow.Api.Entities;
+using TavoloFlow.Api.Payments;
 
 namespace TavoloFlow.Api.Online;
 
@@ -91,6 +92,38 @@ public sealed class OnlineSettingsService(
                 u =>
                     u.SetProperty(r => r.PickupMinNoticeMinutes, input.MinNoticeMinutes)
                         .SetProperty(r => r.PickupMaxDaysAhead, maxDaysAhead),
+                ct
+            );
+        var result = await ResponseAsync(restaurantId, ct);
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    // Online payment needs the platform's Stripe connection; disconnecting holds the same restaurant lock
+    // and sets the mode back to offline, so the two never disagree.
+    public async Task<OnlineSettingsResponse> SetPaymentAsync(
+        Guid restaurantId,
+        OnlinePaymentInput input,
+        CancellationToken ct
+    )
+    {
+        var mode = ApiEnum.Parse<PaymentMode>(input.Mode!);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockOfferedAsync(restaurantId, ct);
+        if (
+            mode != PaymentMode.OfflineOnly
+            && !await db.StripeAccounts.AnyAsync(a => a.RestaurantId == restaurantId, ct)
+        )
+            throw PaymentErrors.NotConnected();
+        await db
+            .Restaurants.Where(r => r.Id == restaurantId)
+            .ExecuteUpdateAsync(
+                u =>
+                    u.SetProperty(r => r.PaymentMode, mode)
+                        .SetProperty(
+                            r => r.PrepayScheduledPickup,
+                            input.PrepayScheduledPickup!.Value
+                        ),
                 ct
             );
         var result = await ResponseAsync(restaurantId, ct);
@@ -394,7 +427,14 @@ public sealed class OnlineSettingsService(
                 ))
                 .ToArray(),
             restaurant.PickupMinNoticeMinutes,
-            restaurant.PickupMaxDaysAhead
+            restaurant.PickupMaxDaysAhead,
+            ApiEnum.Text(restaurant.PaymentMode),
+            restaurant.PrepayScheduledPickup,
+            await db
+                .StripeAccounts.AsNoTracking()
+                .Where(a => a.RestaurantId == restaurant.Id)
+                .Select(a => new OnlineStripeResponse(a.TestMode))
+                .SingleOrDefaultAsync(ct)
         );
     }
 

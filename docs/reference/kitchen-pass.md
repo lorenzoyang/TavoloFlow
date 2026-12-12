@@ -151,8 +151,9 @@ Sound is enabled by default, but playback depends on browser permissions and Aud
 Page taps try to unlock audio; the UI requests a tap when necessary. Kitchen plays two rising tones;
 pass plays three short high tones through shared `useAlertSound`/`AlertAudio`. Sound, wake-lock and
 view settings are device preferences, not business state. The online order ringing (low-high pairs from
-the banner on every staff page, see [online ordering](online-ordering.md#banner-and-ringing)) is
-separate: the kitchen and pass sound switches never mute it.
+the banner on every staff page, played twice in a row while a request paid online waits, see
+[online ordering](online-ordering.md#banner-and-ringing)) is separate: the kitchen and pass sound
+switches never mute it.
 
 First load, foreground resume and reconnect establish silent baselines. Kitchen views share a
 restaurant-wide order watermark. Category-filtered screens compare their visible NEW line IDs only

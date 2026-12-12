@@ -60,6 +60,12 @@ public sealed class OnlineOrderStatusService(ApplicationDbContext db, TimeProvid
         }
         else
             items = OnlineOrderLineResponse.ForSnapshot(request.Lines);
+        var testMode =
+            request.PaymentMethod == OnlinePaymentMethod.Online
+            && await db
+                .StripeAccounts.Where(a => a.RestaurantId == request.RestaurantId)
+                .Select(a => a.TestMode)
+                .SingleOrDefaultAsync(ct);
         await transaction.CommitAsync(ct);
         if (
             OnlineRequestState.EndedAt(request, bill?.ClosedAt, now) is { } ended
@@ -108,7 +114,39 @@ public sealed class OnlineOrderStatusService(ApplicationDbContext db, TimeProvid
             request.RequestedPickupAt <= now,
             request.Session?.ReservationCancelReason is { } cancelReason
                 ? ApiEnum.Text(cancelReason)
-                : null
+                : null,
+            request.PaymentAmountCents is { } held ? Payment(request, held, testMode) : null
+        );
+    }
+
+    // Before acceptance the settlement either released the hold or, when a failed acceptance had already
+    // captured it, refunds the whole amount; afterwards the closed session says what goes back.
+    private static OnlineOrderPaymentResponse Payment(
+        OnlineRequest request,
+        long held,
+        bool testMode
+    )
+    {
+        var authorized = request.AuthorizedAt is not null;
+        var captured = request.CapturedAt is not null;
+        if (request.Session is { } session)
+            return new(
+                held,
+                authorized,
+                captured,
+                testMode,
+                RefundCents: session.RefundDueCents,
+                Refunded: session.RefundedAt is not null
+            );
+        var settled = request.PaymentSettledAt is not null;
+        return new(
+            held,
+            authorized,
+            captured,
+            testMode,
+            Released: authorized && !captured && settled,
+            RefundCents: captured ? held : null,
+            Refunded: captured && settled
         );
     }
 }

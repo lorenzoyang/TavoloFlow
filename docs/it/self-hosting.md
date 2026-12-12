@@ -63,11 +63,11 @@ Sulla VPS girano tre container, definiti in [`deploy/compose.yaml`](../../deploy
 
 E quattro volumi, che sopravvivono a ogni aggiornamento o ricreazione dei container:
 
-| Volume                       | Contenuto                                                                                                                            |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `postgres_data`              | i dati del database                                                                                                                  |
-| `protection_keys`            | le chiavi di Data Protection, che cifrano i cookie di login e i codici dei tavoli (vedi le [note di sviluppo](development-notes.md)) |
-| `caddy_data`, `caddy_config` | il certificato HTTPS e lo stato di Caddy                                                                                             |
+| Volume                       | Contenuto                                                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `postgres_data`              | i dati del database                                                                                                                                    |
+| `protection_keys`            | le chiavi di Data Protection, che cifrano i cookie di login, i codici dei tavoli e le chiavi Stripe (vedi le [note di sviluppo](development-notes.md)) |
+| `caddy_data`, `caddy_config` | il certificato HTTPS e lo stato di Caddy                                                                                                               |
 
 Alcune scelte che contano:
 
@@ -110,6 +110,7 @@ Sul server tutto quello che non sta nei volumi vive in `/opt/tavoloflow`. Dopo l
 | Dominio               | un dominio di cui gestisci il DNS; userai un sottodominio                                          | `qiaotavoloflow.it` su OVHcloud                                     |
 | DNS                   | qualsiasi gestore che ti faccia creare un record `A`                                               | Cloudflare, piano gratuito                                          |
 | Computer per la build | Linux, oppure Windows con WSL2 + Docker Desktop; Git e Bash                                        | Windows 11, WSL2 Ubuntu, Docker Desktop                             |
+| Stripe                | facoltativo: l'account Stripe di ogni ristorante con il pagamento online, aperto dal ristorante    | una sandbox Stripe per le prove                                     |
 | Email                 | un indirizzo vero, per gli avvisi sul certificato HTTPS                                            |                                                                     |
 
 La VPS deve essere AMD64 perché lo script costruisce le immagini solo per `linux/amd64`: niente ARM. Il computer per la build, invece, può essere quello che vuoi, purché abbia Docker; su un Mac con Apple Silicon la build dovrebbe passare dall'emulazione e diventare più lenta, ma non l'ho provato.
@@ -597,12 +598,13 @@ Chiede nome utente e password (6–128 caratteri; mentre scrivi non si vede nien
 
 #### Gli ingressi
 
-| Chi                                | Indirizzo                                                          |
-| ---------------------------------- | ------------------------------------------------------------------ |
-| Amministratore della piattaforma   | `https://app.esempio.it/platform/login`                            |
-| Titolare e staff                   | `https://app.esempio.it/staff/login`                               |
-| Cliente al tavolo, con servizio QR | `https://app.esempio.it/q/{token}`, dal QR del tavolo              |
-| Cliente online, con ordini online  | `https://app.esempio.it/r/{slug}`; dopo l'invio segue `/o/{token}` |
+| Chi                                | Indirizzo                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------ |
+| Amministratore della piattaforma   | `https://app.esempio.it/platform/login`                                        |
+| Titolare e staff                   | `https://app.esempio.it/staff/login`                                           |
+| Cliente al tavolo, con servizio QR | `https://app.esempio.it/q/{token}`, dal QR del tavolo                          |
+| Cliente online, con ordini online  | `https://app.esempio.it/r/{slug}`; dopo l'invio segue `/o/{token}`             |
+| Stripe, webhook dei pagamenti      | `https://app.esempio.it/api/webhooks/stripe/{id}`, creato collegando la chiave |
 
 #### Il primo ristorante
 
@@ -625,6 +627,7 @@ Chiede nome utente e password (6–128 caratteri; mentre scrivi non si vede nien
 3. Apri il link su un altro telefono, aggiungi dei piatti e vai alla conferma dell’ordine. Con Turnstile attivo controlla che compaia il widget: l’invio deve restare bloccato finché la verifica non è completata. Sfogliare il menu, aprire l’informativa privacy o controllare lo stato dell’ordine non deve caricare il widget.
 4. Invia un ordine da ritirare. Accettalo con un tempo previsto su `/staff/online`, poi controlla Cucina, Pass, chiusura del conto da parte del titolare e pagina del cliente `/o/{token}`. Container sani e controlli preliminari superati non sostituiscono questa prova sul dominio reale con chiavi vere.
 5. Se il ristorante consegna, in «Impostazioni ordini online» il titolare apre «Consegna a domicilio», incolla le coordinate da Google Maps, le controlla con il link della mappa, imposta le fasce e l’eventuale ordine minimo, attiva «Offri la consegna» e tocca «Salva consegna». Da una nuova pagina cliente prepara un ordine a domicilio. Se usi Geoapify, tocca «Calcola la consegna» e verifica il costo prima di inviare. Accetta l’ordine e controlla che mantenga il costo mostrato. Se il costo va confermato dal ristorante, accetta scegliendo una fascia e verifica il costo nella pagina cliente.
+6. Se il ristorante vuole il pagamento online, gli serve un proprio account Stripe, aperto con la sua partita IVA. Con il titolare davanti alla dashboard di Stripe, apri «Pagamento online» → «Collega» nella pagina del ristorante e seguite insieme i passi mostrati: una chiave limitata con Write su Checkout Sessions, Payment Intents, Charges and Refunds e Webhook Endpoints, incollata subito nel campo, mai via chat o email. Comincia con una chiave `rk_test_` della sandbox del ristorante: la sezione deve mostrare «Collegato · modalità test» e, alla voce webhook, «Creato su Stripe». Poi il titolare sceglie il «Pagamento» in «Impostazioni ordini online». Con le carte di test di Stripe (4242 4242 4242 4242; 4000 0025 0000 3155 per 3D Secure) prova un ordine pagato e accettato, uno rifiutato (l’importo si sblocca entro circa un minuto) e uno chiuso dopo aver annullato un piatto (il rimborso parte da solo). Quando tutti gli ordini di prova sono conclusi e sono passati 35 minuti dall’ultimo invio, tocca «Cambia chiave» e incolla la chiave `rk_live_`: finché restano pagamenti da concludere il server accetta solo una chiave dello stesso account, e la sandbox è un account diverso. Spiega al titolare che le contestazioni (chargeback) si gestiscono nella dashboard di Stripe, dove può anche attivare le ricevute via email.
 
 Un ristorante con soli ordini online salta tutti i passi dei tavoli e della Sala. L'amministratore non può chiudere conti al posto del titolare. Gli ordini di prova restano nello storico: usa un ristorante chiaramente di prova, senza cancellare righe a mano con SQL.
 
@@ -789,6 +792,14 @@ Non servono variabili nuove: gli avvisi di rinnovo a schermo bloccato dell'area 
 
 Non tornare a una versione precedente con `--schema-compatible`: la migrazione rinomina alcune colonne, e il codice vecchio non le trova più. Se serve tornare indietro, ripristina il backup a ristorante chiuso, oppure correggi e rilascia una versione nuova.
 
+#### Primo aggiornamento con il pagamento online
+
+Il riepilogo di `upgrade.sh` mostra quattro migrazioni: `StripeConnection`, `OnlinePaymentCheckout`, `OnlinePaymentCapture` e `OnlinePaymentSettlement`. Aggiungono la tabella `stripe_accounts`, colonne facoltative, vincoli e indici senza cambiare i dati: ogni ristorante parte da «Solo di persona» e ogni richiesta e conto già salvati restano pagati di persona. Scarica comunque un backup prima di installare.
+
+Non servono variabili nuove. La Compose di produzione passa all’API `Stripe__PublicOrigin` come `https://${DOMAIN}`, l’indirizzo a cui Stripe invia il webhook e a cui torna il cliente dopo aver pagato. Le chiavi Stripe non stanno nel `.env`: ogni ristorante ha la sua, che incolli nella pagina del ristorante (passo 6 degli ordini online in [Il primo ristorante](#il-primo-ristorante)) e che il server cifra con le chiavi di Data Protection. Dopo l’aggiornamento ricarica le pagine dello staff e dell’amministratore. Prima di dare a un ristorante una chiave `rk_live_`, fai il giro di prova con una chiave `rk_test_` sul dominio reale.
+
+Prima di tornare a una versione precedente con `--schema-compatible`, scollega Stripe («Scollega» nella pagina del ristorante) in ogni ristorante che l’ha collegato. La versione vecchia non sblocca né rimborsa, e mostrerebbe allo staff anche le richieste che aspettano ancora il pagamento. Lo scollegamento riesce solo quando non resta nessun pagamento da concludere e riporta il ristorante a «Solo di persona». Perché intanto non ne arrivino altri, il titolare sceglie prima «Solo di persona»; una pagina di pagamento abbandonata blocca lo scollegamento fino a 35 minuti dopo l’invio.
+
 #### Procedura manuale
 
 Sono gli stessi passaggi che i due script della guida [Rilasciare con gli script](releasing.md) eseguono per te.
@@ -909,9 +920,17 @@ sudo bash /opt/tavoloflow/tf.sh logs --tail 100 api
 
 Poi ripeti la prova d’ordine reale descritta sopra. Questa procedura vale quando è già installata una versione con Turnstile: non sostituisce l’installazione del primo aggiornamento.
 
+#### Problemi comuni con il pagamento online
+
+| Sintomo | Controlli e rimedi |
+| --- | --- |
+| Nella pagina del ristorante, «Pagamento online» dice che Stripe ha rifiutato la chiave | La chiave è stata eliminata o ha perso dei permessi nella dashboard di Stripe. Crea una nuova chiave limitata dello stesso account con i quattro permessi Write e usala con «Cambia chiave». Fino ad allora i clienti non possono pagare online, e sblocchi e rimborsi aspettano. |
+| Il cliente ha pagato, ma lo staff non vede l’ordine | Di solito compare quando il cliente torna alla pagina dell’ordine. Nella dashboard di Stripe apri Developers → Webhooks, l’endpoint `https://app.esempio.it/api/webhooks/stripe/...` e i suoi tentativi: un 400 indica una firma rifiutata (usa «Cambia chiave», che ricrea il webhook), un 5xx o un errore di rete un problema dell’API. Poi guarda `sudo bash /opt/tavoloflow/tf.sh logs --since 1h api \| grep -i stripe`: i log riportano solo operazione, ristorante e stato HTTP, mai chiavi o importi. Se l’ordine non compare, alla scadenza della pagina di pagamento (35 minuti dopo l’invio) il server sblocca l’importo da solo. |
+| «Scollega» o l’eliminazione del ristorante rispondono che ci sono pagamenti da concludere | È voluto: il server ha ancora bisogno della chiave per sbloccare o rimborsare. Aspetta che le richieste in attesa siano decise o scadute (fino a 35 minuti per una pagina di pagamento abbandonata), che il titolare chiuda i conti pagati online ancora aperti e che i rimborsi partano (entro circa un minuto), poi riprova. Intanto il titolare può scegliere «Solo di persona», così non ne arrivano altri. |
+
 #### Tornare alla versione precedente
 
-Per un ripristino che attraversa queste migrazioni, segui le verifiche per [ritiro programmato e consegna gratuita](#primo-aggiornamento-con-ritiro-programmato-e-consegna-gratuita). La migrazione degli [abbonamenti mensili](#primo-aggiornamento-con-gli-abbonamenti-mensili) non permette di tornare a una versione precedente.
+Per un ripristino che attraversa queste migrazioni, segui le verifiche per [ritiro programmato e consegna gratuita](#primo-aggiornamento-con-ritiro-programmato-e-consegna-gratuita) e per il [pagamento online](#primo-aggiornamento-con-il-pagamento-online). La migrazione degli [abbonamenti mensili](#primo-aggiornamento-con-gli-abbonamenti-mensili) non permette di tornare a una versione precedente.
 
 ```bash
 sudo cat /opt/tavoloflow/state/current
@@ -948,7 +967,7 @@ tavoloflow-20261027T023000Z-12345.tar.gz    ora UTC e numero del processo
 - **Ripristina anche chiavi e configurazione della verifica.** `keys.tar.gz` contiene le chiavi Data Protection; `production.env` contiene la chiave VAPID delle notifiche e la configurazione Turnstile. Conserva la VAPID originale per mantenere le sottoscrizioni alle notifiche: non generarne un’altra durante il ripristino. I backup vecchi potrebbero non avere Turnstile: aggiungi la configurazione prima di installare una nuova versione con verifica, senza dare per scontato che un `.env` ripristinato non richieda controlli. Il widget e gli hostname nel pannello Cloudflare non fanno parte di questo backup.
 
 - **`pg_dump` legge tutto da un'unica istantanea:** anche se mentre lavora arriva un ordine, il file è coerente, come fotografato in un solo istante.
-- **Le chiavi vanno sempre con il database.** Cookie di login e codici dei tavoli sono cifrati con quelle chiavi: con il database ma senza le chiavi, tutti i dispositivi devono rifare il login e i codici dei tavoli aperti diventano illeggibili.
+- **Le chiavi vanno sempre con il database.** Cookie di login e codici dei tavoli sono cifrati con quelle chiavi: con il database ma senza le chiavi, tutti i dispositivi devono rifare il login e i codici dei tavoli aperti diventano illeggibili. Lo stesso vale per le chiavi Stripe dei ristoranti: senza le chiavi di Data Protection vanno ricollegate una per una con «Cambia chiave», e finché restano pagamenti da concludere solo con una chiave dello stesso account.
 - **Non ci sono** le immagini Docker né il frontend (sono nei pacchetti sul tuo computer), né il certificato (su un server nuovo Caddy ne chiede un altro). Le foto dei piatti sono invece incluse in `database.dump`, perché sono salvate nel database.
 - **Contiene password e chiavi:** mai in una cartella pubblica, mai in Git.
 - Il backup si scrive prima in un file `.part` e viene rinominato solo alla fine: non resta mai un backup scritto a metà. Usa lo stesso lucchetto di rilascio e rollback: se trova un rilascio in corso, esce con un errore.
@@ -1107,7 +1126,7 @@ Se il server è perso, ricostruisci tutto su una VPS nuova a partire da un backu
      /root/tavoloflow-restore/production.env /opt/tavoloflow/.env
    ```
 
-   Se ripristini una versione con Turnstile, controlla prima interruttore e due chiavi sulla VPS con `sudo nano /opt/tavoloflow/.env`. Se mancano in un backup più vecchio, segui i [passaggi del primo aggiornamento](#primo-aggiornamento-a-una-versione-con-turnstile). Mantenendo il dominio originale dell’applicazione, il cambio di IP della VPS non richiede di ricreare gli hostname su Cloudflare. Se cambi dominio, aggiorna anche l’hostname autorizzato del widget, `DOMAIN` e `PUBLIC_ORIGIN` usato nella build.
+   Se ripristini una versione con Turnstile, controlla prima interruttore e due chiavi sulla VPS con `sudo nano /opt/tavoloflow/.env`. Se mancano in un backup più vecchio, segui i [passaggi del primo aggiornamento](#primo-aggiornamento-a-una-versione-con-turnstile). Mantenendo il dominio originale dell’applicazione, il cambio di IP della VPS non richiede di ricreare gli hostname su Cloudflare. Se cambi dominio, aggiorna anche l’hostname autorizzato del widget, `DOMAIN` e `PUBLIC_ORIGIN` usato nella build. Per ogni ristorante con il pagamento online, dopo il passo 7 usa «Cambia chiave» con una chiave dello stesso account Stripe: crea il webhook sul nuovo dominio ed elimina il vecchio.
 
 4. Esegui `install-release.sh` come nel passo 5. Crea un database vuoto e chiavi nuove, che stai per sostituire. **Non creare l'amministratore e non creare ristoranti.** Il DNS punta ancora al vecchio indirizzo, quindi è normale che Caddy non ottenga il certificato.
 5. Sostituisci database e chiavi con quelli del backup:
@@ -1212,6 +1231,7 @@ Prima di aprire al pubblico, e dopo ogni cambio di server:
 - [ ] Dopo ripristino o aggiornamento, VAPID è conservata e i dispositivi dello staff sono ricaricati; le notifiche sono state provate sul dominio originale.
 - [ ] L’interruttore Turnstile è configurato esplicitamente; se attivo, le chiavi vere appartengono allo stesso widget Managed, il dominio reale dell’applicazione è autorizzato e Pre-clearance è disattivato. Dopo aver ricaricato la pagina cliente, la verifica di un ordine reale passa; senza verifica l’invio è bloccato e gli ordini esistenti restano consultabili.
 - [ ] Se usi il preventivo automatico della consegna, la chiave è limitata all’IP pubblico di uscita della VPS. In una nuova pagina cliente verifica il costo per un indirizzo nella zona con «Calcola la consegna», invia l’ordine e controlla che il costo resti lo stesso dopo l’accettazione.
+- [ ] Se un ristorante usa il pagamento online, ha fatto prima un giro completo con una chiave `rk_test_` sul dominio reale (pagato e accettato, rifiutato, rimborso alla chiusura) ed è passato alla chiave `rk_live_` solo dopo; nella sua pagina il webhook risulta «Creato su Stripe».
 - [ ] Il `production.env` del backup comprende la configurazione attuale della verifica; usando un vecchio backup per ripristinare una nuova versione, le variabili mancanti sono state controllate e aggiunte.
 - [ ] Dopo un riavvio della VPS l'app torna su da sola, con dati e login intatti.
 - [ ] Il backup notturno è attivo, un backup è stato scaricato e ripristinato con successo in un database temporaneo.

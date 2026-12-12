@@ -1071,7 +1071,8 @@ public sealed class OnlineOrderingTests(PostgreSqlFixture database)
                 OnlineTestData.NoPush,
                 OnlineTestData.SubmissionLimits,
                 OnlineTestData.NoVerification,
-                OnlineTestData.Quotes
+                OnlineTestData.Quotes,
+                OnlineTestData.NoPayments(submitDb, host.Clock)
             ).SubmitAsync(
                 shop.Slug,
                 new OnlineRequestInput(

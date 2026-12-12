@@ -7,14 +7,17 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using TavoloFlow.Api.Accounts;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Guests;
 using TavoloFlow.Api.Online;
+using TavoloFlow.Api.Payments;
 using TavoloFlow.Api.Platform;
 using TavoloFlow.Api.Push;
 
@@ -40,7 +43,12 @@ public sealed class AccountTestHost(
     bool push = false,
     Action<OnlineRateLimitOptions>? onlineLimits = null,
     Action<TurnstileOptions>? verificationOptions = null,
-    Action<GeoapifyOptions>? geoapify = null
+    Action<GeoapifyOptions>? geoapify = null,
+    string? stripeOrigin = null,
+    string? stripeWebhookSecret = null,
+    CapturedLogs? logs = null,
+    bool settlementWorker = false,
+    IInterceptor? interceptor = null
 ) : WebApplicationFactory<Program>
 {
     // The application server key of RFC 8291 Appendix A, so tests can compare with its public key.
@@ -59,14 +67,29 @@ public sealed class AccountTestHost(
     // Every Geoapify request goes here instead of the network.
     public FakeGeoapifyService GeoapifyService { get; } = new();
 
+    // Every Stripe request goes here instead of the network.
+    public FakeStripeService StripeService { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(production ? "Production" : "Development");
+        if (logs is not null)
+            builder.ConfigureLogging(logging =>
+                logging.AddProvider(logs).SetMinimumLevel(LogLevel.Trace)
+            );
         builder.UseSetting("ConnectionStrings:Default", database.ConnectionString);
         builder.UseSetting(
             "DataProtection:KeyRingPath",
             Path.Combine(Path.GetTempPath(), "tavoloflow-test-keys")
         );
+        // HTTP origins create no Stripe webhook; tests that need one pass an HTTPS origin.
+        builder.UseSetting(
+            "Stripe:PublicOrigin",
+            stripeOrigin ?? (production ? "https://tavoloflow.test" : "http://localhost:5173")
+        );
+        // Development loads user secrets, which may hold the developer's `stripe listen` secret.
+        builder.UseSetting("Stripe:DevelopmentWebhookSecret", stripeWebhookSecret ?? "");
+        StripeService.Now = () => Clock.GetUtcNow();
         if (push)
         {
             builder.UseSetting("WebPush:PrivateKey", PushPrivateKey);
@@ -93,10 +116,25 @@ public sealed class AccountTestHost(
             services
                 .AddHttpClient(GeoapifyRouting.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => GeoapifyService);
+            services
+                .AddHttpClient(StripeClient.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => StripeService);
+            // Tests run the payment settlement themselves (SettleAsync), so a background round never
+            // races their assertions; the worker's own test keeps it.
+            if (!settlementWorker)
+                foreach (
+                    var worker in services
+                        .Where(s => s.ImplementationType == typeof(StripeSettlementWorker))
+                        .ToArray()
+                )
+                    services.Remove(worker);
             services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
             services.AddDbContext<ApplicationDbContext>(options =>
-                options.UseNpgsql(database.ConnectionString)
-            );
+            {
+                options.UseNpgsql(database.ConnectionString);
+                if (interceptor is not null)
+                    options.AddInterceptors(interceptor);
+            });
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
             services.Configure<CookieAuthenticationOptions>(
@@ -144,6 +182,15 @@ public sealed class AccountTestHost(
                 .ConfigurePrimaryHttpMessageHandler(() => PushService);
             services.AddControllers().AddApplicationPart(typeof(AccountProbeController).Assembly);
         });
+    }
+
+    // One round of the payment settlement, as the background worker would run it.
+    public async Task SettleAsync()
+    {
+        await using var scope = Services.CreateAsyncScope();
+        await scope
+            .ServiceProvider.GetRequiredService<StripeSettlement>()
+            .RunOnceAsync(CancellationToken.None);
     }
 
     // Without a redirect handler, redirects come back as they are.

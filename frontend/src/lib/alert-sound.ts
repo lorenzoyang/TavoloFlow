@@ -39,6 +39,11 @@ export const onlineRing: Chime = [
   [0.32, 784],
   [0.48, 988],
 ];
+// The same ring twice in a row while a paid order waits, so staff hear that someone has already paid.
+export const onlineRingTwice: Chime = [
+  ...onlineRing,
+  ...onlineRing.map(([offset, frequency]) => [offset + 0.9, frequency] as const),
+];
 
 // Near full scale but below 1, so the decaying tail of one tone plus the next stays unclipped. A page
 // cannot exceed the device volume, which the tablet itself must keep up.

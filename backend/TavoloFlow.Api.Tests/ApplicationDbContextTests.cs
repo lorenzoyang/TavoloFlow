@@ -50,6 +50,7 @@ public sealed class ApplicationDbContextTests(PostgreSqlFixture database)
                 "restaurant_tables",
                 "restaurant_users",
                 "restaurants",
+                "stripe_accounts",
                 "subscription_notices",
             },
             tables.Order()

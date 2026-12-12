@@ -562,6 +562,7 @@ const ordersZh = {
   reject: "拒单",
   rejectTitle: (number: number) => `拒绝订单 #${number}`,
   rejectHint: "拒单后不能撤销，顾客的订单页会显示餐厅无法接单。可以选择一个原因：",
+  rejectRelease: (amount: string) => `顾客卡上冻结的 ${amount} 会自动解除，不扣款。`,
   reasons: {
     SOLD_OUT: "部分菜品已售完",
     BUSY: "现在太忙",
@@ -579,7 +580,15 @@ const ordersZh = {
   progress: { preparing: "还在做", ready: "已做好", cancelled: "已全部取消" },
   banner: (count: number) => `${count} 个线上订单待接单`,
   bannerFull: (count: number) => `已有 ${count} 个待接单，顾客暂时无法下单`,
+  bannerPaid: (count: number) => `其中 ${count} 个已付款`,
+  paid: "已付款",
   view: "查看",
+  heldAmount: (amount: string) => `已冻结 ${amount}，接单时扣款`,
+  paidOnline: (amount: string) => `已在线付款 ${amount}`,
+  captureTitle: (number: number) => `接单 #${number} 并扣款`,
+  captureHint: (amount: string) =>
+    `确认后从顾客的银行卡扣款 ${amount}。之后取消菜品或预约会给顾客退款，但 Stripe 的手续费不退。`,
+  captureConfirm: "接单并扣款",
   tapForSound: "点一下页面以启用提醒音",
   soundUnsupported: "此浏览器不能播放提醒音",
 };
@@ -632,6 +641,8 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     couponIncluded: (code, percent) => `Scontato con il codice ${code} (−${percent}%)`,
     reject: "Rifiuta",
     rejectTitle: (number) => `Rifiuta l’ordine #${number}`,
+    rejectRelease: (amount) =>
+      `Il blocco di ${amount} sulla carta del cliente si annulla da solo: nessun addebito.`,
     rejectHint:
       "Il rifiuto non si può annullare: la pagina del cliente dirà che il ristorante non può accettare. Puoi scegliere un motivo:",
     reasons: {
@@ -652,7 +663,15 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     banner: (count) =>
       count === 1 ? "1 ordine online da accettare" : `${count} ordini online da accettare`,
     bannerFull: (count) => `${count} in attesa: i clienti non possono ordinare`,
+    bannerPaid: (count) => (count === 1 ? "1 pagato" : `${count} pagati`),
+    paid: "Pagato",
     view: "Apri",
+    heldAmount: (amount) => `${amount} bloccati, addebitati all’accettazione`,
+    paidOnline: (amount) => `Pagato online ${amount}`,
+    captureTitle: (number) => `Accetta #${number} e addebita`,
+    captureHint: (amount) =>
+      `Confermando addebiti ${amount} sulla carta del cliente. Se poi annulli piatti o il ritiro programmato, il cliente viene rimborsato, ma Stripe trattiene la sua commissione.`,
+    captureConfirm: "Accetta e addebita",
     tapForSound: "Tocca la pagina per attivare la suoneria",
     soundUnsupported: "Questo browser non riproduce la suoneria",
   },
@@ -702,6 +721,8 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     couponIncluded: (code, percent) => `Coupon ${code} taken off (−${percent}%)`,
     reject: "Reject",
     rejectTitle: (number) => `Reject order #${number}`,
+    rejectRelease: (amount) =>
+      `The ${amount} hold on the customer’s card is released automatically: nothing is charged.`,
     rejectHint:
       "Rejecting can’t be undone: the customer’s page will say the restaurant can’t take the order. You can pick a reason:",
     reasons: {
@@ -722,7 +743,15 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     banner: (count) =>
       count === 1 ? "1 online order to accept" : `${count} online orders to accept`,
     bannerFull: (count) => `${count} waiting: customers can’t order`,
+    bannerPaid: (count) => `${count} paid`,
+    paid: "Paid",
     view: "View",
+    heldAmount: (amount) => `${amount} held, charged on acceptance`,
+    paidOnline: (amount) => `Paid online ${amount}`,
+    captureTitle: (number) => `Accept #${number} and charge`,
+    captureHint: (amount) =>
+      `Confirming charges ${amount} to the customer’s card. Cancelling dishes or the reservation later refunds the customer, but Stripe keeps its fee.`,
+    captureConfirm: "Accept and charge",
     tapForSound: "Tap the page to turn on the ringing",
     soundUnsupported: "This browser can’t play the ringing",
   },

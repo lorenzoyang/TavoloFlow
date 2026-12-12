@@ -6,6 +6,14 @@ public enum OnlineFulfillment
     Delivery,
 }
 
+// How the customer pays: at pickup or delivery, or online with a card hold placed at submission
+// (Payments/OnlinePayments). Every request before online payment is OFFLINE.
+public enum OnlinePaymentMethod
+{
+    Offline,
+    Online,
+}
+
 public enum OnlineRejectReason
 {
     SoldOut,
@@ -59,7 +67,31 @@ public sealed class OnlineRequest
     public required string DefaultLanguageSnapshot { get; set; }
     public DateTime? RequestedPickupAt { get; set; }
     public DateTime SubmittedAt { get; set; }
+
+    // Waiting for staff until then. An online payment's request first waits for the customer to pay
+    // until its payment page lapses; the hold then gives staff ten minutes from its authorization.
     public DateTime ExpiresAt { get; set; }
+
+    // Online payment only: the amount held and later captured (the discounted dishes plus the quoted
+    // delivery fee, which is the bill at acceptance) and the customer's language for the payment page.
+    // Both come from this row whenever the page is created again with the same idempotency key.
+    public OnlinePaymentMethod PaymentMethod { get; set; }
+    public long? PaymentAmountCents { get; set; }
+    public string? PaymentLanguage { get; set; }
+    public string? CheckoutSessionId { get; set; }
+
+    // Written together when the card hold is confirmed with Stripe (webhook or the return check). Staff
+    // see an online payment's request only from then on.
+    public string? PaymentIntentId { get; set; }
+    public DateTime? AuthorizedAt { get; set; }
+
+    // When the server learned that the hold was captured: written with acceptance, which captures before
+    // it creates the order, or by the settlement when a capture produced no order.
+    public DateTime? CapturedAt { get; set; }
+
+    // An online payment's request that ended without acceptance (rejected, expired, or never paid) once
+    // the settlement finished with it: the hold released, a capture refunded, or nothing to do.
+    public DateTime? PaymentSettledAt { get; set; }
 
     // Written together on acceptance.
     public DateTime? AcceptedAt { get; set; }

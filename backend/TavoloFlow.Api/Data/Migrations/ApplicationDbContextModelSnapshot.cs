@@ -93,11 +93,23 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("join_code_ciphertext");
 
+                    b.Property<long?>("OnlinePaidCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("online_paid_cents");
+
                     b.Property<DateTime>("OpenedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamptz")
                         .HasColumnName("opened_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<long?>("RefundDueCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("refund_due_cents");
+
+                    b.Property<DateTime?>("RefundedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("refunded_at");
 
                     b.Property<string>("ReservationCancelReason")
                         .HasMaxLength(24)
@@ -137,6 +149,10 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasDatabaseName("uq_active_session_per_table")
                         .HasFilter("status = 'ACTIVE'");
 
+                    b.HasIndex("RestaurantId", "ClosedAt")
+                        .HasDatabaseName("ix_dining_sessions_refund_due")
+                        .HasFilter("refund_due_cents > 0 AND refunded_at IS NULL");
+
                     b.HasIndex("RestaurantId", "OpenedAt")
                         .HasDatabaseName("ix_dining_sessions_active")
                         .HasFilter("status = 'ACTIVE'");
@@ -164,6 +180,8 @@ namespace TavoloFlow.Api.Data.Migrations
                             t.HasCheckConstraint("ck_session_lifecycle", "(status = 'ACTIVE' AND closed_at IS NULL AND close_reason IS NULL AND closed_total_cents IS NULL) OR (status = 'CLOSED' AND closed_at IS NOT NULL AND close_reason IS NOT NULL AND closed_total_cents IS NOT NULL AND join_code_ciphertext IS NULL)");
 
                             t.HasCheckConstraint("ck_session_online", "channel = 'DINE_IN' OR (table_id IS NULL AND table_label_snapshot IS NULL AND join_code_ciphertext IS NULL)");
+
+                            t.HasCheckConstraint("ck_session_online_payment", "(online_paid_cents IS NULL AND refund_due_cents IS NULL AND refunded_at IS NULL) OR (online_paid_cents IS NOT NULL AND channel <> 'DINE_IN' AND online_paid_cents BETWEEN 1 AND 9007199254740991 AND ((status = 'ACTIVE' AND refund_due_cents IS NULL) OR (status = 'CLOSED' AND refund_due_cents IS NOT NULL AND refund_due_cents BETWEEN 0 AND online_paid_cents)) AND (refunded_at IS NULL OR (refund_due_cents IS NOT NULL AND refund_due_cents > 0 AND closed_at IS NOT NULL AND refunded_at >= closed_at)))");
 
                             t.HasCheckConstraint("ck_session_reservation_cancel_reason", "reservation_cancel_reason IS NULL OR (channel = 'PICKUP' AND status = 'CLOSED' AND close_reason = 'VOIDED' AND reservation_cancel_reason IN ('SOLD_OUT', 'CANNOT_PREPARE_ON_TIME', 'CUSTOMER_REQUEST'))");
 
@@ -591,6 +609,10 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasColumnType("timestamptz")
                         .HasColumnName("accepted_at");
 
+                    b.Property<DateTime?>("AuthorizedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("authorized_at");
+
                     b.Property<string>("BrowserKey")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -599,6 +621,15 @@ namespace TavoloFlow.Api.Data.Migrations
                     b.Property<DateOnly>("BusinessDate")
                         .HasColumnType("date")
                         .HasColumnName("business_date");
+
+                    b.Property<DateTime?>("CapturedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("captured_at");
+
+                    b.Property<string>("CheckoutSessionId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("checkout_session_id");
 
                     b.Property<Guid>("ClientRequestId")
                         .HasColumnType("uuid")
@@ -673,6 +704,31 @@ namespace TavoloFlow.Api.Data.Migrations
                     b.Property<int>("Number")
                         .HasColumnType("integer")
                         .HasColumnName("number");
+
+                    b.Property<long?>("PaymentAmountCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("payment_amount_cents");
+
+                    b.Property<string>("PaymentIntentId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("payment_intent_id");
+
+                    b.Property<string>("PaymentLanguage")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("payment_language");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasDefaultValue("OFFLINE")
+                        .HasColumnName("payment_method");
+
+                    b.Property<DateTime?>("PaymentSettledAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("payment_settled_at");
 
                     b.Property<string>("RejectReason")
                         .HasMaxLength(12)
@@ -799,6 +855,10 @@ namespace TavoloFlow.Api.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("uq_online_request_number");
 
+                    b.HasIndex(new[] { "RestaurantId", "ExpiresAt" }, "ix_online_requests_unsettled")
+                        .HasDatabaseName("ix_online_requests_unsettled")
+                        .HasFilter("payment_method = 'ONLINE' AND accepted_at IS NULL AND payment_settled_at IS NULL");
+
                     b.ToTable("online_requests", null, t =>
                         {
                             t.HasCheckConstraint("ck_online_request_accepted", "(accepted_at IS NULL AND estimated_at IS NULL AND session_id IS NULL) OR (accepted_at IS NOT NULL AND estimated_at IS NOT NULL AND estimated_at >= accepted_at AND session_id IS NOT NULL)");
@@ -818,6 +878,8 @@ namespace TavoloFlow.Api.Data.Migrations
                             t.HasCheckConstraint("ck_online_request_lines", "jsonb_typeof(lines) = 'array'");
 
                             t.HasCheckConstraint("ck_online_request_number", "number > 0");
+
+                            t.HasCheckConstraint("ck_online_request_payment", "(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL AND captured_at IS NULL AND payment_settled_at IS NULL) OR (payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL AND payment_amount_cents BETWEEN 1 AND 9007199254740991 AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') AND (fulfillment = 'PICKUP' OR delivery_fee_cents IS NOT NULL) AND ((authorized_at IS NULL AND payment_intent_id IS NULL) OR (authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL) AND (captured_at IS NULL OR authorized_at IS NOT NULL) AND (accepted_at IS NULL OR captured_at IS NOT NULL) AND (payment_settled_at IS NULL OR (accepted_at IS NULL AND (rejected_at IS NOT NULL OR expires_at <= payment_settled_at))))");
 
                             t.HasCheckConstraint("ck_online_request_phone", "customer_phone IS NULL OR customer_phone ~ '^\\+?[0-9]{6,15}$'");
 
@@ -1357,6 +1419,13 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("owner_contact");
 
+                    b.Property<string>("PaymentMode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("OFFLINE_ONLY")
+                        .HasColumnName("payment_mode");
+
                     b.Property<int>("PickupMaxDaysAhead")
                         .HasColumnType("integer")
                         .HasDefaultValue(1)
@@ -1365,6 +1434,11 @@ namespace TavoloFlow.Api.Data.Migrations
                     b.Property<int?>("PickupMinNoticeMinutes")
                         .HasColumnType("integer")
                         .HasColumnName("pickup_min_notice_minutes");
+
+                    b.Property<bool>("PrepayScheduledPickup")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("prepay_scheduled_pickup");
 
                     b.Property<string>("PublicPhone")
                         .HasMaxLength(16)
@@ -1425,6 +1499,8 @@ namespace TavoloFlow.Api.Data.Migrations
                             t.HasCheckConstraint("ck_restaurant_monthly_fee", "default_monthly_fee_cents IS NULL OR default_monthly_fee_cents BETWEEN 1 AND 9007199254740991");
 
                             t.HasCheckConstraint("ck_restaurant_online_slug", "NOT online_enabled OR slug IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_restaurant_payment_mode", "payment_mode IN ('OFFLINE_ONLY', 'ONLINE_ONLY', 'EITHER')");
 
                             t.HasCheckConstraint("ck_restaurant_pickup_days_ahead", "pickup_max_days_ahead IN (1, 7)");
 
@@ -1613,6 +1689,54 @@ namespace TavoloFlow.Api.Data.Migrations
                             t.HasCheckConstraint("ck_restaurant_user_role", "role IN ('OWNER', 'STAFF')");
 
                             t.HasCheckConstraint("ck_restaurant_user_username", "username = lower(btrim(username)) AND username ~ '[^[:space:]]'");
+                        });
+                });
+
+            modelBuilder.Entity("TavoloFlow.Api.Entities.StripeAccount", b =>
+                {
+                    b.Property<Guid>("RestaurantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("restaurant_id");
+
+                    b.Property<DateTime>("ConnectedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("connected_at");
+
+                    b.Property<DateTime?>("FailedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("failed_at");
+
+                    b.Property<string>("KeyLast4")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("key_last4");
+
+                    b.Property<string>("RestrictedKeyCiphertext")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("restricted_key_ciphertext");
+
+                    b.Property<bool>("TestMode")
+                        .HasColumnType("boolean")
+                        .HasColumnName("test_mode");
+
+                    b.Property<string>("WebhookEndpointId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("webhook_endpoint_id");
+
+                    b.Property<string>("WebhookSecretCiphertext")
+                        .HasColumnType("text")
+                        .HasColumnName("webhook_secret_ciphertext");
+
+                    b.HasKey("RestaurantId");
+
+                    b.ToTable("stripe_accounts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stripe_account_last4", "key_last4 ~ '^[A-Za-z0-9]{4}$'");
+
+                            t.HasCheckConstraint("ck_stripe_account_webhook", "(webhook_endpoint_id IS NULL AND webhook_secret_ciphertext IS NULL) OR (webhook_endpoint_id IS NOT NULL AND webhook_secret_ciphertext IS NOT NULL)");
                         });
                 });
 
@@ -1951,6 +2075,17 @@ namespace TavoloFlow.Api.Data.Migrations
                     b.HasOne("TavoloFlow.Api.Entities.Restaurant", "Restaurant")
                         .WithMany("Users")
                         .HasForeignKey("RestaurantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Restaurant");
+                });
+
+            modelBuilder.Entity("TavoloFlow.Api.Entities.StripeAccount", b =>
+                {
+                    b.HasOne("TavoloFlow.Api.Entities.Restaurant", "Restaurant")
+                        .WithOne()
+                        .HasForeignKey("TavoloFlow.Api.Entities.StripeAccount", "RestaurantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

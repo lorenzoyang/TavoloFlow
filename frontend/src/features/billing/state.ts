@@ -14,6 +14,14 @@ export type BillSummary = SessionNaming & {
         deliveryNotes: string | null;
         // The coupon used at checkout; the total already takes its discount off the dishes.
         coupon: CouponDiscount | null;
+        // Paid online: captured on acceptance, when it equalled the bill; nothing is left to collect.
+        // refundCents is set at closure (the payment less the final bill, 0 for none) and refundedAt
+        // once Stripe has made the refund.
+        payment: {
+          paidCents: number;
+          refundCents: number | null;
+          refundedAt: string | null;
+        } | null;
       })
     | null;
   status: "ACTIVE" | "CLOSED";
@@ -61,6 +69,44 @@ export function noShowAllowed(bill: BillSummary, role: "OWNER" | "STAFF") {
   return bill.channel !== "DINE_IN" && closureKind(bill, role) === "PAID";
 }
 
+// How a closure is worded, from the closure, the channel and whether the customer paid online. Online
+// orders are worded for a customer who collects or receives a delivery, who never came or refused it,
+// or who was told nothing will come; paid online, nothing is left to collect, and a customer who never
+// came gets back only what the restaurant cancelled. VOIDED and EMPTY share the zero-bill wording.
+export type ClosureCopy =
+  | "paid"
+  | "onlinePaid"
+  | "delivered"
+  | "prepaid"
+  | "prepaidDelivered"
+  | "noShow"
+  | "prepaidNoShow"
+  | "notDelivered"
+  | "prepaidNotDelivered"
+  | "zero"
+  | "onlineZero";
+export function closureCopy(
+  kind: CloseKind,
+  bill: Pick<BillSummary, "channel" | "online">,
+): ClosureCopy {
+  const delivery = bill.channel === "DELIVERY";
+  const prepaid = !!bill.online?.payment;
+  if (kind === "NO_SHOW")
+    return delivery
+      ? prepaid
+        ? "prepaidNotDelivered"
+        : "notDelivered"
+      : prepaid
+        ? "prepaidNoShow"
+        : "noShow";
+  if (kind === "PAID") {
+    if (prepaid) return delivery ? "prepaidDelivered" : "prepaid";
+    if (delivery) return "delivered";
+    return bill.online ? "onlinePaid" : "paid";
+  }
+  return bill.online ? "onlineZero" : "zero";
+}
+
 // A bill's parts: the dishes, an online coupon's discount on them, and a delivery fee, which stops
 // counting once every dish is cancelled (the server's SessionSummaries rule). Null fee for every other
 // channel; no coupon means no discount.
@@ -83,9 +129,29 @@ export function billAmounts(
   };
 }
 
-// OWNER corrects an active delivery's fee before closing it.
+// OWNER corrects an active delivery's fee before closing it, unless the customer paid it online.
 export const canEditDeliveryFee = (bill: BillSummary, role: "OWNER" | "STAFF") =>
-  role === "OWNER" && bill.status === "ACTIVE" && bill.channel === "DELIVERY";
+  role === "OWNER" &&
+  bill.status === "ACTIVE" &&
+  bill.channel === "DELIVERY" &&
+  !bill.online?.payment;
+
+// What a bill paid online gives back: every closure refunds the payment less the final bill, so the
+// dishes the restaurant cancelled (everything, when voided). Before closure, what closing now would
+// refund; null for a bill not paid online.
+export function refundOnClose(bill: BillSummary) {
+  const payment = bill.online?.payment;
+  if (!payment) return null;
+  return payment.refundCents ?? Math.max(payment.paidCents - bill.totalAmountCents, 0);
+}
+
+// A closed bill's refund: refunding until Stripe has made it, then refunded; null with nothing to give
+// back or before closure.
+export function refundState(bill: BillSummary) {
+  const payment = bill.online?.payment;
+  if (!payment?.refundCents) return null;
+  return payment.refundedAt ? "refunded" : "refunding";
+}
 
 // What the bill would ask for with another fee; the coupon never applies to the fee.
 export function totalWithFee(bill: BillSummary, fee: number) {

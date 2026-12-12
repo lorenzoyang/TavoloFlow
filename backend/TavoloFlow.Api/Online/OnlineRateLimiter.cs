@@ -34,6 +34,10 @@ public sealed class OnlineRateLimitOptions
     // Delivery quotes have their own budget, so asking for a fee never uses up order submissions.
     [Range(1, 10000)]
     public int QuotesPerIpPerTenMinutes { get; set; } = 10;
+
+    // Each check may call Stripe once.
+    [Range(1, 10000)]
+    public int PaymentChecksPerIpPerTenMinutes { get; set; } = 30;
 }
 
 public enum OnlineLimit
@@ -45,6 +49,7 @@ public enum OnlineLimit
     Context,
     Coupon,
     Quote,
+    PaymentCheck,
 }
 
 [AttributeUsage(AttributeTargets.Method)]
@@ -77,6 +82,7 @@ public sealed class OnlineRateLimiter : IDisposable
             [OnlineLimit.Context] = [new(value.ContextChecksPerIpPerMinute, minute)],
             [OnlineLimit.Coupon] = [new(value.CouponChecksPerIpPerTenMinutes, tenMinutes)],
             [OnlineLimit.Quote] = [new(value.QuotesPerIpPerTenMinutes, tenMinutes)],
+            [OnlineLimit.PaymentCheck] = [new(value.PaymentChecksPerIpPerTenMinutes, tenMinutes)],
         };
     }
 

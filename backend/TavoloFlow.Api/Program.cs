@@ -12,6 +12,7 @@ using TavoloFlow.Api.Menus;
 using TavoloFlow.Api.Online;
 using TavoloFlow.Api.Operations;
 using TavoloFlow.Api.Ordering;
+using TavoloFlow.Api.Payments;
 using TavoloFlow.Api.Platform;
 using TavoloFlow.Api.Push;
 using TavoloFlow.Api.Tables;
@@ -121,6 +122,29 @@ builder
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 
+// Online payment with each restaurant's own Stripe account. The restricted key travels in a header:
+// no default loggers, no redirects, no retries.
+builder
+    .Services.AddOptions<StripeOptions>()
+    .Bind(builder.Configuration.GetSection(StripeOptions.Section))
+    .ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<StripeOptions>, StripeOptionsValidator>();
+builder.Services.AddSingleton<StripeSecrets>();
+builder.Services.AddScoped<StripeClient>();
+builder.Services.AddScoped<StripeAccess>();
+builder.Services.AddScoped<StripeConnections>();
+builder.Services.AddScoped<OnlinePayments>();
+builder.Services.AddScoped<StripeWebhooks>();
+builder.Services.AddScoped<StripeSettlement>();
+builder.Services.AddSingleton<SettlementSignal>();
+builder
+    .Services.AddHttpClient(
+        StripeClient.HttpClientName,
+        client => client.Timeout = TimeSpan.FromSeconds(10)
+    )
+    .RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+
 // Lock-screen push: off unless the VAPID key is configured.
 builder
     .Services.AddOptions<PushOptions>()
@@ -144,6 +168,7 @@ builder
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddHostedService<PushSender>();
 builder.Services.AddHostedService<SubscriptionReminderWorker>();
+builder.Services.AddHostedService<StripeSettlementWorker>();
 builder.Services.AddScoped<DemoSeeder>();
 
 var app = builder.Build();

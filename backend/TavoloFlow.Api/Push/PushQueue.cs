@@ -2,10 +2,16 @@ using System.Threading.Channels;
 
 namespace TavoloFlow.Api.Push;
 
-// A new online request to announce. ExpiresAt bounds the notification's lifetime at push services.
-public sealed record OnlineRequestPush(Guid RestaurantId, int Number, DateTime ExpiresAt);
+// A new online request to announce: an offline one at submission, an online payment's once its hold is
+// authorized (Paid). ExpiresAt bounds the notification's lifetime at push services.
+public sealed record OnlineRequestPush(
+    Guid RestaurantId,
+    int Number,
+    DateTime ExpiresAt,
+    bool Paid = false
+);
 
-// The in-process queue between a committed submission and PushSender. Notifications are reminders:
+// The in-process queue between a committed submission or authorization and PushSender. Notifications are reminders:
 // when push is off nothing is queued, a full queue drops the oldest item, and a restart loses what
 // was waiting.
 public sealed class PushQueue(PushKeys keys)

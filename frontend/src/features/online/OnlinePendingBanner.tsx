@@ -4,7 +4,7 @@ import { Link, useMatchRoute } from "@tanstack/react-router";
 import { BellRing } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button-variants";
 import type { CurrentAccount } from "@/features/accounts/api";
-import { onlineRing } from "@/lib/alert-sound";
+import { onlineRing, onlineRingTwice } from "@/lib/alert-sound";
 import { syncIsFresh } from "@/lib/live-view";
 import { useAlertSound } from "@/lib/useAlertSound";
 import { useLiveView } from "@/lib/useLiveView";
@@ -17,9 +17,9 @@ import { pendingBanner } from "./state";
 const RING_EVERY = 3_000;
 
 // One line above every staff page while online requests wait, ringing until someone accepts or rejects
-// them. It has no mute and no device switch, and the kitchen's sound switch does not touch it; only a
-// visible, online page polls and rings. It stays mounted at zero, so the first tap anywhere already
-// unlocks the browser's audio before an order arrives.
+// them, twice over while one of them is paid. It has no mute and no device switch, and the kitchen's
+// sound switch does not touch it; only a visible, online page polls and rings. It stays mounted at
+// zero, so the first tap anywhere already unlocks the browser's audio before an order arrives.
 export function OnlinePendingBanner({ account }: { account: CurrentAccount }) {
   const m = onlineOrdersMessages[useStaffLanguage()];
   const view = useLiveView();
@@ -29,7 +29,8 @@ export function OnlinePendingBanner({ account }: { account: CurrentAccount }) {
     refetchInterval: view.active ? 10_000 : false,
     refetchIntervalInBackground: false,
   });
-  const count = pending.data?.items.length ?? 0;
+  const banner = pendingBanner(pending.data?.items ?? []);
+  const count = banner?.count ?? 0;
   const fresh = syncIsFresh(
     pending.data?.receivedAt ?? 0,
     view.now,
@@ -38,7 +39,10 @@ export function OnlinePendingBanner({ account }: { account: CurrentAccount }) {
     pending.isError,
   );
   const ringing = fresh && count > 0;
-  const { play, soundBlocked, soundUnsupported } = useAlertSound(null, onlineRing);
+  const { play, soundBlocked, soundUnsupported } = useAlertSound(
+    null,
+    banner?.paid ? onlineRingTwice : onlineRing,
+  );
   useEffect(() => {
     if (!ringing) return;
     play();
@@ -49,7 +53,6 @@ export function OnlinePendingBanner({ account }: { account: CurrentAccount }) {
   // On the online orders page itself the list is right below, so the banner only rings and asks for
   // the tap that unlocks sound.
   const onOrdersPage = !!useMatchRoute()({ to: "/staff/online" });
-  const banner = pendingBanner(count);
   if (!banner) return null;
   return (
     <div
@@ -61,6 +64,12 @@ export function OnlinePendingBanner({ account }: { account: CurrentAccount }) {
         <p className="min-w-0 flex-1 truncate font-semibold">
           {banner.full ? m.bannerFull(count) : m.banner(count)}
         </p>
+        {/* A pill of its own: green text on the saffron bar would lack contrast. */}
+        {banner.paid > 0 && (
+          <span className="shrink-0 rounded-full bg-success px-2.5 py-0.5 text-sm font-semibold whitespace-nowrap text-success-foreground">
+            {m.bannerPaid(banner.paid)}
+          </span>
+        )}
         {!onOrdersPage && (
           <Link to="/staff/online" className={buttonVariants({ variant: "outline" })}>
             {m.view}

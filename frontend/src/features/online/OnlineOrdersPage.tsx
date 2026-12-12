@@ -53,16 +53,21 @@ const URGENT_SECONDS = 180;
 const amount = (cents: number, language: Language) =>
   formatMoney(cents, language).replace(" ", "\u00a0");
 
+// A prepaid request is charged when it is accepted, so its time opens a confirmation first.
+type Capture = { request: OnlinePendingRequest; minutes: number; label: string };
+
 function PendingCard({
   request,
   page,
   model,
   onReject,
+  onCapture,
 }: {
   request: OnlinePendingRequest;
   page: OnlinePendingPage;
   model: Model;
   onReject: (request: OnlinePendingRequest) => void;
+  onCapture: (capture: Capture) => void;
 }) {
   const language = useStaffLanguage();
   const m = onlineOrdersMessages[language];
@@ -106,6 +111,7 @@ function PendingCard({
           <h3 className="flex items-center gap-2 text-2xl font-bold">
             <span className="tabular-nums">#{request.number}</span>
             <Badge variant="secondary">{m.fulfillment[request.fulfillment]}</Badge>
+            {request.paid && <Badge variant="success">{m.paid}</Badge>}
           </h3>
           {request.customerName && (
             <p className="text-lg font-medium wrap-break-word">{request.customerName}</p>
@@ -181,10 +187,15 @@ function PendingCard({
                 formatMoney(discount, language),
               )}
             </p>
-            {!delivery && (
+            {!delivery && request.heldCents === null && (
               <p className="font-semibold">{m.toCollect(formatMoney(due, language))}</p>
             )}
           </>
+        )}
+        {request.heldCents !== null && (
+          <p className="font-semibold text-success">
+            {m.heldAmount(formatMoney(request.heldCents, language))}
+          </p>
         )}
       </div>
       <div className="space-y-2">
@@ -276,34 +287,40 @@ function PendingCard({
           <Notice tone="warning">{pickup.noPrepOptions}</Notice>
         )}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {(delivery ? DELIVERY_MINUTES : PICKUP_MINUTES).map((minutes) => (
-            <Button
-              key={minutes}
-              size="lg"
-              disabled={
-                disabled || !minutesFit(minutes) || amountTooLarge || (delivery && fee === null)
-              }
-              aria-label={
-                delivery
-                  ? m.acceptDeliveryLabel(request.number, minutes)
-                  : reservation
-                    ? pickup.prepLabel(minutes)
-                    : m.acceptLabel(request.number, minutes)
-              }
-              onClick={async () => {
-                const manual = delivery && quoted === null;
-                const accepted = await model.accept(
-                  request,
-                  minutes,
-                  manual ? fee : null,
-                  manual ? (tier?.maxMeters ?? null) : null,
-                );
-                if (!accepted) setPicked(null);
-              }}
-            >
-              {m.minutes(minutes)}
-            </Button>
-          ))}
+          {(delivery ? DELIVERY_MINUTES : PICKUP_MINUTES).map((minutes) => {
+            const label = delivery
+              ? m.acceptDeliveryLabel(request.number, minutes)
+              : reservation
+                ? pickup.prepLabel(minutes)
+                : m.acceptLabel(request.number, minutes);
+            return (
+              <Button
+                key={minutes}
+                size="lg"
+                disabled={
+                  disabled || !minutesFit(minutes) || amountTooLarge || (delivery && fee === null)
+                }
+                aria-label={label}
+                onClick={async () => {
+                  // Prepaid requests are pickups or quoted deliveries: no band to send.
+                  if (request.heldCents !== null) {
+                    onCapture({ request, minutes, label });
+                    return;
+                  }
+                  const manual = delivery && quoted === null;
+                  const accepted = await model.accept(
+                    request,
+                    minutes,
+                    manual ? fee : null,
+                    manual ? (tier?.maxMeters ?? null) : null,
+                  );
+                  if (!accepted) setPicked(null);
+                }}
+              >
+                {m.minutes(minutes)}
+              </Button>
+            );
+          })}
         </div>
         <Button
           variant="outline"
@@ -369,8 +386,12 @@ function ActiveCard({
         </p>
       )}
       <p className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <span className="font-semibold tabular-nums">
-          {m.toCollect(formatMoney(order.totalAmountCents, language))}
+        <span
+          className={cn("font-semibold tabular-nums", order.paidCents !== null && "text-success")}
+        >
+          {order.paidCents !== null
+            ? m.paidOnline(formatMoney(order.paidCents, language))
+            : m.toCollect(formatMoney(order.totalAmountCents, language))}
         </span>
         {order.deliveryFeeCents !== null && progress !== "cancelled" && (
           <span className="text-sm text-muted-foreground tabular-nums">
@@ -412,6 +433,7 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
   const [cancelling, setCancelling] = useState<OnlineActiveOrder | null>(null);
   const [cancelReason, setCancelReason] = useState<ReservationCancelReason | null>(null);
   const [rejecting, setRejecting] = useState<OnlinePendingRequest | null>(null);
+  const [capturing, setCapturing] = useState<Capture | null>(null);
   const [reason, setReason] = useState<RejectReason | null>(null);
   const page = model.pending.data;
   const active = [...(model.active.data?.items ?? [])].sort((a, b) => {
@@ -433,6 +455,12 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
     if (!rejecting) return;
     await model.reject(rejecting, reason);
     setRejecting(null);
+  }
+  // Every outcome shows on the card or the page, like rejection, so the dialog closes either way.
+  async function capture() {
+    if (!capturing) return;
+    await model.accept(capturing.request, capturing.minutes, null, null);
+    setCapturing(null);
   }
   return (
     <div className="mx-auto max-w-3xl">
@@ -477,6 +505,10 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
             onReject={(target) => {
               setReason(null);
               setRejecting(target);
+            }}
+            onCapture={(target) => {
+              model.clearNotice();
+              setCapturing(target);
             }}
           />
         ))}
@@ -523,6 +555,11 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
           setCancelling(null);
         }}
       >
+        {cancelAvailable && !cancelNotice && cancelling?.paidCents != null && (
+          <p className="text-sm font-medium">
+            {pickup.cancelRefund(formatMoney(cancelling.paidCents, language))}
+          </p>
+        )}
         {cancelAvailable && (
           <div className="space-y-2">
             <Label htmlFor="reservation-cancel-reason">{pickup.cancelReason}</Label>
@@ -549,6 +586,22 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
         {!cancelAvailable && !cancelNotice && (
           <Notice tone="warning">{pickup.cancelUnavailable}</Notice>
         )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={!!capturing}
+        title={capturing ? m.captureTitle(capturing.request.number) : ""}
+        description={
+          capturing?.request.heldCents != null
+            ? m.captureHint(formatMoney(capturing.request.heldCents, language))
+            : undefined
+        }
+        confirmLabel={m.captureConfirm}
+        busy={!!capturing && model.busy === capturing.request.id}
+        confirmDisabled={!model.fresh || !!model.busy}
+        onConfirm={() => void capture()}
+        onCancel={() => setCapturing(null)}
+      >
+        {capturing && <p className="text-sm font-medium">{capturing.label}</p>}
       </ConfirmDialog>
       <ConfirmDialog
         open={!!rejecting}
@@ -578,6 +631,12 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
             ),
           )}
         </RadioGroup>
+        {/* After the reasons, which the hint's colon leads into. */}
+        {rejecting?.heldCents != null && (
+          <p className="text-sm font-medium">
+            {m.rejectRelease(formatMoney(rejecting.heldCents, language))}
+          </p>
+        )}
       </ConfirmDialog>
     </div>
   );

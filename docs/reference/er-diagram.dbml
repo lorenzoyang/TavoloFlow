@@ -1,7 +1,7 @@
 Project TavoloFlow_MVP_V1 {
   database_type: 'PostgreSQL'
   Note: '''
-    TavoloFlow has 23 tables, one menu per restaurant and offline service subscriptions.
+    TavoloFlow has 24 tables, one menu per restaurant and offline service subscriptions.
     Credential versions revoke account tickets; subscription_version guards
     service administration and bill_version guards session bill confirmation.
     No join-code/QR reset in V1; closing a session invalidates guest cookies.
@@ -57,6 +57,8 @@ Table restaurants {
   delivery_min_order_cents bigint [note: 'OWNER minimum for delivery orders: dishes after the coupon, never the fee; null for none, otherwise above 0']
   delivery_origin_lat numeric(8,6) [note: 'OWNER-pasted restaurant coordinates for delivery routes; both or neither, required while delivery is on']
   delivery_origin_lng numeric(9,6)
+  payment_mode varchar(16) [not null, default: 'OFFLINE_ONLY', note: 'OWNER choice for online orders: OFFLINE_ONLY, ONLINE_ONLY or EITHER; online choices need a stripe_accounts row, and disconnecting resets it']
+  prepay_scheduled_pickup boolean [not null, default: true, note: 'With EITHER, scheduled pickups must be paid online; stored as sent, ignored by the other modes']
   owner_contact varchar(500)
   default_monthly_fee_cents bigint
   subscription_version int [not null, default: 1]
@@ -84,6 +86,23 @@ Table restaurants {
     `delivery_min_order_cents IS NULL OR delivery_min_order_cents BETWEEN 1 AND 9007199254740991` [name: 'ck_restaurant_delivery_min_order']
     `(delivery_origin_lat IS NULL AND delivery_origin_lng IS NULL) OR (delivery_origin_lat IS NOT NULL AND delivery_origin_lng IS NOT NULL AND delivery_origin_lat BETWEEN -90 AND 90 AND delivery_origin_lng BETWEEN -180 AND 180)` [name: 'ck_restaurant_delivery_origin']
     `NOT delivery_enabled OR delivery_origin_lat IS NOT NULL` [name: 'ck_restaurant_delivery_ready']
+    `payment_mode IN ('OFFLINE_ONLY', 'ONLINE_ONLY', 'EITHER')` [name: 'ck_restaurant_payment_mode']
+  }
+}
+
+Table stripe_accounts {
+  restaurant_id uuid [pk, note: 'One connection per restaurant, set and removed only by the platform']
+  restricted_key_ciphertext text [not null, note: 'The restricted key (rk_live_ or rk_test_), Data Protection bound to the restaurant; never returned']
+  key_last4 varchar(4) [not null, note: 'The only part of the key responses and pages show']
+  test_mode boolean [not null, note: 'From the key prefix: rk_test_ keys take only Stripe test cards']
+  webhook_endpoint_id varchar(255) [note: 'Created at connection only when Stripe:PublicOrigin is HTTPS; both webhook columns or neither']
+  webhook_secret_ciphertext text [note: 'The signing secret, returned by Stripe only in the create response; restaurant-bound Data Protection']
+  connected_at timestamptz [not null]
+  failed_at timestamptz [note: 'Set when a payment call finds the key refused (401 or 403); cleared by the next successful call or by reconnecting']
+
+  Checks {
+    `key_last4 ~ '^[A-Za-z0-9]{4}$'` [name: 'ck_stripe_account_last4']
+    `(webhook_endpoint_id IS NULL AND webhook_secret_ciphertext IS NULL) OR (webhook_endpoint_id IS NOT NULL AND webhook_secret_ciphertext IS NOT NULL)` [name: 'ck_stripe_account_webhook']
   }
 }
 
@@ -175,13 +194,21 @@ Table online_requests {
   coupon_percent_off int [note: 'Set together with coupon_code']
   default_language_snapshot varchar(2) [not null]
   submitted_at timestamptz [not null]
-  expires_at timestamptz [not null, note: 'submitted_at + 10 minutes']
+  expires_at timestamptz [not null, note: 'submitted_at + 10 minutes; online payment: submitted_at + 35 minutes, then authorized_at + 10 minutes']
   accepted_at timestamptz
   estimated_at timestamptz
   requested_pickup_at timestamptz [note: 'Customer-selected time for a scheduled pickup; acceptance keeps it as estimated_at']
   session_id uuid
   rejected_at timestamptz
   reject_reason varchar(12) [note: 'SOLD_OUT, BUSY, CLOSING or OUT_OF_RANGE (delivery only)']
+  payment_method varchar(7) [not null, default: 'OFFLINE', note: 'OFFLINE or ONLINE (a Stripe card hold); earlier requests are OFFLINE']
+  payment_amount_cents bigint [note: 'Online only: dishes after the coupon plus the quoted fee, the amount held and charged on acceptance']
+  payment_language varchar(2) [note: 'Online only: language of the payment page, so its parameters never change']
+  checkout_session_id varchar(255) [note: 'Stripe payment page ID once created; its URL is never stored']
+  payment_intent_id varchar(255) [note: 'Set with authorized_at']
+  authorized_at timestamptz [note: 'When the hold was placed (the charge time); the request then waits for staff']
+  captured_at timestamptz [note: 'When the hold was captured: written with accepted_at, or by the settlement for a capture whose order was never created']
+  payment_settled_at timestamptz [note: 'Online, ended unaccepted: when the settlement released the hold, saw the page lapse or refunded the capture']
 
   Indexes {
     (id, restaurant_id) [unique, name: 'uq_online_requests_id_tenant']
@@ -190,6 +217,7 @@ Table online_requests {
     (session_id, restaurant_id) [unique, name: 'uq_online_request_session']
     (restaurant_id, expires_at) [name: 'ix_online_requests_waiting', note: 'WHERE accepted_at IS NULL AND rejected_at IS NULL']
     (restaurant_id, submitted_at) [name: 'ix_online_requests_contact', note: 'WHERE customer_phone IS NOT NULL']
+    (restaurant_id, expires_at) [name: 'ix_online_requests_unsettled', note: 'Partial: WHERE payment_method = ONLINE AND accepted_at IS NULL AND payment_settled_at IS NULL (settlement candidates)']
   }
   Checks {
     `(browser_key IS NULL AND ip_key IS NULL) OR (browser_key IS NOT NULL AND ip_key IS NOT NULL AND browser_key ~ '^[0-9a-f]{64}$' AND ip_key ~ '^[0-9a-f]{64}$')` [name: 'ck_online_request_source']
@@ -201,6 +229,7 @@ Table online_requests {
     `customer_phone IS NULL OR customer_phone ~ '^\+?[0-9]{6,15}$'` [name: 'ck_online_request_phone']
     `fulfillment = 'DELIVERY' OR (delivery_address IS NULL AND delivery_notes IS NULL)` [name: 'ck_online_request_pickup_address']
     `expires_at > submitted_at` [name: 'ck_online_request_expiry']
+    `(payment_method = 'OFFLINE' AND payment_amount_cents IS NULL AND payment_language IS NULL AND checkout_session_id IS NULL AND payment_intent_id IS NULL AND authorized_at IS NULL AND captured_at IS NULL AND payment_settled_at IS NULL) OR (payment_method = 'ONLINE' AND payment_amount_cents IS NOT NULL AND payment_amount_cents BETWEEN 1 AND 9007199254740991 AND payment_language IS NOT NULL AND payment_language IN ('zh', 'it', 'en') AND (fulfillment = 'PICKUP' OR delivery_fee_cents IS NOT NULL) AND ((authorized_at IS NULL AND payment_intent_id IS NULL) OR (authorized_at IS NOT NULL AND payment_intent_id IS NOT NULL AND checkout_session_id IS NOT NULL)) AND ((accepted_at IS NULL AND rejected_at IS NULL) OR authorized_at IS NOT NULL) AND (captured_at IS NULL OR authorized_at IS NOT NULL) AND (accepted_at IS NULL OR captured_at IS NOT NULL) AND (payment_settled_at IS NULL OR (accepted_at IS NULL AND (rejected_at IS NOT NULL OR expires_at <= payment_settled_at))))` [name: 'ck_online_request_payment']
     `requested_pickup_at IS NULL OR (fulfillment = 'PICKUP' AND requested_pickup_at > submitted_at AND (estimated_at IS NULL OR estimated_at = requested_pickup_at))` [name: 'ck_online_request_pickup_time']
     `(delivery_fee_cents IS NULL AND delivery_distance_meters IS NULL) OR (delivery_fee_cents IS NOT NULL AND delivery_distance_meters IS NOT NULL AND fulfillment = 'DELIVERY' AND delivery_fee_cents BETWEEN 0 AND 9007199254740991 AND delivery_distance_meters BETWEEN 1 AND 30000)` [name: 'ck_online_request_delivery_quote']
     `(coupon_code IS NULL AND coupon_percent_off IS NULL) OR (coupon_code IS NOT NULL AND coupon_percent_off IS NOT NULL AND coupon_percent_off BETWEEN 1 AND 50)` [name: 'ck_online_request_coupon']
@@ -212,6 +241,8 @@ Table online_requests {
     One online submission, with no status column: accepted (accepted_at),
     rejected (rejected_at), waiting (neither, now < expires_at) or expired
     (neither, now >= expires_at), always with now from TimeProvider.
+    An online payment awaits its payment until authorized_at and only then
+    waits for staff; the settlement releases or refunds what ended unaccepted.
     Only acceptance creates the session, its single order and the order items,
     copied from lines; expired and rejected requests never do.
     lines.menuItemId is not a foreign key.
@@ -521,12 +552,16 @@ Table dining_sessions {
   close_reason varchar(10)
   reservation_cancel_reason varchar(24) [note: 'Optional customer-facing reason recorded when staff cancel a scheduled pickup before preparation']
   closed_total_cents bigint
+  online_paid_cents bigint [note: 'Online payment: the amount captured on acceptance (the bill total then)']
+  refund_due_cents bigint [note: 'Prepaid, closed: the payment less the final bill (0 or more), refunded by the settlement']
+  refunded_at timestamptz [note: 'When the settlement made the refund; only for a positive refund_due_cents']
 
   Indexes {
     (id, restaurant_id) [unique, name: 'uq_sessions_id_tenant']
     (table_id, status)
     restaurant_id
     (restaurant_id, opened_at) [name: 'ix_dining_sessions_active', note: 'Partial: WHERE status = ACTIVE (bills page, online orders in progress)']
+    (restaurant_id, closed_at) [name: 'ix_dining_sessions_refund_due', note: 'Partial: WHERE refund_due_cents > 0 AND refunded_at IS NULL (refunds still to make)']
   }
 
   Checks {
@@ -541,6 +576,7 @@ Table dining_sessions {
     `(status = 'ACTIVE' AND closed_at IS NULL AND close_reason IS NULL AND closed_total_cents IS NULL) OR (status = 'CLOSED' AND closed_at IS NOT NULL AND close_reason IS NOT NULL AND closed_total_cents IS NOT NULL AND join_code_ciphertext IS NULL)` [name: 'ck_session_lifecycle']
     `closed_total_cents IS NULL OR closed_total_cents >= 0` [name: 'ck_session_closed_total']
     `closed_at IS NULL OR closed_at >= opened_at` [name: 'ck_session_close_time']
+    `(online_paid_cents IS NULL AND refund_due_cents IS NULL AND refunded_at IS NULL) OR (online_paid_cents IS NOT NULL AND channel <> 'DINE_IN' AND online_paid_cents BETWEEN 1 AND 9007199254740991 AND ((status = 'ACTIVE' AND refund_due_cents IS NULL) OR (status = 'CLOSED' AND refund_due_cents IS NOT NULL AND refund_due_cents BETWEEN 0 AND online_paid_cents)) AND (refunded_at IS NULL OR (refund_due_cents IS NOT NULL AND refund_due_cents > 0 AND closed_at IS NOT NULL AND refunded_at >= closed_at)))` [name: 'ck_session_online_payment']
   }
 
   Note: '''
@@ -658,6 +694,7 @@ Ref: online_counters.restaurant_id > restaurants.id [delete: cascade]
 Ref: online_requests.restaurant_id > restaurants.id [delete: cascade]
 Ref: online_coupons.restaurant_id > restaurants.id [delete: cascade]
 Ref: delivery_tiers.restaurant_id > restaurants.id [delete: cascade]
+Ref: stripe_accounts.restaurant_id - restaurants.id [delete: cascade]
 Ref: push_subscriptions.restaurant_id > restaurants.id [delete: cascade]
 Ref: restaurant_tables.restaurant_id > restaurants.id [delete: cascade]
 Ref: menu_categories.restaurant_id > restaurants.id [delete: cascade]
@@ -691,6 +728,7 @@ TableGroup platform_and_accounts {
   platform_push_subscriptions
   online_hours
   delivery_tiers
+  stripe_accounts
 }
 
 TableGroup tables_and_menu {

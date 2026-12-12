@@ -133,6 +133,8 @@ export function useOnlineOrders(account: CurrentAccount) {
           "DELIVERY_FEE_CHANGED",
           "DELIVERY_TOTAL_TOO_LARGE",
           "ONLINE_PICKUP_PREP_TIME_UNAVAILABLE",
+          // Nothing was accepted: the request still waits, and a retry cannot charge twice.
+          "ONLINE_PAYMENT_CAPTURE_FAILED",
         ].includes(e.code)
       )
         setNotice({

@@ -8,6 +8,7 @@ using TavoloFlow.Api.Common;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Online;
+using TavoloFlow.Api.Payments;
 
 namespace TavoloFlow.Api.Platform;
 
@@ -97,11 +98,15 @@ public sealed class RestaurantAdministration(
             .OrderBy(u => u.Role)
             .ToArrayAsync(ct);
         var summary = (await subscriptions.SummariesAsync([restaurant], ct))[id];
+        var stripeAccount = await db
+            .StripeAccounts.AsNoTracking()
+            .SingleOrDefaultAsync(a => a.RestaurantId == id, ct);
         await transaction.CommitAsync(ct);
         return new(
             RestaurantSummary.From(restaurant) with
             {
                 Subscription = summary,
+                Stripe = stripeAccount is null ? null : StripeConnectionSummary.From(stripeAccount),
             },
             users.Select(ManagedAccount.From).ToArray()
         );
@@ -301,10 +306,10 @@ public sealed class RestaurantAdministration(
             ct
         );
 
-    // A request still waiting for staff, or an accepted online order not yet closed. Expired requests
-    // never count, so they cannot keep online ordering on forever.
+    // A request still waiting for staff or for the customer's online payment, or an accepted online order
+    // not yet closed. Expired requests never count, so they cannot keep online ordering on forever.
     private async Task<bool> HasOpenOnlineAsync(Guid id, CancellationToken ct) =>
-        await db.OnlineRequests.Waiting(id, clock.GetUtcNow().UtcDateTime).AnyAsync(ct)
+        await db.OnlineRequests.Undecided(id, clock.GetUtcNow().UtcDateTime).AnyAsync(ct)
         || await db.DiningSessions.AnyAsync(
             s =>
                 s.RestaurantId == id
@@ -426,31 +431,31 @@ public sealed class RestaurantAdministration(
         );
     }
 
-    // One conditional DELETE, so a concurrent reactivation cannot slip between the status check and the delete.
+    // The restaurant UPDATE lock holds off a reactivation (status writes take it too) and any new pending
+    // payment (a payment page is stored under its SHARE lock; submissions and acceptances refuse a
+    // suspended restaurant) between the checks and the delete. Pending payments would lose the Stripe
+    // connection the settlement needs to release or refund them, so they refuse the deletion.
     // PostgreSQL cascades the whole tenant graph and waits for store transactions holding its rows. Kitchen work
     // may still run while suspended and could deadlock with the cascade; PostgreSQL then aborts one side, and
     // an aborted delete is an unknown result the browser recovers by GET.
     public async Task DeleteAsync(Guid id, Guid actor, CancellationToken ct)
     {
-        var name =
-            await db.Restaurants.Where(r => r.Id == id).Select(r => r.Name).SingleOrDefaultAsync(ct)
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var restaurant =
+            await RowLocks.RestaurantAsync(db, id, RowLock.Update, ct)
             ?? throw AdministrationErrors.RestaurantNotFound();
-        if (
-            await db
-                .Restaurants.Where(r =>
-                    r.Id == id && r.ServiceStatus == RestaurantServiceStatus.Suspended
-                )
-                .ExecuteDeleteAsync(ct) == 0
-        )
-            throw await db.Restaurants.AnyAsync(r => r.Id == id, ct)
-                ? AdministrationErrors.NotSuspended()
-                : AdministrationErrors.RestaurantNotFound();
+        if (restaurant.ServiceStatus != RestaurantServiceStatus.Suspended)
+            throw AdministrationErrors.NotSuspended();
+        if (await PendingPayments.FirstAsync(db, id, ct) is not null)
+            throw PaymentErrors.PaymentsPending();
+        await db.Restaurants.Where(r => r.Id == id).ExecuteDeleteAsync(ct);
+        await transaction.CommitAsync(ct);
         // The data is gone, so this line is the only remaining trace of the restaurant.
         logger.LogInformation(
             "Platform {ActorId} deleted restaurant {RestaurantId} ({RestaurantName}).",
             actor,
             id,
-            name
+            restaurant.Name
         );
     }
 

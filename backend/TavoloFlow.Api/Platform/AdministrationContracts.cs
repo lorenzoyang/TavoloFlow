@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using TavoloFlow.Api.Accounts;
 using TavoloFlow.Api.Common;
 using TavoloFlow.Api.Entities;
+using TavoloFlow.Api.Payments;
 
 namespace TavoloFlow.Api.Platform;
 
@@ -91,7 +92,9 @@ public sealed record RestaurantSummary(
     string Theme,
     RestaurantServices Services,
     string? Slug,
-    SubscriptionSummary? Subscription = null
+    SubscriptionSummary? Subscription = null,
+    // Filled only by the detail read; null there means no Stripe account is connected.
+    StripeConnectionSummary? Stripe = null
 )
 {
     public static RestaurantSummary From(Restaurant restaurant) =>

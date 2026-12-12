@@ -63,11 +63,11 @@ Three containers run on the VPS, defined in [`deploy/compose.yaml`](../../deploy
 
 And four volumes, which survive every update or recreation of the containers:
 
-| Volume                       | Contents                                                                                                                  |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `postgres_data`              | the database data                                                                                                         |
-| `protection_keys`            | the Data Protection keys, which encrypt login cookies and table codes (see the [development notes](development-notes.md)) |
-| `caddy_data`, `caddy_config` | the HTTPS certificate and Caddy's state                                                                                   |
+| Volume                       | Contents                                                                                                                               |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `postgres_data`              | the database data                                                                                                                      |
+| `protection_keys`            | the Data Protection keys, which encrypt login cookies, table codes and Stripe keys (see the [development notes](development-notes.md)) |
+| `caddy_data`, `caddy_config` | the HTTPS certificate and Caddy's state                                                                                                |
 
 Some choices that matter:
 
@@ -110,6 +110,7 @@ On the server, everything that isn't in the volumes lives in `/opt/tavoloflow`. 
 | Domain         | a domain whose DNS you manage; you will use a subdomain                                          | `qiaotavoloflow.it` at OVHcloud                                      |
 | DNS            | any provider that lets you create an `A` record                                                  | Cloudflare, free plan                                                |
 | Build computer | Linux, or Windows with WSL2 + Docker Desktop; Git and Bash                                       | Windows 11, WSL2 Ubuntu, Docker Desktop                              |
+| Stripe         | optional: each restaurant's own Stripe account for online payment, opened by the restaurant      | a Stripe sandbox for testing                                         |
 | Email          | a real address, for the HTTPS certificate notices                                                |                                                                      |
 
 The VPS must be AMD64 because the script builds the images only for `linux/amd64`: no ARM. The build computer, instead, can be whatever you like, as long as it has Docker; on a Mac with Apple Silicon the build would have to go through emulation and get slower, but I haven't tried it.
@@ -597,12 +598,13 @@ It asks for a username and password (6–128 characters; nothing shows while you
 
 #### The entrances
 
-| Who                                   | Address                                                                   |
-| ------------------------------------- | ------------------------------------------------------------------------- |
-| Platform administrator                | `https://app.example.com/platform/login`                                  |
-| Owner and staff                       | `https://app.example.com/staff/login`                                     |
-| Table guest, with QR service          | `https://app.example.com/q/{token}`, from the table QR                    |
-| Online customer, with online ordering | `https://app.example.com/r/{slug}`; after submitting, follow `/o/{token}` |
+| Who                                   | Address                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------- |
+| Platform administrator                | `https://app.example.com/platform/login`                                              |
+| Owner and staff                       | `https://app.example.com/staff/login`                                                 |
+| Table guest, with QR service          | `https://app.example.com/q/{token}`, from the table QR                                |
+| Online customer, with online ordering | `https://app.example.com/r/{slug}`; after submitting, follow `/o/{token}`             |
+| Stripe, payment webhook               | `https://app.example.com/api/webhooks/stripe/{id}`, created when the key is connected |
 
 #### The first restaurant
 
@@ -625,6 +627,7 @@ It asks for a username and password (6–128 characters; nothing shows while you
 3. Open the link on another phone, add dishes and go to order confirmation. With Turnstile enabled, check that the widget appears: submission must stay disabled until verification completes. Simply browsing the menu, opening the privacy page or checking order status must not load the widget.
 4. Submit a pickup order. Accept it with an estimated time on `/staff/online`, then check Kitchen, Pass, owner bill closure and the customer status page `/o/{token}`. Healthy containers and successful deployment preflight do not replace this test on the real domain with real keys.
 5. If the restaurant delivers, the owner opens the "Delivery" card in "Online ordering settings", pastes the coordinates from Google Maps, checks them with the map link, sets the bands and optional minimum, turns on "Offer delivery", and taps "Save delivery". Start a delivery order from a fresh customer page. If you use Geoapify, tap "Calculate delivery fee" and check the fee before submitting. Accept the order and verify it keeps the quoted fee. If the restaurant needs to confirm the fee, pick a band on acceptance and verify the fee on the customer’s page.
+6. If the restaurant wants online payment, it needs its own Stripe account, opened with its own VAT number. With the owner at the Stripe Dashboard, open "Online payment" → "Connect" on the restaurant's page and follow the steps shown together: a restricted key with Write on Checkout Sessions, Payment Intents, Charges and Refunds and Webhook Endpoints, pasted into the field right away, never through chat or email. Start with an `rk_test_` key from the restaurant's sandbox: the section must show "Connected · test mode" and, for the webhook, "Created in Stripe". The owner then chooses the "Payment" in "Online ordering settings". With Stripe's test cards (4242 4242 4242 4242; 4000 0025 0000 3155 for 3D Secure) try an order paid and accepted, one rejected (the hold is released within about a minute) and one closed after cancelling a dish (the refund goes out by itself). Once every test order has ended and 35 minutes have passed since the last submission, tap "Change key" and paste the `rk_live_` key: while payments are still to be settled the server accepts only a key from the same account, and the sandbox is a different account. Tell the owner that disputes (chargebacks) are handled in the Stripe Dashboard, where they can also turn on email receipts.
 
 Online-only restaurants skip the table and Floor steps. Platform administrators cannot close bills for owners. Test orders stay in history: use a clearly marked test restaurant and do not delete rows manually with SQL.
 
@@ -789,6 +792,14 @@ No new variables are needed: the administrator area's lock-screen renewal remind
 
 Do not roll back to an earlier version with `--schema-compatible`: the migration renames some columns, and the old code can no longer find them. If you need to go back, restore the backup while the restaurant is closed, or fix and release a new version.
 
+#### First upgrade with online payment
+
+The `upgrade.sh` summary lists four migrations: `StripeConnection`, `OnlinePaymentCheckout`, `OnlinePaymentCapture` and `OnlinePaymentSettlement`. They add the `stripe_accounts` table, nullable columns, constraints and indexes without changing data: every restaurant starts at "In person only" and every saved request and bill stays paid in person. Download a backup before installing anyway.
+
+No new variables are needed. The production Compose passes `Stripe__PublicOrigin` to the API as `https://${DOMAIN}`, the address Stripe sends webhooks to and customers return to after paying. Stripe keys are not in `.env`: each restaurant has its own, which you paste on the restaurant's page (step 6 of online ordering in [The first restaurant](#the-first-restaurant)) and the server encrypts with the Data Protection keys. After upgrading, reload the staff and administrator pages. Before giving a restaurant an `rk_live_` key, do the test round with an `rk_test_` key on the real domain.
+
+Before rolling back to an earlier version with `--schema-compatible`, disconnect Stripe ("Disconnect" on the restaurant's page) in every restaurant that connected it. The old version neither releases nor refunds, and it would show staff the requests still awaiting payment. Disconnecting succeeds only when no payment is left to settle, and puts the restaurant back to "In person only". So that no new ones arrive meanwhile, the owner first chooses "In person only"; an abandoned payment page blocks disconnecting until 35 minutes after submission.
+
 #### Manual procedure
 
 These are the same steps that the two scripts of [Releasing with the scripts](releasing.md) run for you.
@@ -909,9 +920,17 @@ sudo bash /opt/tavoloflow/tf.sh logs --tail 100 api
 
 Then repeat the real order test above. This procedure is for installations already running a version with Turnstile; it does not replace the first upgrade installation.
 
+#### Common online payment problems
+
+| Symptom | Checks and action |
+| --- | --- |
+| On the restaurant's page, "Online payment" says Stripe refused the key | The key was deleted or lost permissions in the Stripe Dashboard. Create a new restricted key in the same account with the four Write permissions and use it with "Change key". Until then customers cannot pay online, and releases and refunds wait. |
+| The customer paid, but staff do not see the order | It usually appears when the customer returns to the order page. In the Stripe Dashboard open Developers → Webhooks, the endpoint `https://app.example.com/api/webhooks/stripe/...` and its attempts: a 400 means a rejected signature (use "Change key", which recreates the webhook), a 5xx or network error an API problem. Then check `sudo bash /opt/tavoloflow/tf.sh logs --since 1h api \| grep -i stripe`: the logs only name the operation, the restaurant and the HTTP status, never keys or amounts. If the order never shows, the server releases the hold by itself when the payment page expires (35 minutes after submission). |
+| "Disconnect" or deleting the restaurant says payments are still to be settled | This is on purpose: the server still needs the key to release or refund. Wait until waiting requests are decided or expired (up to 35 minutes for an abandoned payment page), the owner closes the open bills paid online and the refunds go out (within about a minute), then try again. Meanwhile the owner can choose "In person only" so no new ones arrive. |
+
 #### Rolling back to the previous version
 
-For a rollback across these migrations, follow the checks for [scheduled pickup and free delivery](#first-upgrade-with-scheduled-pickup-and-free-delivery). The [monthly subscriptions](#first-upgrade-with-monthly-subscriptions) migration does not allow going back to an earlier version.
+For a rollback across these migrations, follow the checks for [scheduled pickup and free delivery](#first-upgrade-with-scheduled-pickup-and-free-delivery) and for [online payment](#first-upgrade-with-online-payment). The [monthly subscriptions](#first-upgrade-with-monthly-subscriptions) migration does not allow going back to an earlier version.
 
 ```bash
 sudo cat /opt/tavoloflow/state/current
@@ -948,7 +967,7 @@ tavoloflow-20261027T023000Z-12345.tar.gz    UTC time and process number
 - **Restore keys and verification settings too.** `keys.tar.gz` holds Data Protection keys; `production.env` holds the VAPID notification key and Turnstile settings. Keep the original VAPID key to preserve notification subscriptions; do not generate another during recovery. Older backups may lack Turnstile settings: add them before installing a new version with verification, rather than assuming a restored `.env` needs no checks. The Cloudflare widget and hostname settings in its dashboard are not part of this backup.
 
 - **`pg_dump` reads everything from a single snapshot:** even if an order arrives while it works, the file is consistent, as if photographed in a single instant.
-- **The keys always go with the database.** Login cookies and table codes are encrypted with those keys: with the database but without the keys, every device has to sign in again and the codes of open tables become unreadable.
+- **The keys always go with the database.** Login cookies and table codes are encrypted with those keys: with the database but without the keys, every device has to sign in again and the codes of open tables become unreadable. The same goes for the restaurants' Stripe keys: without the Data Protection keys each must be reconnected with "Change key", and while payments are still to be settled only with a key from the same account.
 - **Not included** are the Docker images and the frontend (they are in the packages on your computer), and the certificate (on a new server Caddy requests another one). Dish photos are included in `database.dump`, because they are stored in the database.
 - **It contains passwords and keys:** never in a public folder, never in Git.
 - The backup is first written to a `.part` file and renamed only at the end: a half-written backup never remains. It uses the same lock as release and rollback: if it finds a release in progress, it exits with an error.
@@ -1107,7 +1126,7 @@ If the server is lost, rebuild everything on a new VPS starting from a downloade
      /root/tavoloflow-restore/production.env /opt/tavoloflow/.env
    ```
 
-   If restoring a version with Turnstile, first use `sudo nano /opt/tavoloflow/.env` on the VPS to check the switch and both keys. If an older backup lacks them, follow the [first upgrade steps](#first-upgrade-to-a-version-with-turnstile). When keeping the original application domain, a changed VPS IP does not require recreating Cloudflare’s hostname settings. If changing the application domain, also update the widget’s allowed hostname, `DOMAIN` and the build-time `PUBLIC_ORIGIN`.
+   If restoring a version with Turnstile, first use `sudo nano /opt/tavoloflow/.env` on the VPS to check the switch and both keys. If an older backup lacks them, follow the [first upgrade steps](#first-upgrade-to-a-version-with-turnstile). When keeping the original application domain, a changed VPS IP does not require recreating Cloudflare’s hostname settings. If changing the application domain, also update the widget’s allowed hostname, `DOMAIN` and the build-time `PUBLIC_ORIGIN`. For each restaurant with online payment, after step 7 use "Change key" with a key from the same Stripe account: it creates the webhook on the new domain and deletes the old one.
 
 4. Run `install-release.sh` as in step 5. It creates an empty database and new keys, which you are about to replace. **Don't create the administrator and don't create restaurants.** The DNS still points to the old address, so it's normal that Caddy doesn't get the certificate.
 5. Replace database and keys with those from the backup:
@@ -1212,6 +1231,7 @@ Before opening to the public, and after every server change:
 - [ ] After recovery or upgrade, VAPID is preserved and staff devices are reloaded; notifications have been tested on the original domain.
 - [ ] The Turnstile switch is explicitly configured; when enabled, real keys from the same Managed widget allow the actual application domain and Pre-clearance is off. After reloading the customer page, real order verification passes; submission without verification is blocked and existing orders remain queryable.
 - [ ] If you use automatic delivery quotes, the key is restricted to the VPS’s public outgoing IP. In a fresh customer page, use "Calculate delivery fee" to verify the fee for an address in the area, submit the order, and check that acceptance keeps the fee.
+- [ ] If a restaurant uses online payment, it first ran a full round with an `rk_test_` key on the real domain (paid and accepted, rejected, refund at closure) and moved to the `rk_live_` key only afterwards; its page shows the webhook as "Created in Stripe".
 - [ ] The backup’s `production.env` includes current verification settings; any missing variables have been checked and added when restoring a new version from an older backup.
 - [ ] After a VPS reboot the app comes back by itself, with data and logins intact.
 - [ ] The nightly backup is enabled, a backup has been downloaded and successfully restored into a temporary database.

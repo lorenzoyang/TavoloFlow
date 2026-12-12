@@ -123,6 +123,7 @@ La demo è un progetto Compose a parte, [`demo/compose.yaml`](../../demo/compose
 - **Le regole sono quelle della produzione.** Le migrazioni le applica un passo esplicito, non l'API all'avvio. La rete `database` è `internal`, e la porta di `web` è pubblicata solo su `127.0.0.1`: dalla rete locale la demo non si raggiunge. La differenza principale è che l'API gira in ambiente Development, l'unico in cui `--seed-demo` funziona.
 - **I dati si importano una volta sola.** Se nel database c'è già un ristorante o un amministratore, `--seed-demo` non fa niente e lo scrive nel log: non sovrascrive mai le tue modifiche. Importa tutto in un'unica transazione, e le foto passano dalla stessa elaborazione degli upload veri (`MenuImages`).
 - **I QR usano l'indirizzo che hai aperto.** Il frontend della demo è compilato con `VITE_PUBLIC_BASE_URL` vuoto, quindi i link dei QR prendono l'origine corrente del browser, porta compresa.
+- **Il pagamento online è spento, ma si può provare.** Nessun ristorante della demo ha Stripe collegato. La demo passa all’API `Stripe__PublicOrigin=http://127.0.0.1:8080`, l’indirizzo a cui Stripe riporta il cliente dopo aver pagato, quindi funziona solo con la porta predefinita 8080. Su HTTP non si crea nessun webhook: il blocco si registra quando il cliente torna alla pagina dell’ordine (vedi «Provare il pagamento online (sandbox Stripe)»).
 
 ### Gestirla
 
@@ -355,6 +356,36 @@ Per spegnere di nuovo il preventivo, togli la chiave e riavvia l’API:
 dotnet user-secrets remove 'Geoapify:ApiKey' --project backend/TavoloFlow.Api
 ```
 
+### Provare il pagamento online (sandbox Stripe)
+
+Il pagamento online usa l’account Stripe di ogni ristorante. In locale basta un account Stripe gratuito: la sua **sandbox** non muove soldi veri. Nella dashboard della sandbox apri **Developers → API keys → Create restricted key**, imposta Write su Checkout Sessions, Payment Intents, Charges and Refunds e Webhook Endpoints e lascia None per il resto. La chiave inizia con `rk_test_`.
+
+Come amministratore, nella pagina del ristorante di sviluppo apri **«Pagamento online» → «Collega»** e incolla la chiave. La sezione mostra «Collegato · modalità test» e, per il webhook, «Non creato»: è normale, perché Stripe non può raggiungere `localhost`. Il ristorante deve avere gli ordini online attivi, come in «Provare gli ordini online». Poi, come titolare, in **Impostazioni ordini online → Pagamento** scegli **«Entrambi»** e tocca **«Salva pagamento»**.
+
+Nella pagina cliente, alla cassa scegli **«Paga online»** e tocca **«Paga …»**. Sulla pagina di Stripe usa la carta di test `4242 4242 4242 4242`, oppure `4000 0025 0000 3155` per provare 3D Secure, con una scadenza futura e un CVC qualsiasi; Stripe chiede anche email e nome. Tornato alla pagina dell’ordine, il browser chiede al server di controllare il pagamento, e il server registra il blocco: per questo il giro funziona anche senza webhook. Lo staff vede l’ordine con l’etichetta «Pagato» e, accettandolo, addebita l’importo. Un ordine rifiutato si sblocca entro circa un minuto; uno chiuso dopo aver annullato un piatto rimborsa quel piatto.
+
+Per provare anche il webhook serve la [Stripe CLI](https://docs.stripe.com/stripe-cli). Dopo `stripe login`, una volta sola:
+
+```bash
+dotnet user-secrets set 'Stripe:DevelopmentWebhookSecret' "$(stripe listen --print-secret)" --project backend/TavoloFlow.Api
+```
+
+Poi, accanto all’API avviata con il profilo `http`, inoltra gli eventi al ristorante; il suo ID è nell’indirizzo della sua pagina nell’area amministratore:
+
+```bash
+stripe listen --events checkout.session.completed --forward-to http://localhost:5093/api/webhooks/stripe/ID_DEL_RISTORANTE
+```
+
+Ora, se paghi e chiudi la scheda senza tornare alla pagina dell’ordine, l’ordine compare lo stesso allo staff dopo qualche secondo. Il segreto della CLI resta uguale tra un avvio e l’altro; l’API lo usa solo in Development e solo per i ristoranti senza un webhook salvato.
+
+I test di integrazione non chiamano Stripe: un servizio simulato prende il suo posto. Per eseguire solo quelli del pagamento:
+
+```bash
+dotnet test TavoloFlow.slnx --filter 'FullyQualifiedName~Stripe|FullyQualifiedName~Payment'
+```
+
+Per finire, concludi o lascia scadere gli ordini di prova e tocca **«Scollega»**: finché resta un pagamento da concludere lo scollegamento viene rifiutato, e una pagina di pagamento abbandonata conta fino a 35 minuti dopo l’invio. I blocchi rimasti in una sandbox scadono da soli dopo sette giorni.
+
 ## Parte 3: test e controlli
 
 ### Backend
@@ -489,6 +520,8 @@ Un indirizzo come `http://192.168.1.36:5173` non è HTTPS, quindi per il browser
 
 Tutto il resto funziona. Per esempio, gli ID degli ordini sono generati con `crypto.getRandomValues` proprio perché, a differenza di `crypto.randomUUID`, funziona anche senza HTTPS ([`lib/ids.ts`](../../frontend/src/lib/ids.ts)).
 
+Il pagamento online invece funziona, con un’accortezza: dopo il pagamento Stripe riporta il cliente a `Stripe:PublicOrigin`, che in sviluppo è `http://localhost:5173` e sul telefono non esiste. Per pagare dal telefono avvia l’API con il tuo IP, per esempio `Stripe__PublicOrigin=http://192.168.1.36:5173 dotnet run --project backend/TavoloFlow.Api --launch-profile http`: Stripe accetta anche un indirizzo HTTP della rete locale.
+
 Per provare la PWA su un telefono Android c'è un trucco: con il debug USB e il port forwarding di `chrome://inspect`, il telefono apre `localhost:4173` della build di preview, e `localhost` conta come contesto sicuro (vedi [`pwa.md`](../reference/pwa.md)). Così si provano anche le notifiche push a telefono bloccato, con la chiave configurata come in «Cose utili». Per l'iPhone, che le notifiche le offre solo all'app aggiunta alla schermata Home, e per la prova finale serve l'HTTPS vero del [self-hosting](self-hosting.md).
 
 ### Pulizia
@@ -524,6 +557,7 @@ Remove-NetFirewallRule -DisplayName "TavoloFlow Dev 5173"
 | L’API segnala una configurazione Turnstile errata, o la verifica di test fallisce sempre | Controlla che le chiavi di test corrispondano ai tipi della tabella ufficiale e che l’ambiente sia Development. Le chiavi vere richiedono anche `Turnstile__Hostname`, uguale all’hostname del browser e a quello autorizzato nel pannello. |
 | Il widget non si carica, o l’invio segnala verifica non disponibile | Browser e API devono raggiungere Cloudflare: controlla rete ed estensioni che bloccano le richieste. Per un ordine sconosciuto fai prima la GET senza cancellare l’intento originale. Per la produzione vedi la guida di self-hosting. |
 | Alla cassa la consegna mostra sempre il listino invece del costo | Controlla la chiave `Geoapify:ApiKey` nei segreti locali (poi riavvia l’API), la posizione e le fasce del ristorante, e che l’indirizzo abbia il civico. Se Geoapify risponde con un errore, i log dell’API riportano lo stato HTTP. |
+| Pagato con la carta di test, ma lo staff non vede l’ordine | Torna alla pagina dell’ordine: controlla il pagamento da sola. Per non doverci tornare, avvia `stripe listen` come in «Provare il pagamento online (sandbox Stripe)». Se in «Pagamento» le scelte online sono disattivate, la piattaforma non ha ancora collegato Stripe. |
 | La pagina degli ordini online fa solo guardare il menu                       | lo stato in «Impostazioni ordini online» dice perché: manca il telefono o gli orari, pausa, fuori orario o troppi ordini in attesa; gli orari seguono il fuso del ristorante                                                                          |
 | I QR contengono `localhost`                                                  | `VITE_PUBLIC_BASE_URL` in `frontend/.env.local`, poi ricarica la pagina (Vite si riavvia da solo)                                                                                                                                                     |
 | Il telefono non apre la pagina                                               | stessa rete Wi-Fi e Vite avviato con `--host 0.0.0.0`; su Linux e macOS il firewall del sistema; su WSL profilo di rete privato, regola del firewall e IP di WSL ancora uguale a quello del port forwarding (`netsh interface portproxy show v4tov4`) |

@@ -123,6 +123,7 @@ The demo is a separate Compose project, [`demo/compose.yaml`](../../demo/compose
 - **The rules are the production ones.** Migrations are applied by an explicit step, not by the API at startup. The `database` network is `internal`, and the `web` port is published only on `127.0.0.1`: the demo can't be reached from the local network. The main difference is that the API runs in the Development environment, the only one where `--seed-demo` works.
 - **The data is imported only once.** If the database already has a restaurant or an administrator, `--seed-demo` does nothing and says so in the log: it never overwrites your changes. It imports everything in a single transaction, and the photos go through the same processing as real uploads (`MenuImages`).
 - **The QR codes use the address you opened.** The demo frontend is built with an empty `VITE_PUBLIC_BASE_URL`, so the QR links take the browser's current origin, port included.
+- **Online payment is off, but you can try it.** No demo restaurant has Stripe connected. The demo passes `Stripe__PublicOrigin=http://127.0.0.1:8080` to the API, the address Stripe sends customers back to after paying, so it only works with the default port 8080. Over HTTP no webhook is created: the hold is recorded when the customer returns to the order page (see "Trying online payment (Stripe sandbox)").
 
 ### Managing it
 
@@ -355,6 +356,36 @@ To turn quotes off again, remove the key and restart the API:
 dotnet user-secrets remove 'Geoapify:ApiKey' --project backend/TavoloFlow.Api
 ```
 
+### Trying online payment (Stripe sandbox)
+
+Online payment uses each restaurant's own Stripe account. Locally a free Stripe account is enough: its **sandbox** moves no real money. In the sandbox Dashboard open **Developers → API keys → Create restricted key**, set Checkout Sessions, Payment Intents, Charges and Refunds and Webhook Endpoints to Write and leave the rest at None. The key starts with `rk_test_`.
+
+As the administrator, on the development restaurant's page open **"Online payment" → "Connect"** and paste the key. The section shows "Connected · test mode" and, for the webhook, "Not created": that is expected, because Stripe cannot reach `localhost`. The restaurant needs online ordering on, as in "Trying online ordering". Then, as the owner, in **Online ordering settings → Payment** choose **"Both"** and tap **"Save payment"**.
+
+On the customer page, at checkout choose **"Pay online"** and tap **"Pay …"**. On Stripe's page use the test card `4242 4242 4242 4242`, or `4000 0025 0000 3155` to try 3D Secure, with any future expiry and any CVC; Stripe also asks for an email and a name. Back on the order page, the browser asks the server to check the payment, and the server records the hold: that is why the round works without a webhook too. Staff see the order with the "Paid" badge and charge it by accepting. A rejected order is released within about a minute; one closed after cancelling a dish refunds that dish.
+
+To try the webhook as well you need the [Stripe CLI](https://docs.stripe.com/stripe-cli). After `stripe login`, once:
+
+```bash
+dotnet user-secrets set 'Stripe:DevelopmentWebhookSecret' "$(stripe listen --print-secret)" --project backend/TavoloFlow.Api
+```
+
+Then, next to the API started with the `http` profile, forward the events to the restaurant; its ID is in the address of its page in the administrator area:
+
+```bash
+stripe listen --events checkout.session.completed --forward-to http://localhost:5093/api/webhooks/stripe/RESTAURANT_ID
+```
+
+Now, if you pay and close the tab without returning to the order page, the order still appears to staff after a few seconds. The CLI's secret stays the same from one run to the next; the API uses it only in Development and only for restaurants without a stored webhook.
+
+The integration tests never call Stripe: a fake service takes its place. To run only the payment ones:
+
+```bash
+dotnet test TavoloFlow.slnx --filter 'FullyQualifiedName~Stripe|FullyQualifiedName~Payment'
+```
+
+To finish, end or let the test orders expire and tap **"Disconnect"**: while a payment is left to settle, disconnecting is refused, and an abandoned payment page counts until 35 minutes after submission. Holds left in a sandbox expire on their own after seven days.
+
 ## Part 3: tests and checks
 
 ### Backend
@@ -489,6 +520,8 @@ An address like `http://192.168.1.36:5173` is not HTTPS, so to the phone's brows
 
 Everything else works. For example, order IDs are generated with `crypto.getRandomValues` precisely because, unlike `crypto.randomUUID`, it also works without HTTPS ([`lib/ids.ts`](../../frontend/src/lib/ids.ts)).
 
+Online payment does work, with one catch: after paying, Stripe sends the customer back to `Stripe:PublicOrigin`, which in development is `http://localhost:5173` and does not exist on the phone. To pay from the phone, start the API with your IP, for example `Stripe__PublicOrigin=http://192.168.1.36:5173 dotnet run --project backend/TavoloFlow.Api --launch-profile http`: Stripe also accepts a plain HTTP address on the local network.
+
 To try the PWA on an Android phone there is a trick: with USB debugging and the port forwarding of `chrome://inspect`, the phone opens `localhost:4173` of the preview build, and `localhost` counts as a secure context (see [`pwa.md`](../reference/pwa.md)). That way you can also try push notifications with the phone locked, with the key configured as in "Useful things". For iPhone, which offers notifications only to the app added to the Home Screen, and for the final test, you need the real HTTPS of [self-hosting](self-hosting.md).
 
 ### Cleanup
@@ -520,6 +553,7 @@ Remove-NetFirewallRule -DisplayName "TavoloFlow Dev 5173"
 | Floor shows "The restaurant's service isn't active yet or is suspended" | the restaurant is suspended: the administrator activates it with "Activate service"                                                                                                                                                        |
 | No "Online" tab, and Home has no "Online ordering settings"             | the restaurant doesn't have online ordering: the administrator sets the link and then turns on "Online ordering" in Features (see "Trying online ordering")                                                                                |
 | At checkout delivery always shows the price list instead of the fee | Check the `Geoapify:ApiKey` key in the local secrets (then restart the API), the restaurant's location and bands, and that the address has a house number. If Geoapify answers with an error, the API logs show the HTTP status. |
+| Paid with the test card, but staff do not see the order | Go back to the order page: it checks the payment by itself. To avoid going back, run `stripe listen` as in "Trying online payment (Stripe sandbox)". If the online choices are disabled in "Payment", the platform has not connected Stripe yet. |
 | The online ordering page only lets customers browse the menu            | the status in Online ordering settings says why: phone or hours missing, paused, outside hours or too many waiting orders; hours follow the restaurant's time zone                                                                         |
 | Verification enabled, but no widget at confirmation | Check that settings reach the API process as `Turnstile__*`, rather than only being written to the root `.env` or frontend settings. Restart the API and reload the customer page. Development and Demo disable verification by default. |
 | API reports invalid Turnstile configuration, or test verification keeps failing | Check that test keys match the intended types in the official table and that the environment is Development. Real keys also require `Turnstile__Hostname` matching the browser’s hostname and dashboard settings. |
