@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import { Copy, Plus, X } from "lucide-react";
 import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
@@ -19,11 +19,26 @@ import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
 import { saveOnlineHours } from "./api";
 import { onlineMessages } from "./messages";
-import { copyDay, sameHours, WEEKDAYS, weekDraft, weekHours, type WeekDraft } from "./state";
+import {
+  copyDay,
+  formatMinute,
+  hourRuns,
+  sameHours,
+  WEEKDAYS,
+  weekDraft,
+  weekHours,
+  type OnlineHour,
+  type WeekDraft,
+} from "./state";
 import type { SettingsCardProps } from "./settings-card";
+import { useCardEditor } from "./useCardEditor";
 
+// OWNER: the week of hours. Folded, the card shows a summary; the form opens from its edit button
+// and folds again after a save or Cancel.
 export function HoursSettingsCard({ settings, busy, send, feedback, edited }: SettingsCardProps) {
-  const m = onlineMessages[useStaffLanguage()];
+  const language = useStaffLanguage();
+  const m = onlineMessages[language];
+  const { editing, headingRef, editRef, open, close } = useCardEditor(edited);
   const [draft, setDraft] = useState<WeekDraft | null>(null);
   const [error, setError] = useState("");
   const week = draft ?? weekDraft(settings.hours);
@@ -48,15 +63,41 @@ export function HoursSettingsCard({ settings, busy, send, feedback, edited }: Se
     setError("");
     send(
       (signal) => saveOnlineHours(parsed.hours, signal),
-      () => setDraft(null),
+      () => {
+        setDraft(null);
+        close();
+      },
     );
   }
+  function cancel() {
+    setDraft(null);
+    setError("");
+    close();
+  }
+  const heading = (
+    <h2 ref={headingRef} tabIndex={-1} className="font-semibold outline-none">
+      {m.hoursTitle}
+    </h2>
+  );
+  if (!editing)
+    return (
+      <Card>
+        <CardContent className="space-y-4">
+          {heading}
+          <HoursSummary hours={settings.hours} />
+          {feedback}
+          <Button ref={editRef} variant="outline" onClick={open}>
+            {settings.hours.length ? m.editHours : m.setUpHours}
+          </Button>
+        </CardContent>
+      </Card>
+    );
   return (
     <Card>
       <CardContent>
         <form className="space-y-4" onSubmit={save} noValidate>
           <div className="space-y-1">
-            <h2 className="font-semibold">{m.hoursTitle}</h2>
+            {heading}
             <p className="text-sm leading-6 text-muted-foreground">{m.hoursHint}</p>
           </div>
           <div className="divide-y">
@@ -187,19 +228,9 @@ export function HoursSettingsCard({ settings, busy, send, feedback, edited }: Se
             <Button type="submit" disabled={busy || unchanged}>
               {m.saveHours}
             </Button>
-            {draft !== null && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  setDraft(null);
-                  setError("");
-                }}
-              >
-                {m.discardChanges}
-              </Button>
-            )}
+            <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
+              {staffMessages[language].cancel}
+            </Button>
           </div>
         </form>
         {copying && (
@@ -220,10 +251,32 @@ export function HoursSettingsCard({ settings, busy, send, feedback, edited }: Se
   );
 }
 
-// OWNER: the switch, the restaurant's coordinates, the fee bands, the minimum order and the note per
-// language, saved together like the week of hours. The switch turns the whole card on, so it comes
-// first, and the badge beside the title shows the saved state: a switch changed but not saved never
-// reads as delivery being on. Turning it on still needs the coordinates and a band when saving.
+// "周一至周五 12:00–14:30、19:00–22:00": days with the same slots share a line.
+function HoursSummary({ hours }: { hours: OnlineHour[] }) {
+  const m = onlineMessages[useStaffLanguage()];
+  if (hours.length === 0) return <p className="text-sm text-muted-foreground">{m.hoursEmpty}</p>;
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+      {hourRuns(hours).map((run) => (
+        <Fragment key={run.from}>
+          <dt className="font-medium">
+            {run.from === run.to
+              ? m.weekdays[run.from - 1]
+              : m.dayRange(m.weekdays[run.from - 1], m.weekdays[run.to - 1])}
+          </dt>
+          <dd className={cn("tabular-nums", run.slots.length === 0 && "text-muted-foreground")}>
+            {run.slots.length === 0
+              ? m.closedDay
+              : run.slots
+                  .map((slot) => `${formatMinute(slot.opens)}–${formatMinute(slot.closes)}`)
+                  .join(m.slotSeparator)}
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
 // Picks the days that take one day's slots: every other day starts ticked, the usual case.
 function CopyDayDialog({
   from,

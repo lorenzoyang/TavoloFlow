@@ -11,6 +11,7 @@ import {
   emptyTierDraft,
   formatCountdown,
   formatMinute,
+  hourRuns,
   mapsUrl,
   MAX_DELIVERY_TIERS,
   originMapsUrl,
@@ -72,6 +73,36 @@ test("time inputs map 00:00 as a closing time to midnight at the end of the day"
 });
 
 const empty = (): WeekDraft => weekDraft([]);
+
+test("the hours summary joins consecutive days with the same slots", () => {
+  const lunch = (weekday: number) => ({ weekday, opensMinute: 720, closesMinute: 870 });
+  const dinner = (weekday: number) => ({ weekday, opensMinute: 1140, closesMinute: 1440 });
+  // Monday to Friday lunch and dinner (given out of order), Saturday dinner only, Sunday closed.
+  const hours = [1, 2, 3, 4, 5].flatMap((day) => [dinner(day), lunch(day)]).concat(dinner(6));
+  assert.deepEqual(hourRuns(hours), [
+    {
+      from: 1,
+      to: 5,
+      slots: [
+        { opens: 720, closes: 870 },
+        { opens: 1140, closes: 1440 },
+      ],
+    },
+    { from: 6, to: 6, slots: [{ opens: 1140, closes: 1440 }] },
+    { from: 7, to: 7, slots: [] },
+  ]);
+  // A different day in the middle splits the run; closed days join like open ones.
+  assert.deepEqual(
+    hourRuns([lunch(1), dinner(2), lunch(3)]).map(({ from, to }) => [from, to]),
+    [
+      [1, 1],
+      [2, 2],
+      [3, 3],
+      [4, 7],
+    ],
+  );
+  assert.deepEqual(hourRuns([]), [{ from: 1, to: 7, slots: [] }]);
+});
 
 test("a valid week becomes sorted hours and round-trips through the draft", () => {
   const week = empty();

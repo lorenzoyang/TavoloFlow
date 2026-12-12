@@ -57,6 +57,29 @@ export function copyDay(week: WeekDraft, from: number, to: readonly number[]): W
   return copy;
 }
 
+// Consecutive weekdays with the same slots, for the hours card's summary: "Mon–Fri 12:00–14:30".
+// Closed days form runs too, with no slots. Sunday and Monday are never joined.
+export type HourRun = { from: number; to: number; slots: { opens: number; closes: number }[] };
+export function hourRuns(hours: OnlineHour[]): HourRun[] {
+  const runs: HourRun[] = [];
+  for (const day of WEEKDAYS) {
+    const slots = hours
+      .filter((hour) => hour.weekday === day)
+      .sort((a, b) => a.opensMinute - b.opensMinute)
+      .map((hour) => ({ opens: hour.opensMinute, closes: hour.closesMinute }));
+    const last = runs.at(-1);
+    const same =
+      last !== undefined &&
+      last.slots.length === slots.length &&
+      last.slots.every(
+        (slot, index) => slot.opens === slots[index].opens && slot.closes === slots[index].closes,
+      );
+    if (same) last.to = day;
+    else runs.push({ from: day, to: day, slots });
+  }
+  return runs;
+}
+
 export type WeekProblem = "time" | "order" | "overlap" | "tooMany";
 export type WeekResult =
   { ok: true; hours: OnlineHour[] } | { ok: false; weekday: number; problem: WeekProblem };

@@ -316,6 +316,48 @@ function PhoneCard({ settings, busy, send, feedback, edited }: SettingsCardProps
   );
 }
 
+// OWNER's page holds nine cards: a row of buttons jumps to the long ones below the link. Buttons rather
+// than #fragment links, so a jump adds no history entry for the back gesture to stop on.
+type JumpCard = keyof Messages["jumps"];
+const jumpCards: JumpCard[] = ["hours", "pickup", "delivery", "payment", "coupons"];
+const jumpId = (card: JumpCard) => `online-settings-${card}`;
+
+function JumpLinks() {
+  const m = onlineMessages[useStaffLanguage()];
+  function jump(card: JumpCard) {
+    const target = document.getElementById(jumpId(card));
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  // One row that phones swipe sideways and wide screens wrap, like FilterChips.
+  return (
+    <nav
+      aria-label={m.jumpLabel}
+      className="flex gap-2 overflow-x-auto py-1 scrollbar-none lg:flex-wrap lg:overflow-visible [&::-webkit-scrollbar]:hidden"
+    >
+      {jumpCards.map((card) => (
+        <Button
+          key={card}
+          variant="outline"
+          className="rounded-full whitespace-nowrap"
+          onClick={() => jump(card)}
+        >
+          {m.jumps[card]}
+        </Button>
+      ))}
+    </nav>
+  );
+}
+
+// The card a jump lands on: focusable, and kept clear of the pending-orders banner at the top.
+function JumpTarget({ card, children }: { card: JumpCard; children: ReactNode }) {
+  return (
+    <div id={jumpId(card)} tabIndex={-1} className="scroll-mt-28 outline-none">
+      {children}
+    </div>
+  );
+}
+
 function OnlineSettingsContent({ account }: { account: CurrentAccount }) {
   const client = useQueryClient();
   const language = useStaffLanguage();
@@ -408,20 +450,29 @@ function OnlineSettingsContent({ account }: { account: CurrentAccount }) {
         query.isPending && <LoadingState label={m.loading} />
       ) : (
         <div className="space-y-4">
+          {owner && <JumpLinks />}
           <StatusCard settings={settings} owner={owner} {...cardProps("status")} />
           <LinkCard slug={settings.slug} />
-          {owner && <PhoneCard settings={settings} {...cardProps("phone")} />}
-          {owner && <HoursSettingsCard settings={settings} {...cardProps("hours")} />}
-          {owner && <PickupSettingsCard settings={settings} {...cardProps("pickup")} />}
           {owner && (
-            <DeliverySettingsCard
-              settings={settings}
-              {...cardProps("delivery")}
-              saved={outcome?.card === "delivery" && outcome.error === null}
-            />
+            <>
+              <PhoneCard settings={settings} {...cardProps("phone")} />
+              <JumpTarget card="hours">
+                <HoursSettingsCard settings={settings} {...cardProps("hours")} />
+              </JumpTarget>
+              <JumpTarget card="pickup">
+                <PickupSettingsCard settings={settings} {...cardProps("pickup")} />
+              </JumpTarget>
+              <JumpTarget card="delivery">
+                <DeliverySettingsCard settings={settings} {...cardProps("delivery")} />
+              </JumpTarget>
+              <JumpTarget card="payment">
+                <PaymentSettingsCard settings={settings} {...cardProps("payment")} />
+              </JumpTarget>
+              <JumpTarget card="coupons">
+                <CouponsSettingsCard settings={settings} {...cardProps("coupons")} />
+              </JumpTarget>
+            </>
           )}
-          {owner && <PaymentSettingsCard settings={settings} {...cardProps("payment")} />}
-          {owner && <CouponsSettingsCard settings={settings} {...cardProps("coupons")} />}
         </div>
       )}
     </div>
