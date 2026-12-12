@@ -38,6 +38,7 @@ import {
   currentQuote,
   deliveryShortfallCents,
   feeStatus,
+  forgetReservations,
   MAX_ADDRESS_LENGTH,
   emptyCheckoutForm,
   emptyOnlineCart,
@@ -302,8 +303,9 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
   }
 
   // Gives up on the cart's unpaid order to change it: the dishes stay for a new checkout, filled in as
-  // the order was sent, and the unpaid request lapses on its own, never reaching the restaurant. A
-  // payment made on its page meanwhile still counts; the menu's order link shows it.
+  // the order was sent, and the unpaid request lapses on its own, never reaching the restaurant. The
+  // device forgets its link, and a reservation leaves the recent list too, so nothing offers to pay
+  // it after the new order. A payment made on its page meanwhile still counts.
   function release() {
     const pending = current.current.pending;
     if (!unpaid || !pending || ops.running()) return;
@@ -313,7 +315,10 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
     setMessage(null);
     setForm(checkoutFormFromIntent(pending, live.current.pickupCalendar));
     const storage = deviceStorage();
-    if (storage) clearOrderToken(restaurantId, storage);
+    if (storage) {
+      if (unpaid.requestedPickupAt) forgetReservations(restaurantId, [unpaid.statusToken], storage);
+      else clearOrderToken(restaurantId, storage);
+    }
     remember({ ...current.current, pending: null });
   }
 

@@ -205,6 +205,7 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
               checkout={checkout}
               fieldRef={paymentRef}
               showMissing={tried === "order" && model.payment === "choose"}
+              fee={fee}
             />
             {form.coupon ? (
               <div className="flex items-center justify-between gap-3 rounded-xl border p-3">

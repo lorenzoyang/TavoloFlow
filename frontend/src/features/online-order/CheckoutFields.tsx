@@ -100,10 +100,12 @@ export function PaymentFields({
   checkout,
   fieldRef,
   showMissing,
+  fee,
 }: {
   checkout: OnlineCheckoutContextValue;
   fieldRef: RefObject<HTMLFieldSetElement | null>;
   showMissing: boolean;
+  fee: FeeStatus;
 }) {
   const { cart: model, data, language } = checkout;
   const m = onlineOrderMessages[language];
@@ -112,13 +114,16 @@ export function PaymentFields({
   const delivery = model.form.fulfillment === "DELIVERY";
   const label = (method: PaymentMethod) =>
     method === "ONLINE" ? m.payOnline : delivery ? m.payOnDelivery : m.payAtPickup;
-  // With both methods allowed, why only one is offered for this order.
+  // With both methods allowed, why only one is offered for this order. An address out of range has no
+  // reason here: the footer already says it cannot be delivered to.
   const reason =
     data.payment.mode !== "EITHER" || options.length > 1
       ? null
       : options[0] === "ONLINE"
         ? m.prepayScheduled
-        : m.unpricedOffline;
+        : fee === "manual" || fee === "UNKNOWN"
+          ? m.unpricedOffline
+          : null;
   const testMode = data.payment.testMode && options.includes("ONLINE") && (
     <p className="text-sm text-muted-foreground">{m.testMode}</p>
   );
