@@ -20,18 +20,18 @@ export function formatCents(cents: number): string {
   return `${amount / 100n}.${(amount % 100n).toString().padStart(2, "0")}`;
 }
 
-// "€ 12.50"; Italian uses a decimal comma.
+// "€ 12.50" with a no-break space, so a line never ends on "€"; Italian uses a decimal comma.
 export function formatMoney(cents: number, language: Language = "zh"): string {
   // Older quoted deliveries can carry a total that JSON numbers cannot represent to the cent.
   if (!Number.isSafeInteger(cents)) return "—";
   const amount = formatCents(cents);
-  return `€ ${language === "it" ? amount.replace(".", ",") : amount}`;
+  return `€\u00a0${language === "it" ? amount.replace(".", ",") : amount}`;
 }
 
-// "2.5 km", from metres; Italian uses a decimal comma.
+// "2.5 km", from metres, with a no-break space; Italian uses a decimal comma.
 export function formatKm(meters: number, language: Language = "zh"): string {
   const km = String(Math.round(meters / 100) / 10);
-  return `${language === "it" ? km.replace(".", ",") : km} km`;
+  return `${language === "it" ? km.replace(".", ",") : km}\u00a0km`;
 }
 
 // Locales for dates and times. English uses the British day/month order of the restaurant's region.
