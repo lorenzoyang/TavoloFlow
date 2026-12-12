@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Minus, Plus, ShoppingBag } from "lucide-react";
 import { LoadingState } from "@/components/loading-state";
@@ -329,6 +329,7 @@ export function TableOrders({
 
 // The cart's lines: editable with quantity and note controls, or read-only while the order is
 // reviewed. Each line is checked against the current menu, which may have sold out a dish or choice.
+// Most dishes need no note, so a line without one offers a small "Add note" link instead of a field.
 export function CartLines({
   lines,
   editable,
@@ -347,6 +348,9 @@ export function CartLines({
   change: (index: number, patch: Partial<Pick<CartLine, "quantity" | "remark">>) => void;
 }) {
   const m = orderMessages[language];
+  // The line whose note field is open while it may still be empty: opened from its link or focused.
+  // Leaving the field empty folds it back into the link; a line with a note always shows its field.
+  const [noteOpen, setNoteOpen] = useState<number | null>(null);
   return (
     <ul className="divide-y">
       {lines.map((line, index) => {
@@ -430,14 +434,32 @@ export function CartLines({
                     {m.remove}
                   </Button>
                 </div>
-                <Input
-                  maxLength={200}
-                  placeholder={m.remarkPlaceholder}
-                  aria-label={`${m.remark} · ${name.text}`}
-                  value={line.remark}
-                  disabled={frozen}
-                  onChange={(event) => change(index, { remark: event.target.value })}
-                />
+                {line.remark.trim() !== "" || noteOpen === index ? (
+                  <Input
+                    maxLength={200}
+                    placeholder={m.remarkPlaceholder}
+                    aria-label={`${m.remark} · ${name.text}`}
+                    value={line.remark}
+                    disabled={frozen}
+                    // Mounted by its link: the field takes the focus the link had.
+                    autoFocus={noteOpen === index}
+                    onFocus={() => setNoteOpen(index)}
+                    onBlur={() => setNoteOpen((open) => (open === index ? null : open))}
+                    onChange={(event) => change(index, { remark: event.target.value })}
+                  />
+                ) : (
+                  // One line of text; the hit area reaches into the spacing around it.
+                  <Button
+                    variant="link"
+                    className="relative flex min-h-0 w-fit gap-1 px-0 py-0 after:absolute after:-inset-x-2 after:-inset-y-2.5"
+                    aria-label={`${m.addRemark} · ${name.text}`}
+                    disabled={frozen}
+                    onClick={() => setNoteOpen(index)}
+                  >
+                    <Plus />
+                    {m.addRemark}
+                  </Button>
+                )}
               </>
             )}
           </li>
