@@ -30,11 +30,12 @@ import { sessionTitle } from "@/lib/session-label";
 import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
-import { billingMessages, closeLabel } from "./messages";
+import { billingMessages, closeLabel, closureTexts } from "./messages";
 import {
   billAmounts,
   canEditDeliveryFee,
   closeBadges,
+  closureCopy,
   closureKind,
   confirmationChanged,
   noShowAllowed,
@@ -327,72 +328,11 @@ export function ActiveBillPanel({
   const bill = model.head?.summary;
   const kind = bill ? closureKind(bill, account.role) : null;
   const changed = !!confirmation && (!bill || confirmationChanged(confirmation, bill));
-  // Online orders are worded for a customer who collects or receives a delivery, who never came or
-  // refused it, or who was told nothing will come.
+  // The confirmation keeps the words of the bill it froze (closureCopy).
   const confirming = confirmation?.kind ?? "VOIDED";
-  const online = !!confirmation?.bill.online;
-  const delivery = confirmation?.bill.channel === "DELIVERY";
-  // Paid online: nothing to collect, and a customer who never came gets back only what the restaurant
-  // cancelled.
-  const prepaid = !!confirmation?.bill.online?.payment;
-  const copy =
-    confirming === "NO_SHOW"
-      ? delivery
-        ? {
-            title: m.online.notDeliveredTitle,
-            description: prepaid
-              ? m.online.confirmPrepaidNotDelivered
-              : m.online.confirmNotDelivered,
-            label: m.online.confirmNotDeliveredLabel,
-            checked: m.online.checkedNotDelivered,
-          }
-        : {
-            title: m.confirmTitle.NO_SHOW,
-            description: prepaid ? m.online.confirmPrepaidNoShow : m.online.confirmNoShow,
-            label: m.online.confirmNoShowLabel,
-            checked: m.online.checkedNoShow,
-          }
-      : confirming === "PAID" && prepaid
-        ? delivery
-          ? {
-              title: m.online.prepaidDeliveredTitle,
-              description: m.online.confirmPrepaidDelivered,
-              label: m.online.confirmPrepaidDeliveredLabel,
-              checked: m.online.checkedPrepaidDelivered,
-            }
-          : {
-              title: m.online.prepaidTitle,
-              description: m.online.confirmPrepaid,
-              label: m.online.confirmPrepaidLabel,
-              checked: m.online.checkedPrepaid,
-            }
-        : confirming === "PAID"
-          ? delivery
-            ? {
-                title: m.online.deliveredTitle,
-                description: m.online.confirmDelivered,
-                label: m.online.confirmDeliveredLabel,
-                checked: m.online.checkedDelivered,
-              }
-            : online
-              ? {
-                  title: m.online.paidTitle,
-                  description: m.online.confirmPaid,
-                  label: m.online.confirmPaidLabel,
-                  checked: m.online.checkedPaid,
-                }
-              : {
-                  title: m.confirmTitle.PAID,
-                  description: m.confirmPaid,
-                  label: m.confirmPaidLabel,
-                  checked: m.checkedPaid,
-                }
-          : {
-              title: m.confirmTitle[confirming],
-              description: online ? m.online.confirmZero : m.confirmZero,
-              label: m.confirmZeroLabel,
-              checked: online ? m.online.checkedZero : m.checkedZero,
-            };
+  const copy = closureTexts(language, confirming)[
+    confirmation ? closureCopy(confirming, confirmation.bill) : "zero"
+  ];
   function confirm(next: CloseKind) {
     closure.clearFeedback();
     fees.clearNotice();
@@ -531,15 +471,7 @@ export function ActiveBillPanel({
               disabled={!model.fresh || locked}
               onClick={() => confirm(kind)}
             >
-              {kind === "PAID" && bill?.online?.payment
-                ? bill.channel === "DELIVERY"
-                  ? m.online.prepaidDeliveredButton
-                  : m.online.prepaidButton
-                : kind === "PAID" && bill?.channel === "DELIVERY"
-                  ? m.online.deliveredButton
-                  : kind === "PAID" && bill?.online
-                    ? m.online.paidButton
-                    : m.closeButton[kind]}
+              {bill && closureTexts(language, kind)[closureCopy(kind, bill)].button}
             </Button>
           )}
           {bill && noShowAllowed(bill, account.role) && (
@@ -550,7 +482,7 @@ export function ActiveBillPanel({
               disabled={!model.fresh || locked}
               onClick={() => confirm("NO_SHOW")}
             >
-              {bill.channel === "DELIVERY" ? m.online.notDeliveredButton : m.closeButton.NO_SHOW}
+              {closureTexts(language, "NO_SHOW")[closureCopy("NO_SHOW", bill)].button}
             </Button>
           )}
           {bill && canEditDeliveryFee(bill, account.role) && (

@@ -1,6 +1,6 @@
 import type { Language } from "@/lib/language";
 import type { SessionChannel } from "@/lib/session-label";
-import type { CloseKind } from "./state";
+import type { CloseKind, ClosureCopy } from "./state";
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -598,4 +598,75 @@ export function closeLabel(language: Language, reason: CloseKind, channel: Sessi
   const m = billingMessages[language];
   if (reason !== "NO_SHOW") return m.close[reason];
   return channel === "DELIVERY" ? m.online.notDelivered : m.online.notCollected;
+}
+
+// The words of each closureCopy: the button that starts the closure and its confirmation. kind names
+// the zero-bill closure (VOIDED or EMPTY), whose title and button say which.
+export function closureTexts(language: Language, kind: CloseKind) {
+  const m = billingMessages[language];
+  const o = m.online;
+  const zero = {
+    button: m.closeButton[kind],
+    title: m.confirmTitle[kind],
+    label: m.confirmZeroLabel,
+  };
+  const notDelivered = {
+    button: o.notDeliveredButton,
+    title: o.notDeliveredTitle,
+    label: o.confirmNotDeliveredLabel,
+    checked: o.checkedNotDelivered,
+  };
+  const noShow = {
+    button: m.closeButton.NO_SHOW,
+    title: m.confirmTitle.NO_SHOW,
+    label: o.confirmNoShowLabel,
+    checked: o.checkedNoShow,
+  };
+  const texts: Record<
+    ClosureCopy,
+    { button: string; title: string; description: string; label: string; checked: string }
+  > = {
+    paid: {
+      button: m.closeButton.PAID,
+      title: m.confirmTitle.PAID,
+      description: m.confirmPaid,
+      label: m.confirmPaidLabel,
+      checked: m.checkedPaid,
+    },
+    onlinePaid: {
+      button: o.paidButton,
+      title: o.paidTitle,
+      description: o.confirmPaid,
+      label: o.confirmPaidLabel,
+      checked: o.checkedPaid,
+    },
+    delivered: {
+      button: o.deliveredButton,
+      title: o.deliveredTitle,
+      description: o.confirmDelivered,
+      label: o.confirmDeliveredLabel,
+      checked: o.checkedDelivered,
+    },
+    prepaid: {
+      button: o.prepaidButton,
+      title: o.prepaidTitle,
+      description: o.confirmPrepaid,
+      label: o.confirmPrepaidLabel,
+      checked: o.checkedPrepaid,
+    },
+    prepaidDelivered: {
+      button: o.prepaidDeliveredButton,
+      title: o.prepaidDeliveredTitle,
+      description: o.confirmPrepaidDelivered,
+      label: o.confirmPrepaidDeliveredLabel,
+      checked: o.checkedPrepaidDelivered,
+    },
+    noShow: { ...noShow, description: o.confirmNoShow },
+    prepaidNoShow: { ...noShow, description: o.confirmPrepaidNoShow },
+    notDelivered: { ...notDelivered, description: o.confirmNotDelivered },
+    prepaidNotDelivered: { ...notDelivered, description: o.confirmPrepaidNotDelivered },
+    zero: { ...zero, description: m.confirmZero, checked: m.checkedZero },
+    onlineZero: { ...zero, description: o.confirmZero, checked: o.checkedZero },
+  };
+  return texts;
 }

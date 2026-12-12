@@ -69,6 +69,44 @@ export function noShowAllowed(bill: BillSummary, role: "OWNER" | "STAFF") {
   return bill.channel !== "DINE_IN" && closureKind(bill, role) === "PAID";
 }
 
+// How a closure is worded, from the closure, the channel and whether the customer paid online. Online
+// orders are worded for a customer who collects or receives a delivery, who never came or refused it,
+// or who was told nothing will come; paid online, nothing is left to collect, and a customer who never
+// came gets back only what the restaurant cancelled. VOIDED and EMPTY share the zero-bill wording.
+export type ClosureCopy =
+  | "paid"
+  | "onlinePaid"
+  | "delivered"
+  | "prepaid"
+  | "prepaidDelivered"
+  | "noShow"
+  | "prepaidNoShow"
+  | "notDelivered"
+  | "prepaidNotDelivered"
+  | "zero"
+  | "onlineZero";
+export function closureCopy(
+  kind: CloseKind,
+  bill: Pick<BillSummary, "channel" | "online">,
+): ClosureCopy {
+  const delivery = bill.channel === "DELIVERY";
+  const prepaid = !!bill.online?.payment;
+  if (kind === "NO_SHOW")
+    return delivery
+      ? prepaid
+        ? "prepaidNotDelivered"
+        : "notDelivered"
+      : prepaid
+        ? "prepaidNoShow"
+        : "noShow";
+  if (kind === "PAID") {
+    if (prepaid) return delivery ? "prepaidDelivered" : "prepaid";
+    if (delivery) return "delivered";
+    return bill.online ? "onlinePaid" : "paid";
+  }
+  return bill.online ? "onlineZero" : "zero";
+}
+
 // A bill's parts: the dishes, an online coupon's discount on them, and a delivery fee, which stops
 // counting once every dish is cancelled (the server's SessionSummaries rule). Null fee for every other
 // channel; no coupon means no discount.

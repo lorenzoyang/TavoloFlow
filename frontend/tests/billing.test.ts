@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   billAmounts,
   canEditDeliveryFee,
+  closureCopy,
   closureKind,
   confirmationChanged,
   closureRequest,
@@ -310,4 +311,38 @@ test("an online coupon comes off the dishes, never the fee, and the bill total a
     discount: 240,
     items: 2400,
   });
+});
+
+// Each closure's words depend on the channel and on whether the customer paid online.
+test("closures are worded for the channel and an online payment", () => {
+  const online = (channel: "PICKUP" | "DELIVERY", paid: boolean): BillSummary => ({
+    ...bill,
+    channel,
+    tableId: null,
+    tableLabel: null,
+    online: {
+      number: 4,
+      customerName: "Marco",
+      customerPhone: "+393331234567",
+      estimatedAt: "2026-10-23T12:30:00Z",
+      deliveryAddress: channel === "DELIVERY" ? "Via Roma 1" : null,
+      deliveryNotes: null,
+      coupon: null,
+      payment: paid ? { paidCents: 1400, refundCents: null, refundedAt: null } : null,
+    },
+  });
+  assert.equal(closureCopy("PAID", bill), "paid");
+  assert.equal(closureCopy("PAID", online("PICKUP", false)), "onlinePaid");
+  assert.equal(closureCopy("PAID", online("DELIVERY", false)), "delivered");
+  assert.equal(closureCopy("PAID", online("PICKUP", true)), "prepaid");
+  assert.equal(closureCopy("PAID", online("DELIVERY", true)), "prepaidDelivered");
+  assert.equal(closureCopy("NO_SHOW", online("PICKUP", false)), "noShow");
+  assert.equal(closureCopy("NO_SHOW", online("PICKUP", true)), "prepaidNoShow");
+  assert.equal(closureCopy("NO_SHOW", online("DELIVERY", false)), "notDelivered");
+  assert.equal(closureCopy("NO_SHOW", online("DELIVERY", true)), "prepaidNotDelivered");
+  for (const kind of ["VOIDED", "EMPTY"] as const) {
+    assert.equal(closureCopy(kind, bill), "zero", kind);
+    assert.equal(closureCopy(kind, online("PICKUP", true)), "onlineZero", kind);
+    assert.equal(closureCopy(kind, online("DELIVERY", false)), "onlineZero", kind);
+  }
 });
