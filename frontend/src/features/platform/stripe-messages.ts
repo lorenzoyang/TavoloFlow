@@ -15,7 +15,9 @@ const zh = {
   replace: "更换密钥",
   disconnect: "断开",
   form: "连接 Stripe",
-  stepOpen: "在餐厅的 Stripe 后台打开 Developers → API keys，点「Create restricted key」。",
+  // The Dashboard's labels as of December 2026: Stripe now calls restricted keys secret keys.
+  stepOpen:
+    "在餐厅的 Stripe 后台打开「API 密钥」，点「创建私密密钥」，选「构建您自己的集成」，再选「自定义权限」。",
   stepPermissions: "下面四项选 Write，其余保持 None：",
   stepPaste:
     "复制以 rk_live_ 开头的密钥（测试用 rk_test_），当场粘贴到这里，不要经聊天软件或邮件转发。",
@@ -58,7 +60,7 @@ export const stripeMessages: Record<Language, typeof zh> = {
     disconnect: "Scollega",
     form: "Collega Stripe",
     stepOpen:
-      "Nella dashboard Stripe del ristorante apri Developers → API keys e tocca «Create restricted key».",
+      "Nella dashboard Stripe del ristorante apri «Chiavi API», tocca «Crea chiave privata», scegli l’uso per la tua integrazione e poi «Autorizzazioni personalizzate».",
     stepPermissions: "Imposta Write per queste quattro voci e lascia None per le altre:",
     stepPaste:
       "Copia la chiave che inizia con rk_live_ (rk_test_ per le prove) e incollala qui subito, senza passare da chat o email.",
@@ -103,7 +105,7 @@ export const stripeMessages: Record<Language, typeof zh> = {
     disconnect: "Disconnect",
     form: "Connect Stripe",
     stepOpen:
-      "In the restaurant’s Stripe Dashboard open Developers → API keys and tap “Create restricted key”.",
+      "In the restaurant’s Stripe Dashboard open “API keys”, tap “Create secret key”, choose building your own integration, then custom permissions.",
     stepPermissions: "Set these four to Write and leave the rest at None:",
     stepPaste:
       "Copy the key starting with rk_live_ (rk_test_ for testing) and paste it here right away, never through chat or email.",
