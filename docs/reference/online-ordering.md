@@ -1352,8 +1352,13 @@ an expired badge, a delete button behind `ConfirmDialog`, and a create form with
 an optional date input). A partial date is refused with a translated field message; only a genuinely
 empty control means no expiry. Submission reads the date control's current value and `validity.badInput`
 again, because partial native date edits can leave the value empty without firing React's `onChange`.
-A missing phone or week is explained in one warning. Each card shows its own saved or failed result
-beside the button that sent it; editing the card again clears a saved result (a failure stays until
+A missing phone or week is explained in one warning. OWNER's page starts with a row of jump buttons
+(hours, scheduled pickup, delivery, payment, coupons) that scroll to a card and focus it without adding
+a history entry; STAFF, with two cards, have none. The hours and delivery cards show a summary until
+their edit button opens the form: consecutive days with the same slots share a line (`hourRuns`), and
+delivery lists its bands with their free-delivery thresholds and the minimum order. A save or Cancel
+(which discards the draft) folds the form again and returns focus to the edit button. Each card shows
+its own saved or failed result beside the button that sent it; editing the card again clears a saved result (a failure stays until
 the next attempt), so "saved" never stands beside unsaved changes. The page top keeps only read
 errors.
 Time inputs cannot hold 24:00, so 00:00 as a closing time means midnight; the status card writes a

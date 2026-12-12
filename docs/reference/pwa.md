@@ -103,8 +103,9 @@ Browsers may also offer manual installation independently of promotion eligibili
 | iPhone/iPad Safari  | Share menu, Add to Home Screen                             | Plan for a page tap to unlock audio; verify the installed app on the device |
 
 The install offer is saved from `beforeinstallprompt`; each captured invitation calls `prompt()` only
-once. Until available, or after dismissal, Home shows manual steps. Home hides the installation section
-in standalone mode. Store login is still fixed 30 days; installation does not extend credentials.
+once. Until available, or after dismissal, Home shows the manual steps for this device
+(`installDevice`: iPhone/iPad, counting an iPad that reports a Mac, Android or computer) and folds the
+other devices' steps under "Other devices". Home hides the installation section in standalone mode. Store login is still fixed 30 days; installation does not extend credentials.
 Cookie/storage sharing differs between browsers and installed apps, so a fresh installation may need
 its own login.
 
