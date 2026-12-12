@@ -1,5 +1,5 @@
 import { formatCents } from "@/lib/format";
-import { displayName, type Language } from "@/lib/language";
+import { displayName, type Language, type Names } from "@/lib/language";
 import type { Menu, OptionGroup } from "./api";
 import { languages } from "./messages";
 
@@ -13,9 +13,21 @@ export function namesFrom(data: FormData) {
   );
 }
 
-// The first language's name input, where a form without any name is fixed.
-export const firstName = (form: HTMLFormElement) =>
-  form.elements.namedItem(`name${languages[0].suffix}`) as Element | null;
+// Name forms show the menu's default language first; the other two fold away behind a button.
+export const languageOf = (code: Language) => languages.find((language) => language.code === code)!;
+export const otherLanguages = (first: Language) =>
+  languages.filter((language) => language.code !== first);
+
+// The default language's name input, always shown: where a form without any name is fixed.
+export const firstName = (form: HTMLFormElement, first: Language) =>
+  form.elements.namedItem(`name${languageOf(first).suffix}`) as Element | null;
+
+// The other languages start folded unless they hold the only name, so a dish named only in Chinese on
+// an English menu never opens on an empty name field.
+export function othersStartOpen(names: Partial<Names> | undefined, first: Language) {
+  const filled = (code: Language) => !!names?.[`name${languageOf(code).suffix}`]?.trim();
+  return !filled(first) && otherLanguages(first).some(({ code }) => filled(code));
+}
 
 // Save sits in the editor's sticky footer, so a failed check brings the field to fix into the middle
 // of the sheet and focuses it.

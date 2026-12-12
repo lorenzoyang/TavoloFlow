@@ -7,12 +7,26 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { formatCents, parsePrice } from "@/lib/format";
-import { displayName } from "@/lib/language";
+import { displayName, type Language } from "@/lib/language";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
 import type { Menu, OptionGroup } from "./api";
-import { firstName, namesFrom, reveal } from "./form-values";
-import { Actions, AllergenChecks, Errors, NameFields, type FormProps } from "./MenuForms";
+import {
+  firstName,
+  languageOf,
+  namesFrom,
+  otherLanguages,
+  othersStartOpen,
+  reveal,
+} from "./form-values";
+import {
+  Actions,
+  AllergenChecks,
+  Errors,
+  NameFields,
+  OtherLanguagesToggle,
+  type FormProps,
+} from "./MenuForms";
 import { languages, menuMessages } from "./messages";
 import type { OptionTemplate } from "./option-templates";
 
@@ -31,6 +45,8 @@ type Row = {
   price: string;
   allergenCodes: string[];
   open: boolean;
+  // The other languages' names, folded like the group's own.
+  languagesOpen: boolean;
 };
 
 let rowKey = 0;
@@ -44,6 +60,7 @@ const newRow = (): Row => ({
   price: "0",
   allergenCodes: [],
   open: false,
+  languagesOpen: false,
 });
 
 // A new group starts with one untouched blank row: the first options taken from dishes replace it.
@@ -60,7 +77,7 @@ function isBlankStart(rows: Row[]) {
 
 // An existing group's options. A copy drops their ids, so saving creates new options and leaves the
 // original group untouched.
-const rowsOf = (group: OptionGroup, keepIds: boolean): Row[] =>
+const rowsOf = (group: OptionGroup, keepIds: boolean, first: Language): Row[] =>
   group.options.map((option) => ({
     key: nextKey(),
     id: keepIds ? option.id : null,
@@ -70,21 +87,24 @@ const rowsOf = (group: OptionGroup, keepIds: boolean): Row[] =>
     price: formatCents(option.priceDeltaCents),
     allergenCodes: option.allergenCodes,
     open: false,
+    languagesOpen: othersStartOpen(option, first),
   }));
 
 function initialRows(
+  first: Language,
   initial?: OptionGroup,
   copyOf?: OptionGroup,
   template?: OptionTemplate,
 ): Row[] {
-  if (initial) return rowsOf(initial, true);
-  if (copyOf) return rowsOf(copyOf, false);
+  if (initial) return rowsOf(initial, true, first);
+  if (copyOf) return rowsOf(copyOf, false, first);
   if (template)
     return template.options.map((names) => ({
       ...newRow(),
       nameZh: names.nameZh ?? "",
       nameIt: names.nameIt ?? "",
       nameEn: names.nameEn ?? "",
+      languagesOpen: othersStartOpen(names, first),
     }));
   return [newRow()];
 }
@@ -110,7 +130,9 @@ export function OptionGroupForm({
   const language = useStaffLanguage();
   const m = menuMessages[language];
   const source = initial ?? copyOf ?? template;
-  const [rows, setRows] = useState(() => initialRows(initial, copyOf, template));
+  const [rows, setRows] = useState(() =>
+    initialRows(menu.defaultLanguage, initial, copyOf, template),
+  );
   const [required, setRequired] = useState((source?.minSelect ?? 1) > 0);
   const [max, setMax] = useState(source?.maxSelect ?? 1);
   const [dishes, setDishes] = useState(() =>
@@ -137,6 +159,24 @@ export function OptionGroupForm({
       language,
     ).text || m.optionNumber(index + 1);
 
+  // The options' names use the same order as the group's: the menu's default language first.
+  const first = languageOf(menu.defaultLanguage);
+  const others = otherLanguages(menu.defaultLanguage);
+  const nameField = (row: Row, index: number, { code, suffix }: (typeof languages)[number]) => (
+    <Field className="min-w-0 flex-1">
+      <FieldLabel htmlFor={`${row.key}-name${suffix}`}>
+        {m.nameIn(m.languageNames[code])}
+      </FieldLabel>
+      <Input
+        id={`${row.key}-name${suffix}`}
+        lang={code}
+        maxLength={MAX_OPTION_NAME}
+        value={row[`name${suffix}`]}
+        onChange={(event) => edit(index, { [`name${suffix}`]: event.target.value })}
+      />
+    </Field>
+  );
+
   function edit(index: number, patch: Partial<Row>) {
     setRows(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
@@ -157,6 +197,7 @@ export function OptionGroupForm({
         nameIt: (item.nameIt ?? "").slice(0, MAX_OPTION_NAME),
         nameEn: (item.nameEn ?? "").slice(0, MAX_OPTION_NAME),
         allergenCodes: item.allergenCodes,
+        languagesOpen: othersStartOpen(item, menu.defaultLanguage),
       }));
     if (!added.length) return;
     setRows(isBlankStart(rows) ? added : [...rows, ...added]);
@@ -180,7 +221,7 @@ export function OptionGroupForm({
       reveal(field);
     }
     if (!Object.values(names).some(Boolean)) {
-      fail(m.namesInvalid, firstName(form));
+      fail(m.namesInvalid, firstName(form, menu.defaultLanguage));
       return;
     }
     const unnamed = rows.find(
@@ -189,7 +230,7 @@ export function OptionGroupForm({
     if (rows.length < 1 || rows.length > MAX_OPTIONS || unnamed) {
       fail(
         m.optionsInvalid,
-        unnamed ? document.getElementById(`${unnamed.key}-name${languages[0].suffix}`) : null,
+        unnamed ? document.getElementById(`${unnamed.key}-name${first.suffix}`) : null,
       );
       return;
     }
@@ -225,7 +266,11 @@ export function OptionGroupForm({
     <form onSubmit={submit} className="space-y-5" aria-busy={busy}>
       <FieldDescription>{m.nameHint}</FieldDescription>
       <FieldSet disabled={busy} className="gap-6">
-        <NameFields initial={initial ?? copyOf ?? template?.names} error={error} />
+        <NameFields
+          initial={initial ?? copyOf ?? template?.names}
+          defaultLanguage={menu.defaultLanguage}
+          error={error}
+        />
         <fieldset className="space-y-3">
           <legend className="mb-3 font-medium">{m.options}</legend>
           <ol className="space-y-3">
@@ -268,26 +313,11 @@ export function OptionGroupForm({
                       </Button>
                     </div>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    {languages.map(({ code, suffix }) => (
-                      <Field key={code}>
-                        <FieldLabel htmlFor={`${row.key}-name${suffix}`}>
-                          {m.nameIn(m.languageNames[code])}
-                        </FieldLabel>
-                        <Input
-                          id={`${row.key}-name${suffix}`}
-                          lang={code}
-                          maxLength={MAX_OPTION_NAME}
-                          value={row[`name${suffix}`]}
-                          onChange={(event) =>
-                            edit(index, { [`name${suffix}`]: event.target.value })
-                          }
-                        />
-                      </Field>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap items-end gap-3">
-                    <Field className="w-40">
+                  {/* The default language's name beside the price; the other names and the
+                      allergens unfold below. */}
+                  <div className="flex items-end gap-3">
+                    {nameField(row, index, first)}
+                    <Field className="w-28 shrink-0">
                       <FieldLabel htmlFor={`${row.key}-price`}>{m.extraPrice}</FieldLabel>
                       <Input
                         id={`${row.key}-price`}
@@ -297,6 +327,19 @@ export function OptionGroupForm({
                         onChange={(event) => edit(index, { price: event.target.value })}
                       />
                     </Field>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <OtherLanguagesToggle
+                      others={others.map(({ code }) => code)}
+                      filled={{
+                        zh: !!row.nameZh.trim(),
+                        it: !!row.nameIt.trim(),
+                        en: !!row.nameEn.trim(),
+                      }}
+                      open={row.languagesOpen}
+                      controls={`${row.key}-languages`}
+                      toggle={() => edit(index, { languagesOpen: !row.languagesOpen })}
+                    />
                     <Button
                       type="button"
                       variant="outline"
@@ -308,6 +351,17 @@ export function OptionGroupForm({
                         className={cn("transition-transform", row.open && "rotate-180")}
                       />
                     </Button>
+                  </div>
+                  <div
+                    id={`${row.key}-languages`}
+                    hidden={!row.languagesOpen}
+                    className="grid gap-3 sm:grid-cols-2"
+                  >
+                    {others.map((other) => (
+                      <div key={other.code} className="min-w-0">
+                        {nameField(row, index, other)}
+                      </div>
+                    ))}
                   </div>
                   {row.open && (
                     <AllergenChecks
