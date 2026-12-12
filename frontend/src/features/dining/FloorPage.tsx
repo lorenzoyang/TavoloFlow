@@ -57,6 +57,12 @@ function FloorContent({
     await model.open(confirmation);
     setConfirmation(null);
   }
+  // Pausing QR ordering stops every table at once, so it asks first; resuming does not.
+  const [pausing, setPausing] = useState(false);
+  async function confirmPause() {
+    await model.setAccepting(false);
+    setPausing(false);
+  }
 
   const tables = floor.data?.tables ?? [];
   const selectedTable = tables.find((table) => table.session?.id === selected);
@@ -66,7 +72,7 @@ function FloorContent({
     : (selectedTable?.tableLabel ?? m.visit);
   const dining = tables.filter((table) => table.session).length;
   const waiting = tables.reduce((n, table) => n + (table.session?.newItemCount ?? 0), 0);
-  const writeLocked = busy || !!pending || !!confirmation;
+  const writeLocked = busy || !!pending || !!confirmation || pausing;
   const canOrder =
     selectedTable?.isEnabled === true &&
     session.data?.status === "ACTIVE" &&
@@ -109,13 +115,25 @@ function FloorContent({
             {m.pending(pending.kind)}
           </Notice>
         )}
+        {/* While paused the card takes the warning colours, so a busy evening's pause is not
+            forgotten once the rush is over. */}
         {floor.data && (
-          <div className="flex items-center justify-between gap-4 rounded-2xl border bg-card p-4 shadow-xs">
+          <div
+            className={cn(
+              "flex items-center justify-between gap-4 rounded-2xl border bg-card p-4 shadow-xs",
+              !floor.data.orderingEnabled && "border-warning/60 bg-warning/12",
+            )}
+          >
             <div className="min-w-0">
               <p id="accepting-orders" className="font-medium">
                 {m.accepting}
               </p>
-              <p className="text-sm leading-5 text-muted-foreground">
+              <p
+                className={cn(
+                  "text-sm leading-5",
+                  floor.data.orderingEnabled ? "text-muted-foreground" : "font-semibold",
+                )}
+              >
                 {floor.data.orderingEnabled ? m.acceptingOn : m.acceptingOff}
               </p>
             </div>
@@ -125,7 +143,9 @@ function FloorContent({
                 aria-labelledby="accepting-orders"
                 checked={floor.data.orderingEnabled}
                 disabled={writeLocked || floor.isError || floor.fetchStatus === "paused"}
-                onCheckedChange={() => void model.toggleAccepting()}
+                onCheckedChange={(checked) =>
+                  checked ? void model.setAccepting(true) : setPausing(true)
+                }
               />
             </div>
           </div>
@@ -247,6 +267,16 @@ function FloorContent({
         confirmDisabled={!!pending}
         onConfirm={() => void confirmOpen()}
         onCancel={() => setConfirmation(null)}
+      />
+      <ConfirmDialog
+        open={pausing}
+        title={m.pauseTitle}
+        description={m.pauseHint}
+        confirmLabel={m.pauseConfirm}
+        busy={busy}
+        confirmDisabled={!!pending}
+        onConfirm={() => void confirmPause()}
+        onCancel={() => setPausing(false)}
       />
     </div>
   );

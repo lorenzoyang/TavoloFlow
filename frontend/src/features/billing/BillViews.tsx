@@ -432,6 +432,9 @@ export function ActiveBillPanel({
   const copy = confirmation && closureTexts(language, confirmation.kind, confirmation.bill);
   // Known from the session before the bill loads, so the title never changes channel.
   const naming = bill ?? model.session.data;
+  // Closing a table nobody ordered at is rare (the guests left before ordering) and never the next
+  // step after opening, which is ordering: it stays a secondary button below the bill.
+  const closeLast = kind === "EMPTY";
   function confirm(next: CloseKind) {
     closure.clearFeedback();
     fees.clearNotice();
@@ -567,7 +570,7 @@ export function ActiveBillPanel({
           {bill?.newItemCount ? (
             <Notice tone="warning">{m.waiting(bill.newItemCount)}</Notice>
           ) : null}
-          {kind && (
+          {kind && !closeLast && (
             <Button
               size="lg"
               className="w-full"
@@ -603,6 +606,17 @@ export function ActiveBillPanel({
                 : undefined
             }
           />
+          {kind && closeLast && bill && (
+            <Button
+              size="lg"
+              variant="outline"
+              className="w-full"
+              disabled={!model.fresh || locked}
+              onClick={() => confirm(kind)}
+            >
+              {closureTexts(language, kind, bill).button}
+            </Button>
+          )}
           <ConfirmDialog
             open={!!confirmation}
             title={copy ? `${copy.title} · ${sessionTitle(confirmation.bill, language)}` : ""}

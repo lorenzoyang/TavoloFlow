@@ -11,6 +11,9 @@ import type { CodeResult, FloorTable } from "./api";
 import { diningMessages } from "./messages";
 
 // Empty tables open on tap; dining tables show their opening time, unsent kitchen work and amount.
+// The label has the first line to itself and never breaks inside a word: a long one ends in an ellipsis,
+// with the whole label in the accessible name and the tooltip, and opening or selecting the table names
+// it in full.
 export function TableTile({
   table,
   selected,
@@ -36,9 +39,10 @@ export function TableTile({
       disabled={disabled}
       aria-pressed={session ? selected : undefined}
       aria-label={m.tile(table.tableLabel, status)}
+      title={table.tableLabel}
       onClick={onSelect}
       className={cn(
-        "relative flex min-h-28 flex-col justify-between gap-2 rounded-2xl border p-3 text-left shadow-xs transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+        "flex min-h-28 min-w-0 flex-col justify-between gap-2 rounded-2xl border p-3 text-left shadow-xs transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
         session
           ? "border-primary/25 bg-accent hover:border-primary/60"
           : table.isEnabled
@@ -47,29 +51,25 @@ export function TableTile({
         selected && "ring-2 ring-primary",
       )}
     >
-      <span className="pr-8 text-2xl leading-tight font-semibold wrap-break-word">
+      <span className="block truncate text-2xl leading-tight font-semibold">
         {table.tableLabel}
       </span>
-      {session && session.newItemCount > 0 && (
-        <Badge variant="warning" className="absolute top-2.5 right-2.5">
-          {session.newItemCount}
-        </Badge>
-      )}
-      {!session && table.isEnabled && (
-        <Plus aria-hidden="true" className="absolute top-3 right-3 size-4 text-muted-foreground" />
-      )}
       {session ? (
         <span className="space-y-0.5">
           <span className="block text-xs text-muted-foreground">
             {m.openedAt(formatTime(session.openedAt, language))}
           </span>
-          <span className="block font-semibold tabular-nums">
-            {formatMoney(session.totalAmountCents, language)}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-semibold tabular-nums">
+              {formatMoney(session.totalAmountCents, language)}
+            </span>
+            {session.newItemCount > 0 && <Badge variant="warning">{session.newItemCount}</Badge>}
           </span>
         </span>
       ) : (
-        <span className="text-sm text-muted-foreground">
+        <span className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
           {table.isEnabled ? m.freeShort : m.disabled}
+          {table.isEnabled && <Plus aria-hidden="true" className="size-4 shrink-0" />}
         </span>
       )}
     </button>

@@ -15,7 +15,10 @@ const zh = {
     `${kind === "accepting" ? "接单设置结果待确认" : "开桌结果待确认"}，核对完成前暂停新的操作。`,
   accepting: "顾客扫码点餐",
   acceptingOn: "已开启：顾客可以扫码下单。",
-  acceptingOff: "全店已暂停扫码下单。员工仍可代客点餐。",
+  acceptingOff: "扫码点餐已暂停，由服务员代点。",
+  pauseTitle: "暂停扫码点餐",
+  pauseHint: "暂停后，所有桌的顾客都不能扫码下单（仍可看菜单），服务员仍可代客点餐。忙完记得打开。",
+  pauseConfirm: "暂停",
   visit: "本轮用餐",
   loading: "正在读取桌位…",
   noTables: "还没有桌位",
@@ -30,7 +33,7 @@ const zh = {
   confirmOpen: "确认开桌",
   // Feedback.
   checkedAccepting: (enabled: boolean): string =>
-    enabled ? "已核对：顾客扫码点餐已开启。" : "已核对：全店已暂停扫码下单。",
+    enabled ? "已核对：顾客扫码点餐已开启。" : "已核对：扫码点餐已暂停，由服务员代点。",
   foundVisit: (codeRequired: boolean): string =>
     codeRequired
       ? "已查到本桌当前用餐，请核对桌号；可主动查看入桌码。"
@@ -44,7 +47,7 @@ const zh = {
       : "开桌成功，顾客扫描本桌二维码即可直接加入点餐。",
   openUnknown: "开桌结果待确认。请重新读取状态；系统不会自动重发开桌。",
   acceptingSaved: (enabled: boolean): string =>
-    enabled ? "顾客扫码点餐已开启。" : "全店已暂停扫码下单。",
+    enabled ? "顾客扫码点餐已开启。" : "已暂停扫码点餐。",
   acceptingUnknown: "接单设置结果待确认，请重新读取状态。",
   // Table tiles and the selected visit.
   tileStatus: (newItems: number, amount: string) =>
@@ -80,7 +83,11 @@ export const diningMessages: Record<Language, typeof zh> = {
       `${kind === "accepting" ? "Impostazione degli ordini" : "Apertura del tavolo"} da verificare: altre operazioni sospese fino alla verifica.`,
     accepting: "Ordini dei clienti via QR",
     acceptingOn: "Attivi: i clienti ordinano scansionando il QR.",
-    acceptingOff: "Ordini via QR in pausa per tutti i tavoli. Lo staff può ancora prendere ordini.",
+    acceptingOff: "Ordini via QR in pausa: li prende lo staff.",
+    pauseTitle: "Pausa agli ordini via QR",
+    pauseHint:
+      "In pausa, nessun tavolo può ordinare dal QR (il menu resta visibile); lo staff può ancora prendere ordini. Ricordati di riattivarli.",
+    pauseConfirm: "Metti in pausa",
     visit: "Visita",
     loading: "Caricamento tavoli…",
     noTables: "Nessun tavolo",
@@ -96,7 +103,7 @@ export const diningMessages: Record<Language, typeof zh> = {
     checkedAccepting: (enabled) =>
       enabled
         ? "Verificato: gli ordini via QR sono attivi."
-        : "Verificato: ordini via QR in pausa per tutti i tavoli.",
+        : "Verificato: ordini via QR in pausa, li prende lo staff.",
     foundVisit: (codeRequired) =>
       codeRequired
         ? "Visita in corso trovata: controlla il tavolo; puoi mostrare il codice."
@@ -110,9 +117,7 @@ export const diningMessages: Record<Language, typeof zh> = {
         : "Tavolo aperto: i clienti ordinano scansionando il QR del tavolo.",
     openUnknown: "Apertura da verificare: ricarica lo stato. Non verrà ripetuta automaticamente.",
     acceptingSaved: (enabled) =>
-      enabled
-        ? "Ordini dei clienti via QR attivati."
-        : "Ordini via QR in pausa per tutti i tavoli.",
+      enabled ? "Ordini dei clienti via QR attivati." : "Ordini via QR messi in pausa.",
     acceptingUnknown: "Impostazione degli ordini da verificare: ricarica lo stato.",
     tileStatus: (newItems, amount) =>
       `Occupato, ${newItems ? `da fare ${newItems}, ` : ""}${amount}`,
@@ -145,7 +150,11 @@ export const diningMessages: Record<Language, typeof zh> = {
       `${kind === "accepting" ? "Ordering setting" : "Table opening"} to be checked: other actions are paused until then.`,
     accepting: "Guest QR ordering",
     acceptingOn: "On: guests order by scanning the QR code.",
-    acceptingOff: "QR ordering is paused for all tables. Staff can still take orders.",
+    acceptingOff: "QR ordering paused: staff take the orders.",
+    pauseTitle: "Pause QR ordering",
+    pauseHint:
+      "While paused, guests at every table can’t order from the QR code (they can still see the menu); staff can still take orders. Remember to turn it back on.",
+    pauseConfirm: "Pause",
     visit: "Visit",
     loading: "Loading tables…",
     noTables: "No tables",
@@ -161,7 +170,7 @@ export const diningMessages: Record<Language, typeof zh> = {
     checkedAccepting: (enabled) =>
       enabled
         ? "Checked: guest QR ordering is on."
-        : "Checked: QR ordering is paused for all tables.",
+        : "Checked: QR ordering paused, staff take the orders.",
     foundVisit: (codeRequired) =>
       codeRequired
         ? "Open visit found: check the table; you can show the code."
@@ -174,8 +183,7 @@ export const diningMessages: Record<Language, typeof zh> = {
         ? "Table open: share the code with the guests."
         : "Table open: guests order by scanning the table’s QR code.",
     openUnknown: "Opening to be checked: reload the status. It won’t be repeated automatically.",
-    acceptingSaved: (enabled) =>
-      enabled ? "Guest QR ordering is on." : "QR ordering is paused for all tables.",
+    acceptingSaved: (enabled) => (enabled ? "Guest QR ordering is on." : "QR ordering paused."),
     acceptingUnknown: "Ordering setting to be checked: reload the status.",
     tileStatus: (newItems, amount) => `Occupied, ${newItems ? `to do ${newItems}, ` : ""}${amount}`,
     tileFree: "Free, tap to open",
