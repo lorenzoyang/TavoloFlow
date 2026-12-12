@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, X } from "lucide-react";
 import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { useRestaurantLanguage } from "./useGuestLanguage";
 import { GuestPanel } from "@/features/guests/GuestPanel";
 import { guestKeys } from "@/features/guests/api";
 import { useGuestVisit } from "@/features/guests/useGuestVisit";
+import { ordersKey } from "@/features/orders/api";
 import { useCart } from "@/features/orders/useCart";
 import { CartPanel, TableOrders } from "@/features/orders/OrderViews";
 import { orderMessages } from "@/features/orders/messages";
@@ -45,6 +46,16 @@ function MenuContent({
   useDocumentTheme(data.restaurant.theme);
   const guest = useGuestVisit(token, data, confirmedAt, error);
   const cart = useCart(token, data, guest, confirmedAt);
+  // The header's refresh button is the page's only one: it also reloads the table's orders.
+  const client = useQueryClient();
+  const sessionId = guest.visit.sessionId;
+  const tableOrders = ordersKey(data.restaurant.id, data.table.id, sessionId ?? "");
+  const ordersFetching = useIsFetching({ queryKey: tableOrders, exact: true }) > 0;
+  function refreshAll() {
+    refresh();
+    if (guest.verified && sessionId)
+      void client.invalidateQueries({ queryKey: tableOrders, exact: true });
+  }
   const wide = useMediaQuery(WIDE_SCREEN);
   const [categoryId, setCategoryId] = useState("");
   const [view, setView] = useState<"menu" | "orders">("menu");
@@ -110,8 +121,8 @@ function MenuContent({
         data={data}
         language={language}
         selectLanguage={selectLanguage}
-        refreshing={refreshing}
-        refresh={refresh}
+        refreshing={refreshing || ordersFetching}
+        refresh={refreshAll}
       />
       <div className="mx-auto max-w-6xl px-4 pb-36 lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-8 lg:pb-12">
         <main className="min-w-0 space-y-5 pt-5">
