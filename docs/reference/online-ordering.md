@@ -528,7 +528,8 @@ as a status:
 
 `Online/OnlineRequestState` holds the only copy of this rule: `Undecided`, `Waiting` and
 `AwaitingPayment` for queries (time ranges of the partial index `ix_online_requests_waiting`, never a
-history scan) and `Phase` in memory. Staff, the cap and the per-browser and per-IP slots use
+history scan), `Unsettled` for the payment settlement (online payments that ended unaccepted and are
+not settled, through `ix_online_requests_unsettled`) and `Phase` in memory. Staff, the cap and the per-browser and per-IP slots use
 `Waiting`, so a request awaiting payment reaches none of them. Now always comes from `TimeProvider` as a parameter, never SQL `now()`, so expired requests can
 neither fill the waiting cap nor block switching online ordering off. The platform services switch
 already uses it: turning online ordering off is refused while a request is undecided (waiting or

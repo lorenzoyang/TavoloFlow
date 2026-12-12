@@ -52,6 +52,20 @@ public static class OnlineRequestState
             .Undecided(restaurantId, now)
             .Where(r => r.PaymentMethod == OnlinePaymentMethod.Online && r.AuthorizedAt == null);
 
+    // Online payments that ended without acceptance (rejected, or expired by now) and that the
+    // settlement has not finished with: only these can still hold a customer's money. Across
+    // restaurants, through ix_online_requests_unsettled.
+    public static IQueryable<OnlineRequest> Unsettled(
+        this IQueryable<OnlineRequest> requests,
+        DateTime now
+    ) =>
+        requests.Where(r =>
+            r.PaymentMethod == OnlinePaymentMethod.Online
+            && r.AcceptedAt == null
+            && r.PaymentSettledAt == null
+            && (r.RejectedAt != null || r.ExpiresAt <= now)
+        );
+
     // When the customer's order ended: at expiry, at rejection, or when the accepted order's session
     // closed. Null while it goes on (awaiting payment, waiting, or accepted with the session still ACTIVE).
     public static DateTime? EndedAt(

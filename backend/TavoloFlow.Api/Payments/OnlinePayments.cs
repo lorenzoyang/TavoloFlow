@@ -42,31 +42,21 @@ public sealed class OnlinePayments(
     {
         var request = await db
             .OnlineRequests.AsNoTracking()
-            .Where(r => r.RestaurantId == restaurantId && r.Id == requestId)
+            .AwaitingPayment(restaurantId, clock.GetUtcNow().UtcDateTime)
+            .Where(r => r.Id == requestId)
             .Select(r => new Payable(
                 r.Id,
                 r.Number,
                 r.StatusToken,
-                r.PaymentMethod,
                 r.PaymentAmountCents,
                 r.PaymentLanguage,
                 r.CheckoutSessionId,
-                r.AuthorizedAt,
-                r.AcceptedAt,
-                r.RejectedAt,
                 r.ExpiresAt,
                 r.Restaurant.Slug,
                 r.Restaurant.CurrencyCode
             ))
-            .SingleAsync(ct);
-        var now = clock.GetUtcNow().UtcDateTime;
-        if (
-            request.Method != OnlinePaymentMethod.Online
-            || request.AuthorizedAt is not null
-            || request.AcceptedAt is not null
-            || request.RejectedAt is not null
-            || request.ExpiresAt <= now
-        )
+            .SingleOrDefaultAsync(ct);
+        if (request is null)
             return null;
         var connection = await ConnectionAsync(restaurantId, ct);
         if (request.CheckoutSessionId is not { } checkoutId)
@@ -321,13 +311,9 @@ public sealed class OnlinePayments(
         Guid Id,
         int Number,
         string StatusToken,
-        OnlinePaymentMethod Method,
         long? AmountCents,
         string? Language,
         string? CheckoutSessionId,
-        DateTime? AuthorizedAt,
-        DateTime? AcceptedAt,
-        DateTime? RejectedAt,
         DateTime ExpiresAt,
         string? Slug,
         string Currency

@@ -31,7 +31,8 @@ public sealed class StripeSettlement(
     public async Task RunOnceAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        var restaurants = await Unsettled(now)
+        var restaurants = await db
+            .OnlineRequests.Unsettled(now)
             .Select(r => r.RestaurantId)
             .Union(RefundsDue().Select(s => s.RestaurantId))
             .ToArrayAsync(ct);
@@ -52,16 +53,6 @@ public sealed class StripeSettlement(
         }
     }
 
-    // Online payments that ended without acceptance and are not settled yet
-    // (ix_online_requests_unsettled). Only these can still hold a customer's money.
-    private IQueryable<OnlineRequest> Unsettled(DateTime now) =>
-        db.OnlineRequests.Where(r =>
-            r.PaymentMethod == OnlinePaymentMethod.Online
-            && r.AcceptedAt == null
-            && r.PaymentSettledAt == null
-            && (r.RejectedAt != null || r.ExpiresAt <= now)
-        );
-
     // Closed sessions still owing a refund (ix_dining_sessions_refund_due).
     private IQueryable<DiningSession> RefundsDue() =>
         db.DiningSessions.Where(s => s.RefundDueCents > 0 && s.RefundedAt == null);
@@ -69,7 +60,8 @@ public sealed class StripeSettlement(
     private async Task SettleRestaurantAsync(Guid restaurantId, CancellationToken ct)
     {
         var restaurant = new RestaurantRound(restaurantId, access);
-        var requests = await Unsettled(clock.GetUtcNow().UtcDateTime)
+        var requests = await db
+            .OnlineRequests.Unsettled(clock.GetUtcNow().UtcDateTime)
             .Where(r => r.RestaurantId == restaurantId)
             .OrderBy(r => r.ExpiresAt)
             .ThenBy(r => r.Id)
@@ -212,12 +204,8 @@ public sealed class StripeSettlement(
     // the expiry of a request that was never paid, and the next round decides again.
     private Task MarkSettledAsync(Guid id, DateTime now, CancellationToken ct) =>
         db
-            .OnlineRequests.Where(r =>
-                r.Id == id
-                && r.AcceptedAt == null
-                && r.PaymentSettledAt == null
-                && (r.RejectedAt != null || r.ExpiresAt <= now)
-            )
+            .OnlineRequests.Unsettled(now)
+            .Where(r => r.Id == id)
             .ExecuteUpdateAsync(u => u.SetProperty(r => r.PaymentSettledAt, now), ct);
 
     private async Task RefundSessionAsync(RestaurantRound restaurant, Guid id, CancellationToken ct)

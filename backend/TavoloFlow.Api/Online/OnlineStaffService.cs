@@ -100,7 +100,7 @@ public sealed class OnlineStaffService(
         CancellationToken ct
     )
     {
-        var captured = await CaptureAsync(restaurantId, id, input, ct);
+        var captured = await CapturePrepaidAsync(restaurantId, id, input, ct);
         try
         {
             return await CreateOrderAsync(restaurantId, id, input, captured, ct);
@@ -114,7 +114,7 @@ public sealed class OnlineStaffService(
     }
 
     // True once a request paid online is captured; offline requests are never captured.
-    private async Task<bool> CaptureAsync(
+    private async Task<bool> CapturePrepaidAsync(
         Guid restaurantId,
         Guid id,
         OnlineAcceptInput input,
@@ -167,8 +167,6 @@ public sealed class OnlineStaffService(
             ?? throw OnlineErrors.RequestMissing();
         var now = clock.GetUtcNow().UtcDateTime;
         var plan = await PlanAsync(restaurant, request, input, now, ct);
-        if (captured != (request.PaymentMethod == OnlinePaymentMethod.Online))
-            throw OnlineErrors.RequestChanged();
 
         var dishIds = request.Lines.Select(line => line.MenuItemId).Distinct().ToArray();
         var existing = (
