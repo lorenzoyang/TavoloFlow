@@ -72,11 +72,6 @@ const zh = {
   available: "可供应",
   soldOut: "已售罄",
   availability: (name: string) => `供应状态：${name}`,
-  settings: "菜单设置",
-  defaultLanguage: "菜单默认语言",
-  defaultHint:
-    "设置菜单的首选语言，缺少翻译时逐条回退。菜单增删不会改变此设置；店铺页面优先显示当前界面语言。",
-  setDefault: "保存默认语言",
   fieldError: "请检查以下字段",
   photo: "菜品图片（可选）",
   photoHint:
@@ -235,11 +230,6 @@ export const menuMessages: Record<Language, typeof zh> = {
     available: "Disponibile",
     soldOut: "Esaurito",
     availability: (name) => `Disponibilità: ${name}`,
-    settings: "Impostazioni del menu",
-    defaultLanguage: "Lingua predefinita del menu",
-    defaultHint:
-      "La lingua preferita del menu; se manca una traduzione si passa alla successiva, voce per voce. Aggiungere o eliminare piatti non la cambia; le pagine del locale mostrano prima la lingua dell’interfaccia.",
-    setDefault: "Salva lingua",
     fieldError: "Controlla questi campi",
     photo: "Foto del piatto (facoltativa)",
     photoHint:
@@ -403,11 +393,6 @@ export const menuMessages: Record<Language, typeof zh> = {
     available: "Available",
     soldOut: "Sold out",
     availability: (name) => `Availability: ${name}`,
-    settings: "Menu settings",
-    defaultLanguage: "Default menu language",
-    defaultHint:
-      "The menu’s preferred language; where a translation is missing, the next one is used, item by item. Adding or deleting dishes doesn’t change it; restaurant pages show the interface language first.",
-    setDefault: "Save language",
     fieldError: "Check these fields",
     photo: "Dish photo (optional)",
     photoHint:

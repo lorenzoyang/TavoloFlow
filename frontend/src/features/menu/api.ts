@@ -104,8 +104,3 @@ export const reorderOptionGroups = (groupIds: string[]) =>
 
 export const setOptionAvailability = (id: string, isAvailable: boolean) =>
   write<MenuOption>(`/api/staff/menu-options/${id}/availability`, "PATCH", { isAvailable });
-
-export const setDefaultLanguage = (defaultLanguage: string) =>
-  write<{ defaultLanguage: Language }>("/api/owner/menu/default-language", "PATCH", {
-    defaultLanguage,
-  });
