@@ -146,7 +146,6 @@ export type Coordinates = { lat: number; lng: number };
 export type DeliveryNotes = { zh: string; it: string; en: string };
 export type TierDraft = { km: string; fee: string; freeDeliveryMinCents: number | null };
 export type DeliveryDraft = {
-  origin: string;
   tiers: TierDraft[];
   minOrder: string;
   notes: DeliveryNotes;
@@ -175,36 +174,42 @@ export type PaymentSettings = {
   // The restaurant's Stripe connection, set by the platform; null when not connected.
   stripe: { testMode: boolean } | null;
 };
+// Whether checkout prices addresses automatically: a Geoapify key on the server, the restaurant's
+// coordinates and its bands (the server's DeliveryQuoteService.AutoQuote).
+export const deliveryAutoQuotes = (
+  delivery: Pick<DeliverySettings, "deliveryAutoQuote" | "deliveryOriginLat"> & {
+    deliveryTiers: readonly unknown[];
+  },
+) =>
+  delivery.deliveryAutoQuote &&
+  delivery.deliveryOriginLat !== null &&
+  delivery.deliveryTiers.length > 0;
 // An online payment holds exactly what acceptance charges, so a delivery whose fee checkout cannot
 // compute can only be paid in person. With online payment only, delivery then cannot be ordered at
-// all unless checkout prices addresses automatically (a Geoapify key, coordinates and bands).
-export const paymentDeliveryWarning = (mode: PaymentMode, delivery: DeliverySettings) =>
-  mode === "ONLINE_ONLY" &&
-  delivery.deliveryEnabled &&
-  !(
-    delivery.deliveryAutoQuote &&
-    delivery.deliveryOriginLat !== null &&
-    delivery.deliveryTiers.length > 0
-  );
+// all unless checkout prices addresses automatically. The platform's payment form reads both values
+// from the restaurant detail; the owner's delivery card from its settings.
+export const paymentDeliveryWarning = (
+  mode: PaymentMode,
+  delivery: { enabled: boolean; autoQuote: boolean },
+) => mode === "ONLINE_ONLY" && delivery.enabled && !delivery.autoQuote;
 export type DeliveryInput = {
   enabled: boolean;
   noteZh: string | null;
   noteIt: string | null;
   noteEn: string | null;
   minOrderCents: number | null;
-  originLat: number | null;
-  originLng: number | null;
   tiers: DeliveryTier[];
 };
-// The first field to fix, in the form's order; "setup" is the switch turned on without the
-// coordinates or a band.
+// The first field to fix, in the form's order. With the switch on, "location" is the restaurant's
+// point, which only the platform sets, and "setup" a missing band.
 export type DeliveryProblem =
-  | { field: "origin" }
+  | { field: "location" }
   | { field: "tier"; index: number; part: "km" | "fee" | "repeated" }
   | { field: "minOrder" }
   | { field: "note"; language: keyof DeliveryNotes }
   | { field: "setup" };
 
+// The restaurant's point for delivery routes, which the platform pastes on the restaurant page.
 // "43.880153, 11.096122", as Google Maps copies a point after a right click on a computer: decimal
 // degrees with a point, latitude first, then a comma and the longitude. Rounded to six decimals like
 // the server; null otherwise, such as a share link, which holds no coordinates.
@@ -216,10 +221,7 @@ export function parseOrigin(value: string): Coordinates | null {
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
 
-const formatOrigin = (lat: number | null, lng: number | null) =>
-  lat === null || lng === null ? "" : `${lat}, ${lng}`;
-
-// A pin on Google Maps, so the owner can check the pasted point is the restaurant.
+// A pin on Google Maps, so the platform and the owner can check the stored point is the restaurant.
 export const originMapsUrl = ({ lat, lng }: Coordinates) =>
   `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
 
@@ -275,7 +277,6 @@ export function restoresBaseDeliveryFee(tiers: TierDraft[], savedTiers: Delivery
 
 export function deliveryDraft(settings: DeliverySettings): DeliveryDraft {
   return {
-    origin: formatOrigin(settings.deliveryOriginLat, settings.deliveryOriginLng),
     tiers: settings.deliveryTiers.map((tier) => ({
       km: String(tier.maxMeters / 1000),
       fee: formatCents(tier.feeCents),
@@ -294,14 +295,12 @@ export function deliveryDraft(settings: DeliverySettings): DeliveryDraft {
 
 const note = (value: string) => value.trim() || null;
 
-// The server's rules: both coordinates or neither; up to five bands at distinct distances (any
-// order, saved nearest first) with a fee of 0 or more; delivery on needs the coordinates and a band.
+// The server's rules: up to five bands at distinct distances (any order, saved nearest first) with a
+// fee of 0 or more; delivery on needs the restaurant's stored coordinates (hasOrigin) and a band.
 export function deliveryInput(
   draft: DeliveryDraft,
+  hasOrigin: boolean,
 ): { ok: true; input: DeliveryInput } | { ok: false; problem: DeliveryProblem } {
-  const origin = parseOrigin(draft.origin);
-  if (draft.origin.trim() !== "" && origin === null)
-    return { ok: false, problem: { field: "origin" } };
   const tiers: DeliveryTier[] = [];
   for (const [index, tier] of draft.tiers.entries()) {
     const maxMeters = parseKm(tier.km);
@@ -319,8 +318,8 @@ export function deliveryInput(
   for (const language of ["zh", "it", "en"] as const)
     if ((note(draft.notes[language])?.length ?? 0) > MAX_DELIVERY_NOTE_LENGTH)
       return { ok: false, problem: { field: "note", language } };
-  if (draft.enabled && (origin === null || tiers.length === 0))
-    return { ok: false, problem: { field: "setup" } };
+  if (draft.enabled && !hasOrigin) return { ok: false, problem: { field: "location" } };
+  if (draft.enabled && tiers.length === 0) return { ok: false, problem: { field: "setup" } };
   return {
     ok: true,
     input: {
@@ -329,8 +328,6 @@ export function deliveryInput(
       noteIt: note(draft.notes.it),
       noteEn: note(draft.notes.en),
       minOrderCents,
-      originLat: origin?.lat ?? null,
-      originLng: origin?.lng ?? null,
       tiers: tiers.sort((a, b) => a.maxMeters - b.maxMeters),
     },
   };
@@ -342,8 +339,6 @@ export const sameDelivery = (input: DeliveryInput, settings: DeliverySettings) =
   input.noteIt === settings.deliveryNoteIt &&
   input.noteEn === settings.deliveryNoteEn &&
   input.minOrderCents === settings.deliveryMinOrderCents &&
-  input.originLat === settings.deliveryOriginLat &&
-  input.originLng === settings.deliveryOriginLng &&
   input.tiers.length === settings.deliveryTiers.length &&
   input.tiers.every(
     (tier, index) =>

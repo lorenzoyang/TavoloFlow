@@ -36,7 +36,6 @@ import { onlineMessages } from "./messages";
 import { normalizePhone } from "./state";
 import type { SettingsWrite, SendSettings, SettingsCardProps } from "./settings-card";
 import { HoursSettingsCard } from "./HoursSettingsCard";
-import { PaymentSettingsCard } from "./PaymentSettingsCard";
 import { PickupSettingsCard } from "./PickupSettingsCard";
 import { DeliverySettingsCard } from "./DeliverySettingsCard";
 import { CouponsSettingsCard } from "./CouponsSettingsCard";
@@ -45,7 +44,7 @@ type Messages = (typeof onlineMessages)[Language];
 // The card a write came from: its saved or failed result shows there, beside the button that sent it.
 // A saved result disappears once the card is edited again, so it never stands beside unsaved changes;
 // a failure stays until the next attempt.
-type SettingsCard = "status" | "phone" | "hours" | "pickup" | "delivery" | "payment" | "coupons";
+type SettingsCard = "status" | "phone" | "hours" | "pickup" | "delivery" | "coupons";
 
 function StatusCard({
   settings,
@@ -101,6 +100,14 @@ function StatusCard({
           </Badge>
         </div>
         {hint && <p className="text-sm leading-6">{hint}</p>}
+        {/* How customers pay: the platform chooses it, so both roles only read it here. */}
+        <div className="text-sm leading-6">
+          <p>{m.paymentLine(settings.paymentMode, settings.prepayScheduledPickup)}</p>
+          {settings.stripe?.testMode && settings.paymentMode !== "OFFLINE_ONLY" && (
+            <p className="text-muted-foreground">{m.paymentTestMode}</p>
+          )}
+          {owner && <p className="text-muted-foreground">{m.paymentByPlatform}</p>}
+        </div>
         {missing.length > 0 && settings.status !== "SUSPENDED" && (
           <Notice tone="warning">
             {m.notTaking(missing)} {owner ? m.ownerFixes : ""}
@@ -316,10 +323,10 @@ function PhoneCard({ settings, busy, send, feedback, edited }: SettingsCardProps
   );
 }
 
-// OWNER's page holds nine cards: a row of buttons jumps to the long ones below the link. Buttons rather
+// OWNER's page holds eight cards: a row of buttons jumps to the long ones below the link. Buttons rather
 // than #fragment links, so a jump adds no history entry for the back gesture to stop on.
 type JumpCard = keyof Messages["jumps"];
-const jumpCards: JumpCard[] = ["hours", "pickup", "delivery", "payment", "coupons"];
+const jumpCards: JumpCard[] = ["hours", "pickup", "delivery", "coupons"];
 const jumpId = (card: JumpCard) => `online-settings-${card}`;
 
 function JumpLinks() {
@@ -464,9 +471,6 @@ function OnlineSettingsContent({ account }: { account: CurrentAccount }) {
               </JumpTarget>
               <JumpTarget card="delivery">
                 <DeliverySettingsCard settings={settings} {...cardProps("delivery")} />
-              </JumpTarget>
-              <JumpTarget card="payment">
-                <PaymentSettingsCard settings={settings} {...cardProps("payment")} />
               </JumpTarget>
               <JumpTarget card="coupons">
                 <CouponsSettingsCard settings={settings} {...cardProps("coupons")} />

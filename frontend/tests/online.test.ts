@@ -5,6 +5,7 @@ import {
   applyFreeDeliveryMinimum,
   couponInput,
   DELIVERY_MINUTES,
+  deliveryAutoQuotes,
   deliveryDraft,
   deliveryInput,
   deliveryTierRanges,
@@ -270,19 +271,22 @@ const noDelivery = {
   deliveryAutoQuote: false,
 };
 const noNotes = { zh: "", it: "", en: "" };
-const blankDraft = { origin: "", tiers: [], minOrder: "", notes: noNotes, enabled: false };
+const blankDraft = { tiers: [], minOrder: "", notes: noNotes, enabled: false };
 
 test("delivery settings trim notes, store blanks as null and reject notes over 500 characters", () => {
   const saved = { ...noDelivery, deliveryNoteIt: "Solo Prato centro" };
   const draft = deliveryDraft(saved);
   assert.deepEqual(draft, { ...blankDraft, notes: { zh: "", it: "Solo Prato centro", en: "" } });
-  const unchanged = deliveryInput(draft);
+  const unchanged = deliveryInput(draft, false);
   assert.ok(unchanged.ok && sameDelivery(unchanged.input, saved));
 
-  const edited = deliveryInput({
-    ...blankDraft,
-    notes: { zh: "   ", it: "  Solo Prato centro  ", en: ` ${"a".repeat(500)} ` },
-  });
+  const edited = deliveryInput(
+    {
+      ...blankDraft,
+      notes: { zh: "   ", it: "  Solo Prato centro  ", en: ` ${"a".repeat(500)} ` },
+    },
+    false,
+  );
   assert.deepEqual(edited, {
     ok: true,
     input: {
@@ -291,15 +295,13 @@ test("delivery settings trim notes, store blanks as null and reject notes over 5
       noteIt: "Solo Prato centro",
       noteEn: "a".repeat(500),
       minOrderCents: null,
-      originLat: null,
-      originLng: null,
       tiers: [],
     },
   });
   assert.ok(edited.ok && !sameDelivery(edited.input, saved));
 
   assert.deepEqual(
-    deliveryInput({ ...blankDraft, notes: { zh: "配".repeat(501), it: "", en: "" } }),
+    deliveryInput({ ...blankDraft, notes: { zh: "配".repeat(501), it: "", en: "" } }, false),
     { ok: false, problem: { field: "note", language: "zh" } },
   );
 });
@@ -307,7 +309,7 @@ test("delivery settings trim notes, store blanks as null and reject notes over 5
 test("the delivery minimum is a positive decimal amount, blank for none", () => {
   const saved = { ...noDelivery, deliveryMinOrderCents: 1550 };
   assert.equal(deliveryDraft(saved).minOrder, "15.50");
-  const same = deliveryInput(deliveryDraft(saved));
+  const same = deliveryInput(deliveryDraft(saved), false);
   assert.ok(same.ok && sameDelivery(same.input, saved));
   for (const [text, cents] of [
     ["15", 1500],
@@ -315,13 +317,13 @@ test("the delivery minimum is a positive decimal amount, blank for none", () => 
     ["0.01", 1],
     ["  ", null],
   ] as const) {
-    const parsed = deliveryInput({ ...blankDraft, minOrder: text });
+    const parsed = deliveryInput({ ...blankDraft, minOrder: text }, false);
     assert.ok(parsed.ok, text);
     assert.equal(parsed.input.minOrderCents, cents, text);
   }
   for (const text of ["0", "0.00", "-5", "15.555", "15 €"])
     assert.deepEqual(
-      deliveryInput({ ...blankDraft, minOrder: text }),
+      deliveryInput({ ...blankDraft, minOrder: text }, false),
       { ok: false, problem: { field: "minOrder" } },
       text,
     );
@@ -369,24 +371,26 @@ test("fee bands take kilometres and a fee, save nearest first and round-trip unc
   assert.deepEqual(draft, {
     ...blankDraft,
     enabled: true,
-    origin: "43.88015, 11.09612",
     tiers: [
       { km: "2.5", fee: "0.00", freeDeliveryMinCents: null },
       { km: "6", fee: "4.00", freeDeliveryMinCents: 3000 },
     ],
   });
-  const same = deliveryInput(draft);
+  const same = deliveryInput(draft, true);
   assert.ok(same.ok && sameDelivery(same.input, saved));
 
   // Typed in any order with a decimal comma; saved nearest first.
-  const typed = deliveryInput({
-    ...draft,
-    tiers: [
-      { ...emptyTierDraft, km: "10", fee: "6" },
-      { ...emptyTierDraft, km: "0,5", fee: "0" },
-      { ...emptyTierDraft, km: "30", fee: "12,50" },
-    ],
-  });
+  const typed = deliveryInput(
+    {
+      ...draft,
+      tiers: [
+        { ...emptyTierDraft, km: "10", fee: "6" },
+        { ...emptyTierDraft, km: "0,5", fee: "0" },
+        { ...emptyTierDraft, km: "30", fee: "12,50" },
+      ],
+    },
+    true,
+  );
   assert.ok(typed.ok);
   assert.deepEqual(typed.input.tiers, [
     { maxMeters: 500, feeCents: 0, freeDeliveryMinCents: null },
@@ -410,13 +414,12 @@ test("fee bands take kilometres and a fee, save nearest first and round-trip unc
     ],
   ] as const)
     assert.deepEqual(
-      deliveryInput({ ...draft, tiers: tiers.map((tier) => ({ ...emptyTierDraft, ...tier })) }),
+      deliveryInput(
+        { ...draft, tiers: tiers.map((tier) => ({ ...emptyTierDraft, ...tier })) },
+        true,
+      ),
       { ok: false, problem },
     );
-  assert.deepEqual(deliveryInput({ ...draft, origin: "Via Roma 1" }), {
-    ok: false,
-    problem: { field: "origin" },
-  });
   assert.equal(MAX_DELIVERY_TIERS, 5);
 });
 
@@ -463,21 +466,26 @@ test("the base fee returns only when a retained band loses its free delivery thr
   assert.equal(restoresBaseDeliveryFee(draft.slice(0, 1), saved), false);
 });
 
-test("delivery turns on only with the coordinates and a band, and off keeps both", () => {
+test("delivery turns on only with the platform's location and a band, and off needs neither", () => {
   const tiers = [{ ...emptyTierDraft, km: "3", fee: "2" }];
-  const origin = "43.88015, 11.09612";
+  // The location is checked first: only the platform can fix it.
   for (const draft of [
     { ...blankDraft, enabled: true, tiers },
-    { ...blankDraft, enabled: true, origin },
+    { ...blankDraft, enabled: true },
   ])
-    assert.deepEqual(deliveryInput(draft), { ok: false, problem: { field: "setup" } });
-  assert.ok(deliveryInput({ ...blankDraft, enabled: true, origin, tiers }).ok);
-  const off = deliveryInput({ ...blankDraft, origin, tiers });
+    assert.deepEqual(deliveryInput(draft, false), { ok: false, problem: { field: "location" } });
+  assert.deepEqual(deliveryInput({ ...blankDraft, enabled: true }, true), {
+    ok: false,
+    problem: { field: "setup" },
+  });
+  assert.ok(deliveryInput({ ...blankDraft, enabled: true, tiers }, true).ok);
+  const off = deliveryInput({ ...blankDraft, tiers }, false);
   assert.ok(off.ok);
-  assert.deepEqual(
-    [off.input.originLat, off.input.originLng, off.input.tiers],
-    [43.88015, 11.09612, [{ maxMeters: 3000, feeCents: 200, freeDeliveryMinCents: null }]],
-  );
+  assert.deepEqual(off.input.tiers, [
+    { maxMeters: 3000, feeCents: 200, freeDeliveryMinCents: null },
+  ]);
+  // The owner's write never carries the coordinates.
+  assert.ok(!("originLat" in off.input));
 });
 
 test("a typed delivery fee is a decimal amount, 0 when free, within the safe total", () => {
@@ -564,29 +572,19 @@ test("online payment only warns that delivery cannot be ordered without automati
     deliveryTiers: [{ maxMeters: 3000, feeCents: 200, freeDeliveryMinCents: null }],
     deliveryAutoQuote: true,
   };
-  assert.equal(paymentDeliveryWarning("ONLINE_ONLY", delivery), false);
+  // Automatic quotes need the server's key, the restaurant's point and a band.
+  assert.equal(deliveryAutoQuotes(delivery), true);
+  assert.equal(deliveryAutoQuotes({ ...delivery, deliveryAutoQuote: false }), false);
   assert.equal(
-    paymentDeliveryWarning("ONLINE_ONLY", { ...delivery, deliveryAutoQuote: false }),
-    true,
-  );
-  assert.equal(
-    paymentDeliveryWarning("ONLINE_ONLY", {
-      ...delivery,
-      deliveryOriginLat: null,
-      deliveryOriginLng: null,
-    }),
-    true,
-  );
-  assert.equal(paymentDeliveryWarning("ONLINE_ONLY", { ...delivery, deliveryTiers: [] }), true);
-  // In person stays possible for unpriced deliveries, and without delivery there is nothing to warn.
-  for (const mode of ["OFFLINE_ONLY", "EITHER"] as const)
-    assert.equal(paymentDeliveryWarning(mode, { ...delivery, deliveryAutoQuote: false }), false);
-  assert.equal(
-    paymentDeliveryWarning("ONLINE_ONLY", {
-      ...delivery,
-      deliveryEnabled: false,
-      deliveryAutoQuote: false,
-    }),
+    deliveryAutoQuotes({ ...delivery, deliveryOriginLat: null, deliveryOriginLng: null }),
     false,
   );
+  assert.equal(deliveryAutoQuotes({ ...delivery, deliveryTiers: [] }), false);
+
+  assert.equal(paymentDeliveryWarning("ONLINE_ONLY", { enabled: true, autoQuote: true }), false);
+  assert.equal(paymentDeliveryWarning("ONLINE_ONLY", { enabled: true, autoQuote: false }), true);
+  // In person stays possible for unpriced deliveries, and without delivery there is nothing to warn.
+  for (const mode of ["OFFLINE_ONLY", "EITHER"] as const)
+    assert.equal(paymentDeliveryWarning(mode, { enabled: true, autoQuote: false }), false);
+  assert.equal(paymentDeliveryWarning("ONLINE_ONLY", { enabled: false, autoQuote: false }), false);
 });
