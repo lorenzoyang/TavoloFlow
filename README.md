@@ -51,12 +51,13 @@ order, into the restaurant's own Stripe account. The app does not replace a fisc
   payment and browse the bill history. For online ordering they set the public phone, weekly hours,
   advance notice for scheduled pickup and delivery rules. Each distance band can waive its fee once
   the food subtotal after coupons reaches its threshold. A separate optional minimum applies to all
-  deliveries. Owners create coupon codes, choose how online customers pay, correct delivery fees
+  deliveries. Owners create coupon codes, correct delivery fees
   and close collected or delivered orders; anything to refund is refunded automatically. From Home, owners can read and acknowledge their restaurant's
   subscription notices.
 - **Platform administrators** create restaurants and their accounts, choose each restaurant's color
-  theme, and turn QR dine-in and online ordering on for each restaurant with its online link, and
-  connect the restaurant's Stripe account for online payment. They set
+  theme and default menu language, turn QR dine-in and online ordering on for each restaurant with its
+  online link and the restaurant's location for delivery, and connect the restaurant's Stripe account
+  for online payment and choose how online customers pay. They set
   the monthly fee, register one or more months in a single period and confirm payments received
   outside the app.
 

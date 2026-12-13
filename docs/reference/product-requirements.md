@@ -20,8 +20,8 @@ The technical project name, namespaces and internal identifiers remain TavoloFlo
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Guest                  | Browse without an account; join the current visit; order and view that table's submitted orders                                           |
 | STAFF                  | Open visits, manage incoming work, mark dishes served, toggle availability/ordering, read active bills and close qualifying zero bills    |
-| OWNER                  | All staff capabilities plus menu/table maintenance, payment confirmation and mode, closed history, staff password reset and subscriptions |
-| Platform administrator | Create/manage restaurants and store accounts, turn services on, connect Stripe, select themes/join-code policy, manage periods and fees   |
+| OWNER                  | All staff capabilities plus menu/table maintenance, payment confirmation, closed history, staff password reset and subscriptions          |
+| Platform administrator | Create/manage restaurants and store accounts, turn services on, connect Stripe and choose how customers pay, set themes, menu language, delivery location and join-code policy, manage periods and fees |
 
 Each restaurant has at most one shared OWNER and one shared STAFF account.
 Multiple devices may use the same account; individual employee/device sessions are not managed.
@@ -37,7 +37,7 @@ The platform creates a suspended restaurant with ordering off and both store acc
 choosing its services: QR dine-in, online ordering or both, with a readable online link
 when online ordering is on. Restaurants without dine-in have no floor or tables. Online ordering covers
 immediate or scheduled pickup and restaurant-run delivery, paid on collection or delivery or, where
-the owner chooses it, online: the card is held at checkout and charged only when staff accept, into
+the platform turns it on at the owner's request, online: the card is held at checkout and charged only when staff accept, into
 the restaurant's own Stripe account, which the platform connects (see
 [online ordering](online-ordering.md#online-payment)). Staff accept each order first. Scheduled
 pickup enters the kitchen at the preparation time selected by staff. Staff devices can turn on

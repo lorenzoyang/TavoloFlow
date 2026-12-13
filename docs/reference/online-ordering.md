@@ -31,8 +31,7 @@ render a "service not offered" state.
 | `PUT /api/owner/online/hours`    | OWNER        | `{ slots: [{ weekday, opensMinute, closesMinute }] }` → settings |
 | `PATCH /api/owner/online/phone`  | OWNER        | `{ publicPhone }`, blank clears → settings                       |
 | `PUT /api/owner/online/pickup`   | OWNER        | `{ minNoticeMinutes, maxDaysAhead? }` → settings |
-| `PUT /api/owner/online/delivery` | OWNER        | `{ enabled, noteZh, noteIt, noteEn, minOrderCents, originLat, originLng, tiers: [{ maxMeters, feeCents, freeDeliveryMinCents? }] }` → settings |
-| `PUT /api/owner/online/payment`  | OWNER        | `{ mode, prepayScheduledPickup }` → settings                     |
+| `PUT /api/owner/online/delivery` | OWNER        | `{ enabled, noteZh, noteIt, noteEn, minOrderCents, tiers: [{ maxMeters, feeCents, freeDeliveryMinCents? }] }` → settings |
 | `POST /api/owner/online/coupons` | OWNER        | `{ code, percentOff, validUntil }` → settings                    |
 | `DELETE /api/owner/online/coupons/{id}` | OWNER | → settings (also when already gone)                              |
 
@@ -48,8 +47,9 @@ Each band is `{ maxMeters, feeCents, freeDeliveryMinCents }`, nearest first, and
 is set while a slot accepts orders. Times are UTC. Delivery never changes `status`: pickup stays
 possible whether or not the restaurant delivers. `deliveryAutoQuote` here only says whether the server
 has a Geoapify key (`IDeliveryRouting.Enabled`), so the delivery card can describe automatic or manual
-fees before the owner saves the location and bands; while delivery is on, which needs both, it matches
-the bootstrap's flag.
+fees before the platform sets the location and the owner saves the bands; while delivery is on, which
+needs both, it matches the bootstrap's flag. The settings also carry the location and the payment mode
+the platform set, for display only.
 
 The read is one Repeatable Read snapshot. Every write owns a transaction, takes restaurant UPDATE
 (so a later submission holding restaurant SHARE sees the old or the new settings, never half), rejects
@@ -152,30 +152,30 @@ together, under restaurant UPDATE like the other settings; `enabled` is required
 the fee. The minimum applies to delivery only and compares what the restaurant receives for the
 dishes: their total after the coupon, excluding the fee (`OnlineDelivery.DiscountedItemsCents`).
 
-Fees go by road distance from the restaurant. The owner pastes the restaurant's coordinates as Google
-Maps copies them after a right click on a computer and a click on the numbers: decimal degrees with a
+Fees go by road distance from the restaurant. The platform administrator pastes the restaurant's
+coordinates on the restaurant page (`PATCH /api/platform/restaurants/{id}/delivery-origin`, see
+[accounts and platform](accounts-platform.md#settings-set-by-the-platform)) as Google Maps copies them after a right click on a computer and a click on the numbers: decimal degrees with a
 point, latitude first, a comma, then the longitude (`43.88015, 11.09612`, Google's own example being
 `41.40338, 2.17403`; `41,40338, 2,17403` is refused). The hint recommends a computer and only
 mentions that a long press on a phone shows them but makes them awkward to copy, because the phone
-apps show a dropped pin's coordinates only briefly; the platform administrator usually sets this up
-when creating the restaurant. Share links hold no coordinates. The placeholder reads "e.g. …" so an
-empty field never looks filled, and the page links to that point so the owner can check the pin
-(`parseOrigin`, `originMapsUrl`). They are stored in `delivery_origin_lat`/`delivery_origin_lng`
+apps show a dropped pin's coordinates only briefly. Share links hold no coordinates. The placeholder
+reads "e.g. …" so an empty field never looks filled, and both the platform page and the owner's
+delivery card link to that point to check the pin (`parseOrigin`, `originMapsUrl`). They are stored in `delivery_origin_lat`/`delivery_origin_lng`
 (`numeric(8,6)`/`numeric(9,6)`, rounded to six decimals, both or neither, in range:
-`ck_restaurant_delivery_origin`) and never leave staff pages. The fee bands live in `delivery_tiers`
+`ck_restaurant_delivery_origin`) and never leave staff and platform pages. The fee bands live in `delivery_tiers`
 (`(restaurant_id, max_meters)` key, `max_meters` 1–30,000, `fee_cents` from 0 for free,
 `free_delivery_min_cents` optional with the same positive whole-cent range as the minimum order,
 `ON DELETE CASCADE`): at most five at distinct distances, sent in any order and returned nearest
 first; the farthest is the delivery limit. The page edits them in kilometres with one decimal.
-The write sends `tiers` (required, empty for none) and both coordinates or neither, and replaces the
-bands whole like the week of hours. Turning delivery on needs the coordinates and at least one band:
-the request carries the switch and its setup together, so a contradiction is `VALIDATION_FAILED`, and
+The owner's write sends `tiers` (required, empty for none) and replaces the bands whole like the week
+of hours; it never changes the coordinates. Turning delivery on needs stored coordinates, checked
+under the restaurant UPDATE lock, and at least one band, otherwise `VALIDATION_FAILED`;
 `ck_restaurant_delivery_ready` keeps the coordinates in the database while delivery is on (bands, in
-another table, are the write's check). The `DeliveryTiers` migration turned delivery off for every
+another table, are the write's check), so the platform cannot clear them while delivery is on. The `DeliveryTiers` migration turned delivery off for every
 restaurant, none of which had coordinates or bands. The switch turns the whole card on, so it comes
 first, under the title, whose badge shows the saved state (on or off) whatever the unsaved switch
 says; below the switch, a changed but unsaved value says it applies once saved. Then come the
-coordinates, bands, minimum, free-delivery thresholds and notes. Each band can waive its base fee when
+location line (the stored point with a link to check it, or a request to contact the platform), bands, minimum, free-delivery thresholds and notes. Each band can waive its base fee when
 the food subtotal after coupons reaches its `freeDeliveryMinCents`. Checkout still requires the
 restaurant-wide delivery minimum. The owner can apply a threshold to several bands in one edit or
 set different thresholds for different bands. Matching thresholds appear together with an Edit
@@ -186,7 +186,9 @@ changes together with the rest of the delivery settings. While the card has chan
 discard buttons stay in view within the card, above the staff tabs on phones. The same action area
 shows the save result. New bands start with an empty threshold. The intro describes automatic fees
 when `deliveryAutoQuote` is true, otherwise bands picked on acceptance. Turning the switch on without
-the coordinates or a band fails the save check, which scrolls to the missing field.
+a stored location or a band fails the save check, which scrolls to the location line or the add-band
+button. With `ONLINE_ONLY`, delivery on and no automatic quotes, the card warns that customers cannot
+place delivery orders and that the platform changes the payment mode (`paymentDeliveryWarning`).
 
 Owner editor screenshots are available in [English](../images/free-delivery-settings-en.webp),
 [Italian](../images/free-delivery-settings-it.webp) and [Chinese](../images/free-delivery-settings-zh.webp).
@@ -289,26 +291,28 @@ connection while payments are pending ([pending payments](accounts-platform.md#p
 Step 15 added the privacy text and the guides, and its last part, a full test-mode run on the real
 domain with a demo restaurant, passed after the release (2026-12-12). No restaurant connects a live key
 before the open points of design §17.11 (accounting, privacy review) are answered.
-Until a restaurant chooses otherwise every restaurant stays `OFFLINE_ONLY`. The platform connects the restaurant's own Stripe account
-([accounts and platform](accounts-platform.md#stripe-connection)); the OWNER then chooses how
-customers pay for online orders.
+Every restaurant stays `OFFLINE_ONLY` until the platform chooses otherwise. The platform connects the restaurant's own Stripe account
+([accounts and platform](accounts-platform.md#stripe-connection)); the platform then chooses how
+customers pay for online orders, at the owner's request.
 
 | Rule           | Contract                                                                                                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Modes          | `OFFLINE_ONLY` (default, every existing restaurant), `ONLINE_ONLY` or `EITHER` (`restaurants.payment_mode`, `ck_restaurant_payment_mode`)                                  |
 | Prepay switch  | `prepayScheduledPickup` (default true): with `EITHER`, scheduled pickups must be paid online; stored as sent and ignored by the other modes                                |
 | Stripe needed  | `ONLINE_ONLY` or `EITHER` without a `stripe_accounts` row returns `STRIPE_NOT_CONNECTED` (409); disconnecting resets the mode to `OFFLINE_ONLY` in the same transaction |
-| Write          | A settings write: restaurant UPDATE, `ONLINE_NOT_OFFERED`, `VALIDATION_FAILED` for another mode or a missing field, the fresh settings and no pending marker             |
+| Write          | A platform write (`PUT /api/platform/restaurants/{id}/payment`): restaurant UPDATE, `RESTAURANT_NOT_FOUND`, `ONLINE_NOT_OFFERED` (409), `VALIDATION_FAILED` for another mode or a missing field, the actor logged, the restaurant summary and the `payment` management pending marker |
 | Later requests | A change applies to later submissions only; submitted requests keep the payment method they were submitted with                                                       |
 
-The OWNER's "Payment" card comes after delivery, because its warning depends on it. It offers the
-three modes as radio choices, each with one line on what customers do, and the prepay switch only
-under `EITHER`. Without a connection it says the platform must connect Stripe first and disables the
-online choices; in test mode a badge beside the title and a notice say only test cards work. With
-`ONLINE_ONLY`, delivery on and no automatic quotes (`paymentDeliveryWarning`: no Geoapify key, or no
-coordinates or bands), it warns that delivery orders could not be placed, because an online payment
-holds exactly what acceptance charges and an unpriced delivery can only be paid in person. STAFF read
-the same settings but do not see the card.
+The platform sets it in the restaurant page's Online payment section, below the connection and only
+while online ordering is on: the three modes as radio choices, each with one line on what customers
+do, and the prepay switch only under `EITHER`. Without a connection the online choices are disabled.
+Saving opens the management confirmation, which names the new mode and says it applies to later
+orders only. With `ONLINE_ONLY`, delivery on and no automatic quotes (`paymentDeliveryWarning` over the
+detail's `delivery { enabled, autoQuote }`: no Geoapify key, or no coordinates or bands), the form
+warns that delivery orders could not be placed, because an online payment holds exactly what
+acceptance charges and an unpriced delivery can only be paid in person; the owner's delivery card
+repeats the warning. Store pages only show the result: the status card's "Customers pay" line, for
+OWNER and STAFF, with the prepay rule under `EITHER` and, in test mode, that only test cards work.
 
 ## Online payment
 
@@ -1346,14 +1350,15 @@ with a foreign SIM can call the restaurant.
 `/staff/online-settings` (from 首页, with a back link) shows the status, the full online link with copy
 and open actions, and its QR PNG, generated in the browser with the table QR options and the same
 `VITE_PUBLIC_BASE_URL` origin rule (`publicMenuUrl` accepts `/r/{slug}`). STAFF and OWNER pause or
-resume; OWNER also edits the phone, the week, scheduled pickup, delivery (the switch, coordinates, bands, minimum,
-free-delivery thresholds and three note fields), the payment mode and coupons (a list with the percentage, last day or
+resume; OWNER also edits the phone, the week, scheduled pickup, delivery (the switch, bands, minimum,
+free-delivery thresholds and three note fields; the location is read-only) and coupons (a list with the percentage, last day or
 an expired badge, a delete button behind `ConfirmDialog`, and a create form with code, percentage and
 an optional date input). A partial date is refused with a translated field message; only a genuinely
 empty control means no expiry. Submission reads the date control's current value and `validity.badInput`
 again, because partial native date edits can leave the value empty without firing React's `onChange`.
-A missing phone or week is explained in one warning. OWNER's page starts with a row of jump buttons
-(hours, scheduled pickup, delivery, payment, coupons) that scroll to a card and focus it without adding
+A missing phone or week is explained in one warning. The status card also says how customers pay, for both
+roles, and tells OWNER that the platform sets it. OWNER's page starts with a row of jump buttons
+(hours, scheduled pickup, delivery, coupons) that scroll to a card and focus it without adding
 a history entry; STAFF, with two cards, have none. The hours and delivery cards show a summary until
 their edit button opens the form: consecutive days with the same slots share a line (`hourRuns`), and
 delivery lists its bands with their free-delivery thresholds and the minimum order. A save or Cancel

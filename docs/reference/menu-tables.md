@@ -22,7 +22,6 @@ public photo read.
 | `PUT /api/owner/menu/items/{id}`                  | OWNER       | 200, item preserving availability/photo             |
 | `DELETE /api/owner/menu/items/{id}`               | OWNER       | 204                                                 |
 | `PATCH /api/staff/menu-items/{id}/availability`   | OWNER/STAFF | 200, item                                           |
-| `PATCH /api/owner/menu/default-language`          | OWNER       | 200, `{ defaultLanguage }`                          |
 | `POST /api/owner/menu/option-groups`              | OWNER       | 201, option group                                   |
 | `PUT /api/owner/menu/option-groups/{id}`          | OWNER       | 200, option group preserving option availability    |
 | `DELETE /api/owner/menu/option-groups/{id}`       | OWNER       | 204, options and dish links removed                 |
@@ -71,8 +70,7 @@ on `salePriceCents`, repeated by `ck_item_sale_price`). It is part of the conten
 change, and only OWNER sets it. There is no schedule: the owner clears it to end the sale. QR and online
 orders charge the sale price plus the full option deltas (`OrderOptions.Resolve`); order snapshots keep
 only the charged `unitPriceCents`, so kitchen, bills and history never see the regular price. Staff and
-guest menus show the regular price struck through before the sale price (`DishPrice`). Availability uses `{ "isAvailable": false }`; default language uses
-`{ "defaultLanguage": "it" }`. These endpoints update only their own setting.
+guest menus show the regular price struck through before the sale price (`DishPrice`). Availability uses `{ "isAvailable": false }`. This endpoint updates only its own setting.
 
 ## Content, language and concurrency
 
@@ -86,8 +84,10 @@ guest menus show the regular price struck through before the sale price (`DishPr
   supported application codes, deduplicate them and store canonical ordering. Old unreviewed data may
   be viewed or made unavailable, but restoring it requires OWNER review. An empty reviewed array means
   no declarable allergen was identified, not absence of cross-contact.
-- Default language is an OWNER preference (`zh`, `it`, `en`), valid even for an empty menu or missing
-  translation. Content edits, deletions and availability never repair or replace it.
+- Default language is a restaurant preference set only by the platform (`zh`, `it`, `en`; `PATCH
+  /api/platform/restaurants/{id}/default-language`, see
+  [accounts and platform](accounts-platform.md#settings-set-by-the-platform)), valid even for an empty
+  menu or missing translation. Content edits, deletions and availability never repair or replace it.
 - `availableLanguages` is read-only metadata derived from loaded category/item names, including empty
   categories and sold-out items. Descriptions do not add languages; the metadata does not constrain
   default or interface language choices.
