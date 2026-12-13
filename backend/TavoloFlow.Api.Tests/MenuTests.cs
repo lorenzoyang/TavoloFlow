@@ -12,6 +12,7 @@ using TavoloFlow.Api.Accounts;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Menus;
+using TavoloFlow.Api.Platform;
 using static TavoloFlow.Api.Tests.AccountTestHost;
 
 namespace TavoloFlow.Api.Tests;
@@ -21,13 +22,17 @@ public sealed class MenuTests(PostgreSqlFixture database) : IClassFixture<Postgr
     private const string Password = "Menu-test-password-123";
     private const string Categories = "/api/owner/menu/categories";
     private const string Items = "/api/owner/menu/items";
-    private const string DefaultLanguage = "/api/owner/menu/default-language";
+
+    // Only the platform sets the default language.
+    private static string DefaultLanguage(Guid restaurantId) =>
+        $"/api/platform/restaurants/{restaurantId}/default-language";
 
     [Fact]
     public async Task Categories_SuspendedRestaurant_NormalizesEditsAndDeletes()
     {
         using var host = new AccountTestHost(database);
-        using var client = await LoginAsync(host, await SeedAsync());
+        var user = await SeedAsync();
+        using var client = await LoginAsync(host, user);
         var empty = await ReadAsync(client);
         Assert.Empty(empty.Categories);
         Assert.Empty(empty.AvailableLanguages);
@@ -52,15 +57,11 @@ public sealed class MenuTests(PostgreSqlFixture database) : IClassFixture<Postgr
         var after = await ReadAsync(client);
         Assert.Empty(after.Categories);
         Assert.Equal("it", after.DefaultLanguage);
+        using var admin = await AdminAsync(host);
         Assert.Equal(
             HttpStatusCode.OK,
             (
-                await SendAsync(
-                    client,
-                    HttpMethod.Patch,
-                    DefaultLanguage,
-                    new { defaultLanguage = "zh" }
-                )
+                await SetLanguageAsync(admin, user.RestaurantId, new { defaultLanguage = "zh" })
             ).StatusCode
         );
         Assert.Equal("zh", (await ReadAsync(client)).DefaultLanguage);
@@ -784,7 +785,6 @@ public sealed class MenuTests(PostgreSqlFixture database) : IClassFixture<Postgr
                 (HttpMethod.Post, Items, ValidItem(category.Id)),
                 (HttpMethod.Put, $"{Items}/{item.Id}", ValidItem(category.Id)),
                 (HttpMethod.Delete, $"{Items}/{item.Id}", null),
-                (HttpMethod.Patch, DefaultLanguage, new { defaultLanguage = "zh" }),
             }
         )
             await AssertErrorAsync(
@@ -1160,19 +1160,19 @@ public sealed class MenuTests(PostgreSqlFixture database) : IClassFixture<Postgr
     public async Task DefaultLanguage_EmptyOrUntranslatedMenu_AcceptsAnySupportedPreference()
     {
         using var host = new AccountTestHost(database);
-        using var client = await LoginAsync(host, await SeedAsync());
+        var user = await SeedAsync();
+        using var client = await LoginAsync(host, user);
+        using var admin = await AdminAsync(host);
         foreach (var language in new[] { "zh", "it", "en" })
         {
-            var response = await SendAsync(
-                client,
-                HttpMethod.Patch,
-                DefaultLanguage,
+            var response = await SetLanguageAsync(
+                admin,
+                user.RestaurantId,
                 new { defaultLanguage = language }
             );
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Single(body.EnumerateObject());
-            Assert.Equal(language, body.GetProperty("defaultLanguage").GetString());
+            var summary = (await response.Content.ReadFromJsonAsync<RestaurantSummary>())!;
+            Assert.Equal(language, summary.DefaultLanguage);
             var empty = await ReadAsync(client);
             Assert.Equal(language, empty.DefaultLanguage);
             Assert.Empty(empty.AvailableLanguages);
@@ -1182,21 +1182,15 @@ public sealed class MenuTests(PostgreSqlFixture database) : IClassFixture<Postgr
         Assert.Equal(
             HttpStatusCode.OK,
             (
-                await SendAsync(
-                    client,
-                    HttpMethod.Patch,
-                    DefaultLanguage,
-                    new { defaultLanguage = "it" }
-                )
+                await SetLanguageAsync(admin, user.RestaurantId, new { defaultLanguage = "it" })
             ).StatusCode
         );
         Assert.Equal(new[] { "zh" }, (await ReadAsync(client)).AvailableLanguages);
         foreach (var invalid in new string?[] { "fr", "IT", " it ", "", null })
         {
-            var response = await SendAsync(
-                client,
-                HttpMethod.Patch,
-                DefaultLanguage,
+            var response = await SetLanguageAsync(
+                admin,
+                user.RestaurantId,
                 new { defaultLanguage = invalid }
             );
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -1206,16 +1200,33 @@ public sealed class MenuTests(PostgreSqlFixture database) : IClassFixture<Postgr
             Assert.Equal("it", (await ReadAsync(client)).DefaultLanguage);
         }
         await AssertErrorAsync(
-            await SendAsync(
-                client,
-                HttpMethod.Patch,
-                DefaultLanguage,
-                new { defaultLanguage = "en" },
-                csrf: false
-            ),
+            await SetLanguageAsync(admin, user.RestaurantId, new { defaultLanguage = "en", x = 1 }),
             HttpStatusCode.BadRequest,
-            "CSRF_VALIDATION_FAILED"
+            "VALIDATION_FAILED"
         );
+        await AssertErrorAsync(
+            await SetLanguageAsync(admin, Guid.NewGuid(), new { defaultLanguage = "en" }),
+            HttpStatusCode.NotFound,
+            "RESTAURANT_NOT_FOUND"
+        );
+        // The owner has no platform identity, and the owner's own endpoint is gone.
+        await AssertErrorAsync(
+            await SetLanguageAsync(client, user.RestaurantId, new { defaultLanguage = "en" }),
+            HttpStatusCode.Unauthorized,
+            "UNAUTHENTICATED"
+        );
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (
+                await SendAsync(
+                    client,
+                    HttpMethod.Patch,
+                    "/api/owner/menu/default-language",
+                    new { defaultLanguage = "en" }
+                )
+            ).StatusCode
+        );
+        Assert.Equal("it", (await ReadAsync(client)).DefaultLanguage);
     }
 
     [Fact]
@@ -1279,7 +1290,13 @@ public sealed class MenuTests(PostgreSqlFixture database) : IClassFixture<Postgr
         using var client = await LoginAsync(host, user);
         var category = await CreateCategoryAsync(client, new(null, "Piatti", null));
         var item = await CreateItemAsync(client, ValidItem(category.Id));
-        await SendAsync(client, HttpMethod.Patch, DefaultLanguage, new { defaultLanguage = "zh" });
+        using (var admin = await AdminAsync(host))
+            Assert.Equal(
+                HttpStatusCode.OK,
+                (
+                    await SetLanguageAsync(admin, user.RestaurantId, new { defaultLanguage = "zh" })
+                ).StatusCode
+            );
         Guid lineId;
         await using (var context = database.CreateContext())
         {
@@ -1473,9 +1490,10 @@ public sealed class MenuTests(PostgreSqlFixture database) : IClassFixture<Postgr
         using var host = new AccountTestHost(database);
         using var first = await LoginAsync(host, user);
         using var second = await LoginAsync(host, user);
+        using var admin = await AdminAsync(host);
         var category = await CreateCategoryAsync(first);
         var results = await Task.WhenAll(
-            SendAsync(first, HttpMethod.Patch, DefaultLanguage, new { defaultLanguage = "en" }),
+            SetLanguageAsync(admin, user.RestaurantId, new { defaultLanguage = "en" }),
             SendAsync(
                 second,
                 HttpMethod.Put,
@@ -1745,6 +1763,33 @@ public sealed class MenuTests(PostgreSqlFixture database) : IClassFixture<Postgr
         await context.SaveChangesAsync();
         return user;
     }
+
+    private async Task<HttpClient> AdminAsync(AccountTestHost host)
+    {
+        var browser = host.Browser();
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await PlatformAccountTests.LoginAsync(
+                    browser,
+                    await PlatformAccountTests.SeedAsync(database)
+                )
+            ).StatusCode
+        );
+        return browser;
+    }
+
+    private static Task<HttpResponseMessage> SetLanguageAsync(
+        HttpClient browser,
+        Guid restaurantId,
+        object body
+    ) =>
+        PlatformAccountTests.WriteAsync(
+            browser,
+            DefaultLanguage(restaurantId),
+            body,
+            HttpMethod.Patch
+        );
 
     private static async Task<HttpClient> LoginAsync(AccountTestHost host, RestaurantUser user)
     {

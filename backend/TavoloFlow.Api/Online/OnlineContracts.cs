@@ -21,13 +21,6 @@ public sealed record OnlinePickupInput(
     int? MaxDaysAhead = null
 );
 
-// The customer's payment choices; the switch matters only when both are offered.
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record OnlinePaymentInput(
-    [Required, RegularExpression("^(OFFLINE_ONLY|ONLINE_ONLY|EITHER)$")] string? Mode,
-    [Required] bool? PrepayScheduledPickup
-);
-
 // Blank clears the phone, which stops online orders.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PublicPhoneInput(
@@ -48,10 +41,10 @@ public sealed record DeliveryTierInput(
     long? FreeDeliveryMinCents = null
 );
 
-// Delivery: the switch, the optional note per language, the optional minimum order, the restaurant's
-// coordinates and the fee bands (an empty list for none), replaced together. Blank notes are stored as
-// NULL; turning delivery off keeps the rest for the next time. Turning it on needs the coordinates and
-// at least one band.
+// Delivery: the switch, the optional note per language, the optional minimum order and the fee bands
+// (an empty list for none), replaced together. Blank notes are stored as NULL; turning delivery off keeps
+// the rest for the next time. Turning it on needs the restaurant's coordinates, which the platform sets,
+// and at least one band.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OnlineDeliveryInput(
     [Required] bool? Enabled,
@@ -59,8 +52,6 @@ public sealed record OnlineDeliveryInput(
     string? NoteIt,
     string? NoteEn,
     long? MinOrderCents,
-    decimal? OriginLat,
-    decimal? OriginLng,
     [Required] DeliveryTierInput?[]? Tiers
 );
 

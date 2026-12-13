@@ -318,6 +318,16 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                     tiers,
                     minOrderCents = 9_007_199_254_740_992L,
                 },
+                // The platform sets the location; the owner's write no longer carries it.
+                new
+                {
+                    enabled = false,
+                    tiers,
+                    originLat = 43.880153m,
+                    originLng = 11.096122m,
+                },
+                // Turning delivery on needs the location the platform stores.
+                new { enabled = true, tiers },
             }
         )
             await AssertErrorAsync(
@@ -326,6 +336,7 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                 "VALIDATION_FAILED"
             );
         Assert.False((await ReadAsync(ownerClient)).DeliveryEnabled);
+        await SetOriginAsync(restaurantId, 43.880153m, 11.096122m);
 
         // Notes are optional; blank ones are stored as null and the rest are trimmed.
         var on = await SettingsAsync(
@@ -340,8 +351,6 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                     noteIt = $"  Solo Prato centro.{new string(' ', 600)}",
                     noteEn = (string?)null,
                     minOrderCents = 1500L,
-                    originLat = 43.880153m,
-                    originLng = 11.096122m,
                     tiers,
                 }
             )
@@ -366,8 +375,6 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                     enabled = false,
                     noteIt = on.DeliveryNoteIt,
                     minOrderCents = 1500L,
-                    originLat = 43.880153m,
-                    originLng = 11.096122m,
                     tiers,
                 }
             )
@@ -390,7 +397,8 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
             );
         }
 
-        // The whole setting is replaced: what is left out is removed.
+        // The whole setting is replaced: what is left out is removed, except the location, which only
+        // the platform changes.
         var cleared = await SettingsAsync(
             await SendAsync(
                 ownerClient,
@@ -400,25 +408,21 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
             )
         );
         Assert.Null(cleared.DeliveryMinOrderCents);
-        Assert.Null(cleared.DeliveryOriginLng);
+        Assert.Equal(
+            (43.880153m, 11.096122m),
+            (cleared.DeliveryOriginLat, cleared.DeliveryOriginLng)
+        );
         Assert.Empty(cleared.DeliveryTiers);
     }
 
     [Fact]
-    public async Task Delivery_TiersAndCoordinates_ValidatedSortedAndNeededToTurnOn()
+    public async Task Delivery_TiersAndLocation_ValidatedSortedAndNeededToTurnOn()
     {
         using var host = new AccountTestHost(database);
         host.Clock.Set(MondayNoon);
         var (owner, _, restaurantId) = await SeedAsync(online: true, phone: "0212345678");
         using var client = await LoginAsync(host, owner);
-        object Body(bool enabled, decimal? lat, decimal? lng, params object[] tiers) =>
-            new
-            {
-                enabled,
-                originLat = lat,
-                originLng = lng,
-                tiers,
-            };
+        object Body(bool enabled, params object[] tiers) => new { enabled, tiers };
         object Tier(int maxMeters, long feeCents, long? freeDeliveryMinCents = null) =>
             new
             {
@@ -430,25 +434,16 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
         foreach (
             var invalid in new[]
             {
-                Body(false, 43.88m, null, Tier(3000, 200)),
-                Body(false, 90.5m, 11m, Tier(3000, 200)),
-                Body(false, 43.88m, -180.5m, Tier(3000, 200)),
-                Body(false, null, null, Tier(3000, 200), Tier(3000, 300)),
-                Body(false, null, null, Tier(0, 200)),
-                Body(false, null, null, Tier(30_001, 200)),
-                Body(false, null, null, Tier(3000, -1)),
-                Body(false, null, null, Tier(3000, 200, 0)),
-                Body(false, null, null, Tier(3000, 200, InputRules.MaxSafeCents + 1)),
-                Body(false, null, null, new { maxMeters = 3000 }),
-                Body(
-                    false,
-                    null,
-                    null,
-                    [.. Enumerable.Range(1, 6).Select(km => Tier(km * 1000, 100))]
-                ),
-                // Turning delivery on needs both the starting point and a band.
-                Body(true, null, null, Tier(3000, 200)),
-                Body(true, 43.88m, 11.09m),
+                Body(false, Tier(3000, 200), Tier(3000, 300)),
+                Body(false, Tier(0, 200)),
+                Body(false, Tier(30_001, 200)),
+                Body(false, Tier(3000, -1)),
+                Body(false, Tier(3000, 200, 0)),
+                Body(false, Tier(3000, 200, InputRules.MaxSafeCents + 1)),
+                Body(false, new { maxMeters = 3000 }),
+                Body(false, [.. Enumerable.Range(1, 6).Select(km => Tier(km * 1000, 100))]),
+                // Turning delivery on needs the starting point, which the platform has not set yet.
+                Body(true, Tier(3000, 200)),
             }
         )
             await AssertErrorAsync(
@@ -457,8 +452,15 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                 "VALIDATION_FAILED"
             );
         Assert.Empty((await ReadAsync(client)).DeliveryTiers);
+        // With the starting point stored, a band is still needed.
+        await SetOriginAsync(restaurantId, 43.880153m, 11.096122m);
+        await AssertErrorAsync(
+            await SendAsync(client, HttpMethod.Put, Delivery, Body(true)),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
 
-        // Bands come back nearest first, a free one included; coordinates keep six decimals.
+        // Bands come back nearest first, a free one included.
         var saved = await SettingsAsync(
             await SendAsync(
                 client,
@@ -466,8 +468,6 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                 Delivery,
                 Body(
                     true,
-                    43.88015349m,
-                    11.0961215m,
                     Tier(10_000, 600),
                     Tier(3000, 0),
                     Tier(30_000, 1500),
@@ -490,15 +490,10 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
 
         // Saving replaces every band.
         var replaced = await SettingsAsync(
-            await SendAsync(
-                client,
-                HttpMethod.Put,
-                Delivery,
-                Body(false, null, null, Tier(5000, 300))
-            )
+            await SendAsync(client, HttpMethod.Put, Delivery, Body(false, Tier(5000, 300)))
         );
         Assert.Equal([new DeliveryTierResponse(5000, 300)], replaced.DeliveryTiers);
-        Assert.Null(replaced.DeliveryOriginLat);
+        Assert.Equal(43.880153m, replaced.DeliveryOriginLat);
         await using var db = database.CreateContext();
         Assert.Equal(1, await db.DeliveryTiers.CountAsync(t => t.RestaurantId == restaurantId));
 
@@ -506,7 +501,11 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
             db
                 .Restaurants.Where(r => r.Id == restaurantId)
-                .ExecuteUpdateAsync(u => u.SetProperty(r => r.DeliveryEnabled, true))
+                .ExecuteUpdateAsync(u =>
+                    u.SetProperty(r => r.DeliveryEnabled, true)
+                        .SetProperty(r => r.DeliveryOriginLat, (decimal?)null)
+                        .SetProperty(r => r.DeliveryOriginLng, (decimal?)null)
+                )
         );
         Assert.Equal("ck_restaurant_delivery_ready", error.ConstraintName);
     }
@@ -609,6 +608,18 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
         await db.RestaurantUsers.Where(u => u.RestaurantId == restaurantId).ExecuteDeleteAsync();
         await db.Restaurants.Where(r => r.Id == restaurantId).ExecuteDeleteAsync();
         Assert.False(await db.OnlineHours.AnyAsync(h => h.RestaurantId == restaurantId));
+    }
+
+    // What the platform's location write stores (PlatformManagementTests covers that write).
+    private async Task SetOriginAsync(Guid restaurantId, decimal lat, decimal lng)
+    {
+        await using var db = database.CreateContext();
+        await db
+            .Restaurants.Where(r => r.Id == restaurantId)
+            .ExecuteUpdateAsync(u =>
+                u.SetProperty(r => r.DeliveryOriginLat, lat)
+                    .SetProperty(r => r.DeliveryOriginLng, lng)
+            );
     }
 
     private async Task<(RestaurantUser Owner, RestaurantUser Staff, Guid RestaurantId)> SeedAsync(

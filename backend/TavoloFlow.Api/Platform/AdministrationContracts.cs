@@ -40,6 +40,22 @@ public sealed record JoinCodeRequiredInput([Required] bool? JoinCodeRequired);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ThemeInput([Required] string? Theme);
 
+// Checked against InputRules.Languages.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record DefaultLanguageInput(string? DefaultLanguage);
+
+// The restaurant's point for delivery routes, pasted from Google Maps: both coordinates, or neither to
+// clear them (refused while delivery is on).
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record DeliveryOriginInput(decimal? OriginLat, decimal? OriginLng);
+
+// How online customers pay; the switch matters only when both ways are offered.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record PaymentInput(
+    [Required, RegularExpression("^(OFFLINE_ONLY|ONLINE_ONLY|EITHER)$")] string? Mode,
+    [Required] bool? PrepayScheduledPickup
+);
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ServicesInput([Required] bool? DineIn, [Required] bool? Online);
 
@@ -92,9 +108,13 @@ public sealed record RestaurantSummary(
     string Theme,
     RestaurantServices Services,
     string? Slug,
+    RestaurantPayment Payment,
+    DeliveryOrigin? DeliveryOrigin,
     SubscriptionSummary? Subscription = null,
     // Filled only by the detail read; null there means no Stripe account is connected.
-    StripeConnectionSummary? Stripe = null
+    StripeConnectionSummary? Stripe = null,
+    // Filled only by the detail read, for the payment form's delivery warning.
+    RestaurantDelivery? Delivery = null
 )
 {
     public static RestaurantSummary From(Restaurant restaurant) =>
@@ -111,9 +131,21 @@ public sealed record RestaurantSummary(
             restaurant.JoinCodeRequired,
             ApiEnum.Text(restaurant.Theme),
             RestaurantServices.From(restaurant),
-            restaurant.Slug
+            restaurant.Slug,
+            new(ApiEnum.Text(restaurant.PaymentMode), restaurant.PrepayScheduledPickup),
+            restaurant is { DeliveryOriginLat: { } lat, DeliveryOriginLng: { } lng }
+                ? new(lat, lng)
+                : null
         );
 }
+
+public sealed record RestaurantPayment(string Mode, bool PrepayScheduledPickup);
+
+public sealed record DeliveryOrigin(decimal Lat, decimal Lng);
+
+// Whether the restaurant delivers and whether checkout prices addresses automatically (a Geoapify key,
+// coordinates and bands): with online payment only, an unpriced delivery cannot be ordered.
+public sealed record RestaurantDelivery(bool Enabled, bool AutoQuote);
 
 public sealed record RestaurantDetail(RestaurantSummary Restaurant, ManagedAccount[] Accounts);
 

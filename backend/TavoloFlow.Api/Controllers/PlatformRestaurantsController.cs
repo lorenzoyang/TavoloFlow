@@ -79,6 +79,24 @@ public sealed class PlatformRestaurantsController(
     public async Task<IActionResult> Theme(Guid id, ThemeInput input, CancellationToken ct) =>
         Ok(await service.SetThemeAsync(id, input.Theme, Actor, ct));
 
+    [HttpPatch("{id:guid}/default-language")]
+    public async Task<IActionResult> DefaultLanguage(
+        Guid id,
+        DefaultLanguageInput input,
+        CancellationToken ct
+    ) => Ok(await service.SetDefaultLanguageAsync(id, input.DefaultLanguage, Actor, ct));
+
+    [HttpPatch("{id:guid}/delivery-origin")]
+    public async Task<IActionResult> DeliveryOrigin(
+        Guid id,
+        DeliveryOriginInput input,
+        CancellationToken ct
+    ) => Ok(await service.SetDeliveryOriginAsync(id, input, Actor, ct));
+
+    [HttpPut("{id:guid}/payment")]
+    public async Task<IActionResult> Payment(Guid id, PaymentInput input, CancellationToken ct) =>
+        Ok(await service.SetPaymentAsync(id, input, Actor, ct));
+
     [HttpPut("{id:guid}/stripe")]
     public async Task<IActionResult> ConnectStripe(
         Guid id,

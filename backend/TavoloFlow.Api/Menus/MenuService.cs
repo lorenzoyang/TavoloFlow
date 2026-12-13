@@ -356,26 +356,6 @@ public sealed class MenuService(ApplicationDbContext context, CatalogDeletionSer
             ct
         );
 
-    public async Task<DefaultLanguageResponse> SetDefaultLanguageAsync(
-        Guid restaurantId,
-        string? language,
-        CancellationToken ct
-    )
-    {
-        if (!InputRules.IsLanguage(language))
-            throw ApiException.Validation(
-                "Choose Chinese, Italian or English.",
-                "defaultLanguage",
-                "The language code must be zh, it or en."
-            );
-        var updated = await context
-            .Restaurants.Where(x => x.Id == restaurantId)
-            .ExecuteUpdateAsync(update => update.SetProperty(x => x.DefaultLanguage, language), ct);
-        if (updated == 0)
-            throw MenuErrors.NotFound();
-        return new(language);
-    }
-
     private Task WriteAsync(Guid restaurantId, Func<Task> operation, CancellationToken ct) =>
         WriteAsync(
             restaurantId,

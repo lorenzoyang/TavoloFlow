@@ -391,5 +391,11 @@ public sealed class DeliveryQuoteService(
 
     // Whether checkout can ask for a quote: a key, the restaurant's starting point and its bands.
     public bool AutoQuote(Entities.Restaurant restaurant, DeliveryTierResponse[] tiers) =>
-        routing.Enabled && restaurant.DeliveryOriginLat is not null && tiers.Length > 0;
+        AutoQuote(routing.Enabled, restaurant, tiers);
+
+    public static bool AutoQuote(
+        bool routingEnabled,
+        Entities.Restaurant restaurant,
+        DeliveryTierResponse[] tiers
+    ) => routingEnabled && restaurant.DeliveryOriginLat is not null && tiers.Length > 0;
 }

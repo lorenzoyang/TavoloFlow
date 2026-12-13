@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using TavoloFlow.Api.Accounts;
 using TavoloFlow.Api.Common;
 using TavoloFlow.Api.Data;
@@ -520,6 +521,7 @@ public sealed class RestaurantServicesTests(PostgreSqlFixture database)
                     host.Clock,
                     NullLogger<SubscriptionService>.Instance
                 ),
+                Options.Create(new Online.GeoapifyOptions()),
                 host.Clock
             ).SetServicesAsync(user.RestaurantId, new(false, true), Guid.NewGuid(), default);
         var first = openFirst ? Open() : TurnOff();

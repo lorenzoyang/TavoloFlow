@@ -64,9 +64,6 @@ public sealed record OptionGroupOrderInput(Guid[]? GroupIds);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AvailabilityInput([Required] bool? IsAvailable);
 
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record DefaultLanguageInput(string? DefaultLanguage);
-
 public sealed record CategoryResponse(Guid Id, string? NameZh, string? NameIt, string? NameEn)
 {
     public static CategoryResponse From(MenuCategory category) =>
@@ -164,8 +161,6 @@ public sealed record OptionGroupResponse(
             options.OrderBy(x => x.Position).ThenBy(x => x.Id).Select(OptionResponse.From).ToArray()
         );
 }
-
-public sealed record DefaultLanguageResponse(string DefaultLanguage);
 
 public sealed record AllergenOption(string Code, string Label, string Description);
 

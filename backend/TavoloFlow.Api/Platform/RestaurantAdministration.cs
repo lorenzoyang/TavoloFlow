@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using TavoloFlow.Api.Accounts;
 using TavoloFlow.Api.Common;
@@ -17,6 +18,7 @@ public sealed class RestaurantAdministration(
     IPasswordHasher<RestaurantUser> hasher,
     ILogger<RestaurantAdministration> logger,
     SubscriptionService subscriptions,
+    IOptions<GeoapifyOptions> geoapify,
     TimeProvider clock
 )
 {
@@ -101,12 +103,17 @@ public sealed class RestaurantAdministration(
         var stripeAccount = await db
             .StripeAccounts.AsNoTracking()
             .SingleOrDefaultAsync(a => a.RestaurantId == id, ct);
+        var tiers = await OnlineDelivery.TiersAsync(db, id, ct);
         await transaction.CommitAsync(ct);
         return new(
             RestaurantSummary.From(restaurant) with
             {
                 Subscription = summary,
                 Stripe = stripeAccount is null ? null : StripeConnectionSummary.From(stripeAccount),
+                Delivery = new(
+                    restaurant.DeliveryEnabled,
+                    DeliveryQuoteService.AutoQuote(geoapify.Value.Enabled, restaurant, tiers)
+                ),
             },
             users.Select(ManagedAccount.From).ToArray()
         );
@@ -429,6 +436,130 @@ public sealed class RestaurantAdministration(
         return RestaurantSummary.From(
             await db.Restaurants.AsNoTracking().SingleAsync(r => r.Id == id, ct)
         );
+    }
+
+    // The menu's default language: the guest and online menus open in it and the owner's forms show it
+    // first. A single-column UPDATE waits for the restaurant locks that ordering (SHARE) and menu writes
+    // (UPDATE) hold, so each sees one value.
+    public async Task<RestaurantSummary> SetDefaultLanguageAsync(
+        Guid id,
+        string? language,
+        Guid actor,
+        CancellationToken ct
+    )
+    {
+        if (!InputRules.IsLanguage(language))
+            throw ApiException.Validation(
+                "Choose Chinese, Italian or English.",
+                "defaultLanguage",
+                "The language code must be zh, it or en."
+            );
+        if (
+            await db
+                .Restaurants.Where(r => r.Id == id)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.DefaultLanguage, language), ct) == 0
+        )
+            throw AdministrationErrors.RestaurantNotFound();
+        logger.LogInformation(
+            "Platform {ActorId} set restaurant {RestaurantId} default language to {Language}.",
+            actor,
+            id,
+            language
+        );
+        return RestaurantSummary.From(
+            await db.Restaurants.AsNoTracking().SingleAsync(r => r.Id == id, ct)
+        );
+    }
+
+    // The point delivery routes start from. Changing it makes signed delivery quotes for the old point
+    // invalid, as quotes already carry the coordinates. Delivery needs it, so it cannot be cleared while
+    // delivery is on; the restaurant lock keeps the owner's delivery switch from changing meanwhile.
+    public async Task<RestaurantSummary> SetDeliveryOriginAsync(
+        Guid id,
+        DeliveryOriginInput input,
+        Guid actor,
+        CancellationToken ct
+    )
+    {
+        var (lat, lng) =
+            OnlineDelivery.Origin(input.OriginLat, input.OriginLng)
+            ?? throw ApiException.Validation(
+                "Send both coordinates (latitude -90 to 90, longitude -180 to 180), or neither.",
+                "originLat",
+                "Invalid coordinates."
+            );
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var restaurant =
+            await RowLocks.RestaurantAsync(db, id, RowLock.Update, ct)
+            ?? throw AdministrationErrors.RestaurantNotFound();
+        if (lat is null && restaurant.DeliveryEnabled)
+            throw ApiException.Validation(
+                "Delivery needs the restaurant's location; the owner turns delivery off first.",
+                "originLat",
+                "Delivery is on."
+            );
+        await db
+            .Restaurants.Where(r => r.Id == id)
+            .ExecuteUpdateAsync(
+                u =>
+                    u.SetProperty(r => r.DeliveryOriginLat, lat)
+                        .SetProperty(r => r.DeliveryOriginLng, lng),
+                ct
+            );
+        await transaction.CommitAsync(ct);
+        restaurant.DeliveryOriginLat = lat;
+        restaurant.DeliveryOriginLng = lng;
+        logger.LogInformation(
+            "Platform {ActorId} {Action} restaurant {RestaurantId} delivery location.",
+            actor,
+            lat is null ? "cleared" : "set",
+            id
+        );
+        return RestaurantSummary.From(restaurant);
+    }
+
+    // How online customers pay. Online payment needs the Stripe connection; disconnecting holds the same
+    // restaurant lock and sets the mode back to offline, so the two never disagree. A change applies to
+    // later submissions only.
+    public async Task<RestaurantSummary> SetPaymentAsync(
+        Guid id,
+        PaymentInput input,
+        Guid actor,
+        CancellationToken ct
+    )
+    {
+        var mode = ApiEnum.Parse<PaymentMode>(input.Mode!);
+        var prepay = input.PrepayScheduledPickup!.Value;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var restaurant =
+            await RowLocks.RestaurantAsync(db, id, RowLock.Update, ct)
+            ?? throw AdministrationErrors.RestaurantNotFound();
+        if (!restaurant.OnlineEnabled)
+            throw OnlineErrors.NotOffered();
+        if (
+            mode != PaymentMode.OfflineOnly
+            && !await db.StripeAccounts.AnyAsync(a => a.RestaurantId == id, ct)
+        )
+            throw PaymentErrors.NotConnected();
+        await db
+            .Restaurants.Where(r => r.Id == id)
+            .ExecuteUpdateAsync(
+                u =>
+                    u.SetProperty(r => r.PaymentMode, mode)
+                        .SetProperty(r => r.PrepayScheduledPickup, prepay),
+                ct
+            );
+        await transaction.CommitAsync(ct);
+        restaurant.PaymentMode = mode;
+        restaurant.PrepayScheduledPickup = prepay;
+        logger.LogInformation(
+            "Platform {ActorId} set restaurant {RestaurantId} payment mode to {Mode}, prepay scheduled pickup={Prepay}.",
+            actor,
+            id,
+            input.Mode,
+            prepay
+        );
+        return RestaurantSummary.From(restaurant);
     }
 
     // The restaurant UPDATE lock holds off a reactivation (status writes take it too) and any new pending
