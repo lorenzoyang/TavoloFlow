@@ -1,6 +1,7 @@
 import { isUuid } from "../../lib/ids.ts";
 import type { Language } from "../../lib/language.ts";
 import type { RestaurantTheme } from "../../lib/theme.ts";
+import type { PaymentMode } from "../online/state.ts";
 import type { SubscriptionSummary } from "../subscriptions/state.ts";
 
 export type ManagedAccount = {
@@ -25,9 +26,16 @@ export type Restaurant = {
   theme: RestaurantTheme;
   services: RestaurantServices;
   slug: string | null;
+  // How online customers pay; only the platform changes it.
+  payment: { mode: PaymentMode; prepayScheduledPickup: boolean };
+  // The restaurant's point for delivery routes, pasted from Google Maps.
+  deliveryOrigin: { lat: number; lng: number } | null;
   subscription?: SubscriptionSummary | null;
   // Only the detail read fills it; null there means no Stripe account is connected.
   stripe?: StripeConnection | null;
+  // Only the detail read fills it: whether the restaurant delivers and whether checkout prices
+  // addresses automatically, for the payment form's delivery warning.
+  delivery?: { enabled: boolean; autoQuote: boolean } | null;
 };
 // What the platform sees of a restaurant's Stripe connection: never the key, only its last characters.
 export type StripeConnection = {
@@ -74,6 +82,9 @@ export type PendingManagement = {
     | "services"
     | "slug"
     | "stripe"
+    | "language"
+    | "origin"
+    | "payment"
     | "delete"
     | "active"
     | "reset";
@@ -98,6 +109,9 @@ export function readPending(raw: string | null): PendingManagement | null {
       "services",
       "slug",
       "stripe",
+      "language",
+      "origin",
+      "payment",
       "delete",
       "active",
       "reset",

@@ -1,6 +1,7 @@
 import { platformRequest, platformWrite, request, write } from "@/lib/api";
 import type { PlatformIdentity } from "./identity";
 import type { PeriodInput } from "@/features/subscriptions/state";
+import type { Language } from "@/lib/language";
 import type { RestaurantTheme } from "@/lib/theme";
 import type {
   ManagedAccount,
@@ -107,6 +108,32 @@ export const setJoinCodeRequired = (id: string, joinCodeRequired: boolean, signa
 // Colours only; like the map link, the target value makes a repeated request harmless.
 export const setTheme = (id: string, theme: RestaurantTheme, signal: AbortSignal) =>
   platformWrite<Restaurant>(`/api/platform/restaurants/${id}/theme`, "PATCH", { theme }, signal);
+
+// The menu's default language: guest and online menus open in it and the owner's forms show it first.
+export const setDefaultLanguage = (id: string, defaultLanguage: Language, signal: AbortSignal) =>
+  platformWrite<Restaurant>(
+    `/api/platform/restaurants/${id}/default-language`,
+    "PATCH",
+    { defaultLanguage },
+    signal,
+  );
+
+// Both coordinates, or null to clear them; the server refuses to clear them while delivery is on.
+export const setDeliveryOrigin = (
+  id: string,
+  origin: { lat: number; lng: number } | null,
+  signal: AbortSignal,
+) =>
+  platformWrite<Restaurant>(
+    `/api/platform/restaurants/${id}/delivery-origin`,
+    "PATCH",
+    { originLat: origin?.lat ?? null, originLng: origin?.lng ?? null },
+    signal,
+  );
+
+// How online customers pay; online choices need the Stripe connection.
+export const setPayment = (id: string, payment: Restaurant["payment"], signal: AbortSignal) =>
+  platformWrite<Restaurant>(`/api/platform/restaurants/${id}/payment`, "PUT", payment, signal);
 
 // Both target values; the server refuses to turn off a service that still has open work.
 export const setServices = (id: string, services: RestaurantServices, signal: AbortSignal) =>

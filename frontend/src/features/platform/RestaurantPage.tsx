@@ -9,9 +9,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
+import { originMapsUrl, parseOrigin } from "@/features/online/state";
 import { errorMessage } from "@/lib/api";
-import { LANGUAGE_NAMES } from "@/lib/language";
+import { isLanguage, LANGUAGE_NAMES, LANGUAGES } from "@/lib/language";
 import { isTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import {
@@ -19,6 +21,8 @@ import {
   readRestaurant,
   resetAccountPassword,
   setAccountActive,
+  setDefaultLanguage,
+  setDeliveryOrigin,
   setGoogleMapsUrl,
   setJoinCodeRequired,
   setServiceStatus,
@@ -36,7 +40,7 @@ import {
   ThemeName,
 } from "./ManagementViews";
 import { listSearch } from "./list-search";
-import { StripeSection } from "./StripeSection";
+import { StripeSection, type StripeEditor } from "./StripeSection";
 import { useManagement } from "./useManagement";
 import { isSlug, type ManagedAccount, type RestaurantServices } from "./state";
 import type { PlatformIdentity } from "./identity";
@@ -118,8 +122,11 @@ function RestaurantView({ identity, id }: { identity: PlatformIdentity; id: stri
   const [typedName, setTypedName] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
   // One inline editor at a time, opened inside the row it changes.
-  const [editing, setEditing] = useState<"map" | "theme" | "slug" | "stripe" | null>(null);
+  const [editing, setEditing] = useState<
+    "map" | "theme" | "slug" | "origin" | "language" | StripeEditor | null
+  >(null);
   const [slugError, setSlugError] = useState("");
+  const [originError, setOriginError] = useState("");
   const current =
     confirmation?.kind === "reset" || confirmation?.kind === "active"
       ? query.data?.accounts.find((a) => a.id === confirmation.account.id)
@@ -231,6 +238,49 @@ function RestaurantView({ identity, id }: { identity: PlatformIdentity; id: stri
     setSlugError("");
     if (value === restaurant.slug) setEditing(null);
     else ask({ kind: "slug", from: restaurant.slug, to: value }, "features");
+  };
+  // The restaurant's point for delivery routes, pasted from Google Maps. Like the map link it saves
+  // without a confirmation; an empty field clears it, which delivery being on forbids.
+  const saveOrigin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const restaurant = query.data?.restaurant;
+    if (writeLocked || !restaurant) return;
+    const value = String(new FormData(event.currentTarget).get("origin") ?? "").trim();
+    const origin = value === "" ? null : parseOrigin(value);
+    if (value !== "" && !origin) {
+      setOriginError(m.originInvalid);
+      return;
+    }
+    if (!origin && restaurant.delivery?.enabled) {
+      setOriginError(m.originRequired);
+      return;
+    }
+    setOriginError("");
+    const current = restaurant.deliveryOrigin;
+    if (origin?.lat === current?.lat && origin?.lng === current?.lng) {
+      setEditing(null);
+      return;
+    }
+    setOrigin("features");
+    const saved = await actions.run({ kind: "origin", restaurantId: id }, (signal) =>
+      setDeliveryOrigin(id, origin, signal),
+    );
+    if (saved) setEditing(null);
+  };
+  // Which language customer menus open in: no money moves, so no confirmation.
+  const saveLanguage = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const language = new FormData(event.currentTarget).get("defaultLanguage");
+    if (writeLocked || !isLanguage(language)) return;
+    if (language === query.data?.restaurant.defaultLanguage) {
+      setEditing(null);
+      return;
+    }
+    setOrigin("appearance");
+    const saved = await actions.run({ kind: "language", restaurantId: id }, (signal) =>
+      setDefaultLanguage(id, language, signal),
+    );
+    if (saved) setEditing(null);
   };
   // Colours only, so no confirmation either; the next page load or poll applies it.
   const saveTheme = async (event: FormEvent<HTMLFormElement>) => {
@@ -460,6 +510,83 @@ function RestaurantView({ identity, id }: { identity: PlatformIdentity; id: stri
                     </div>
                   </form>
                 )}
+                <SettingRow
+                  nested
+                  label={m.deliveryOrigin}
+                  value={
+                    restaurant.deliveryOrigin ? (
+                      <>
+                        {`${restaurant.deliveryOrigin.lat}, ${restaurant.deliveryOrigin.lng}`}
+                        <br />
+                        <a
+                          href={originMapsUrl(restaurant.deliveryOrigin)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-11 items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                        >
+                          {m.originOpen}
+                          <ExternalLink aria-hidden="true" className="size-3.5" />
+                        </a>
+                      </>
+                    ) : (
+                      m.notSet
+                    )
+                  }
+                >
+                  {editing !== "origin" && (
+                    <Button
+                      variant="outline"
+                      disabled={controlsLocked}
+                      onClick={() => {
+                        setOriginError("");
+                        setEditing("origin");
+                      }}
+                    >
+                      {restaurant.deliveryOrigin ? m.edit : m.set}
+                    </Button>
+                  )}
+                </SettingRow>
+                {editing === "origin" && (
+                  <form
+                    onSubmit={saveOrigin}
+                    className="ml-1 space-y-3 border-l-2 pb-3 pl-4"
+                    aria-label={m.originForm}
+                    noValidate
+                  >
+                    <div className="space-y-2">
+                      <Label htmlFor="restaurant-origin">{m.originField}</Label>
+                      <Input
+                        id="restaurant-origin"
+                        name="origin"
+                        defaultValue={
+                          restaurant.deliveryOrigin
+                            ? `${restaurant.deliveryOrigin.lat}, ${restaurant.deliveryOrigin.lng}`
+                            : ""
+                        }
+                        placeholder={m.originPlaceholder}
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-describedby="restaurant-origin-hint"
+                        aria-invalid={!!originError}
+                      />
+                      <p id="restaurant-origin-hint" className="text-sm text-muted-foreground">
+                        {m.originHint}{" "}
+                        {restaurant.delivery?.enabled
+                          ? m.originKeep
+                          : restaurant.deliveryOrigin && m.originClear}
+                      </p>
+                    </div>
+                    {originError && <Notice tone="error">{originError}</Notice>}
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="submit" disabled={controlsLocked}>
+                        {m.saveOrigin}
+                      </Button>
+                      <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                        {m.cancel}
+                      </Button>
+                    </div>
+                  </form>
+                )}
               </div>
             </div>
             {feedback("features")}
@@ -468,10 +595,13 @@ function RestaurantView({ identity, id }: { identity: PlatformIdentity; id: stri
             restaurantId={id}
             restaurantName={restaurant.name}
             connection={restaurant.stripe ?? null}
+            online={services.online}
+            payment={restaurant.payment}
+            delivery={restaurant.delivery}
             locked={controlsLocked}
             confirmLocked={confirmLocked}
-            editing={editing === "stripe"}
-            setEditing={(open) => setEditing(open ? "stripe" : null)}
+            editing={editing === "stripe" || editing === "payment" ? editing : null}
+            setEditing={setEditing}
             run={actions.run}
             onStart={() => setOrigin("payments")}
             feedback={feedback("payments")}
@@ -561,10 +691,57 @@ function RestaurantView({ identity, id }: { identity: PlatformIdentity; id: stri
                   </form>
                 )}
               </div>
-              <SettingRow
-                label={m.menuLanguage}
-                value={LANGUAGE_NAMES[restaurant.defaultLanguage]}
-              />
+              <div>
+                <SettingRow
+                  label={m.menuLanguage}
+                  value={LANGUAGE_NAMES[restaurant.defaultLanguage]}
+                >
+                  {editing !== "language" && (
+                    <Button
+                      variant="outline"
+                      disabled={controlsLocked}
+                      onClick={() => setEditing("language")}
+                    >
+                      {m.edit}
+                    </Button>
+                  )}
+                </SettingRow>
+                {editing === "language" && (
+                  <form
+                    onSubmit={saveLanguage}
+                    className="space-y-3 pb-3"
+                    aria-label={m.languageForm}
+                  >
+                    <div className="space-y-2">
+                      <Label htmlFor="restaurant-language">{m.menuLanguage}</Label>
+                      <NativeSelect
+                        id="restaurant-language"
+                        name="defaultLanguage"
+                        defaultValue={restaurant.defaultLanguage}
+                        className="w-full"
+                        aria-describedby="restaurant-language-hint"
+                      >
+                        {LANGUAGES.map((value) => (
+                          <NativeSelectOption key={value} value={value}>
+                            {LANGUAGE_NAMES[value]}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                      <p id="restaurant-language-hint" className="text-sm text-muted-foreground">
+                        {m.languageHint}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="submit" disabled={controlsLocked}>
+                        {m.saveLanguage}
+                      </Button>
+                      <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                        {m.cancel}
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </div>
             </div>
             {feedback("appearance")}
           </Section>

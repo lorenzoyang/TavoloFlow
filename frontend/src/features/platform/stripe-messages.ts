@@ -1,8 +1,17 @@
 import type { Language } from "@/lib/language";
+import type { PaymentMode } from "@/features/online/state";
+
+const zhModes: Record<PaymentMode, string> = {
+  OFFLINE_ONLY: "只线下",
+  ONLINE_ONLY: "只线上",
+  EITHER: "两者都可",
+};
+const zhPaymentValue = (mode: PaymentMode, prepay: boolean) =>
+  mode === "EITHER" && prepay ? "两者都可 · 预约必须在线付款" : zhModes[mode];
 
 const zh = {
   title: "在线付款",
-  description: "连接餐厅自己的 Stripe 账户后，店主才能开启在线付款；钱直接进入餐厅的账户。",
+  description: "连接餐厅自己的 Stripe 账户后，才能让顾客在线付款；钱直接进入餐厅的账户。",
   account: "Stripe 账户",
   notConnected: "未连接",
   connected: (testMode: boolean, last4: string) =>
@@ -38,14 +47,49 @@ const zh = {
   disconnectHint:
     "断开后，这家餐厅的付款方式改回只线下，Stripe 里的付款通知也会删除。Stripe 账户里的记录不受影响。还有未完成的在线付款时会被拒绝。",
   stateChanged: "连接状态刚刚变了，请关闭后重新操作。",
+  // How online customers pay, chosen here at the owner's request.
+  payment: "顾客付款方式",
+  paymentValue: zhPaymentValue,
+  paymentForm: "修改顾客付款方式",
+  modes: zhModes,
+  modeHints: {
+    OFFLINE_ONLY: "顾客取餐或收货时付款。",
+    ONLINE_ONLY: "顾客下单时在线付款：钱先冻结，餐厅接单时才扣款，拒单或超时自动解除冻结。",
+    EITHER: "顾客结账时自己选。",
+  } as Record<PaymentMode, string>,
+  prepay: "预约必须在线付款",
+  prepayHint: "预约自取的顾客下单时就付款，减少预约了不来取。",
+  paymentNeedsStripe: "连接 Stripe 后才能选在线付款。",
+  paymentDeliveryWarning: "这家店结账时不能自动计算配送费：选「只线上」后，顾客无法下配送单。",
+  edit: "修改",
+  save: "保存",
+  paymentTitle: "修改顾客付款方式",
+  paymentChanged: "付款方式或 Stripe 连接刚刚变了，请关闭后重新操作。",
+  paymentHint: (mode: PaymentMode, prepay: boolean) =>
+    `改为「${zhPaymentValue(mode, prepay)}」。只影响之后提交的订单，已提交的订单不变。`,
 };
+
+const itModes: Record<PaymentMode, string> = {
+  OFFLINE_ONLY: "Solo di persona",
+  ONLINE_ONLY: "Solo online",
+  EITHER: "Entrambi",
+};
+const enModes: Record<PaymentMode, string> = {
+  OFFLINE_ONLY: "In person only",
+  ONLINE_ONLY: "Online only",
+  EITHER: "Both",
+};
+const itPaymentValue = (mode: PaymentMode, prepay: boolean) =>
+  mode === "EITHER" && prepay ? "Entrambi · prenotazioni pagate online" : itModes[mode];
+const enPaymentValue = (mode: PaymentMode, prepay: boolean) =>
+  mode === "EITHER" && prepay ? "Both · reservations paid online" : enModes[mode];
 
 export const stripeMessages: Record<Language, typeof zh> = {
   zh,
   it: {
     title: "Pagamento online",
     description:
-      "Collegato l’account Stripe del ristorante, il titolare può attivare il pagamento online; i soldi vanno direttamente sul conto del ristorante.",
+      "Collegato l’account Stripe del ristorante, i clienti possono pagare online; i soldi vanno direttamente sul conto del ristorante.",
     account: "Account Stripe",
     notConnected: "Non collegato",
     connected: (testMode, last4) =>
@@ -87,11 +131,33 @@ export const stripeMessages: Record<Language, typeof zh> = {
     disconnectHint:
       "Scollegato, il ristorante torna al solo pagamento di persona e le notifiche di pagamento vengono eliminate da Stripe. I dati nell’account Stripe restano. Con pagamenti online non ancora conclusi lo scollegamento viene rifiutato.",
     stateChanged: "Il collegamento è appena cambiato: chiudi e riprova.",
+    payment: "Pagamento dei clienti",
+    paymentValue: itPaymentValue,
+    paymentForm: "Cambia il pagamento dei clienti",
+    modes: itModes,
+    modeHints: {
+      OFFLINE_ONLY: "Il cliente paga al ritiro o alla consegna.",
+      ONLINE_ONLY:
+        "Il cliente paga online quando ordina: l’importo viene bloccato, addebitato solo quando il ristorante accetta e sbloccato da solo se rifiuta o la richiesta scade.",
+      EITHER: "Il cliente sceglie al checkout.",
+    },
+    prepay: "Prenotazioni pagate online",
+    prepayHint:
+      "Chi prenota il ritiro paga quando ordina, così è più raro che poi non venga a ritirare.",
+    paymentNeedsStripe: "Il pagamento online si può scegliere dopo aver collegato Stripe.",
+    paymentDeliveryWarning:
+      "Il checkout non calcola in automatico la consegna di questo ristorante: con «Solo online» i clienti non potranno ordinare la consegna.",
+    edit: "Modifica",
+    save: "Salva",
+    paymentTitle: "Cambiare il pagamento dei clienti",
+    paymentChanged: "Il pagamento o il collegamento Stripe è appena cambiato: chiudi e riprova.",
+    paymentHint: (mode, prepay) =>
+      `Diventa «${itPaymentValue(mode, prepay)}». Vale solo per gli ordini inviati dopo; quelli già inviati non cambiano.`,
   },
   en: {
     title: "Online payment",
     description:
-      "Once the restaurant’s own Stripe account is connected, the owner can turn on online payment; money goes straight to the restaurant’s account.",
+      "Once the restaurant’s own Stripe account is connected, customers can pay online; money goes straight to the restaurant’s account.",
     account: "Stripe account",
     notConnected: "Not connected",
     connected: (testMode, last4) =>
@@ -131,5 +197,28 @@ export const stripeMessages: Record<Language, typeof zh> = {
     disconnectHint:
       "Once disconnected, the restaurant goes back to in-person payment only and its payment notifications are removed from Stripe. Records in the Stripe account stay. It’s refused while online payments aren’t settled.",
     stateChanged: "The connection just changed: close this and try again.",
+    payment: "Customer payment",
+    paymentValue: enPaymentValue,
+    paymentForm: "Change how customers pay",
+    modes: enModes,
+    modeHints: {
+      OFFLINE_ONLY: "Customers pay at pickup or on delivery.",
+      ONLINE_ONLY:
+        "Customers pay online when they order: the amount is held, charged only when the restaurant accepts and released automatically if it rejects or the request expires.",
+      EITHER: "Customers choose at checkout.",
+    },
+    prepay: "Reservations paid online",
+    prepayHint:
+      "Customers who book a pickup time pay when they order, so fewer of them fail to turn up.",
+    paymentNeedsStripe: "Online payment can be chosen once Stripe is connected.",
+    paymentDeliveryWarning:
+      "Checkout can’t price delivery automatically for this restaurant, so with “Online only” customers can’t order delivery.",
+    edit: "Edit",
+    save: "Save",
+    paymentTitle: "Change how customers pay",
+    paymentChanged:
+      "The payment choice or the Stripe connection just changed: close this and try again.",
+    paymentHint: (mode, prepay) =>
+      `It becomes “${enPaymentValue(mode, prepay)}”. It applies only to orders placed afterwards; orders already placed don’t change.`,
   },
 };
