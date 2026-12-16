@@ -155,7 +155,7 @@ Cancellation requires human confirmation, but no reason; READY cannot be cancell
 When no lines remain NEW, the order becomes PROCESSED.
 Cancellation removes the line from the payable amount while retaining its snapshots.
 
-The pass screen lists READY dishes waiting for delivery in ACTIVE visits, grouped by visit.
+The pass screen, offered only with QR dine-in, lists READY dishes waiting for delivery in ACTIVE visits, grouped by visit.
 Marking a line served records a separate timestamp; it changes neither status nor bill version.
 There is no undo, partial quantity, served history or delivery confirmation dialog.
 Kitchen/pass poll every 10 seconds while visible and online.

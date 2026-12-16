@@ -1,6 +1,7 @@
 # Kitchen and pass
 
-OWNER and STAFF use `/staff/kitchen` to process order lines and `/staff/pass` to deliver ready dishes.
+OWNER and STAFF use `/staff/kitchen` to process order lines and, with QR dine-in, `/staff/pass` to
+deliver ready dishes.
 Both use store authentication, first-password-change enforcement and trusted restaurant identity.
 Writes require Store CSRF. Paused service, tables or ordering do not block existing kitchen/pass work.
 
@@ -104,11 +105,14 @@ give `SESSION_CLOSED`. A cancelling bill version at its limit gives `BILL_LIMIT_
 
 The pass lists READY lines with null `servedAt` in ACTIVE visits, grouped by visit in the UI. Visits
 sort by their earliest waiting line, and lines by ready time/ID. Waits of at least five minutes receive
-a warning color without changing order. STAFF reach it from the tabs and OWNER from Home.
+a warning color without changing order. STAFF reach it from the tabs and OWNER from Home. Without QR
+dine-in neither lists it and a saved link shows the "service not offered" page: in an online-only
+restaurant the handover is the checkout, so the bills page and the In progress list on Online orders
+show what waits to be collected.
 
 The page has two sections in that order: tables (dine-in) and pickup & delivery (online). Their headings
-show only while the restaurant offers both services; otherwise the single section keeps its heading for
-screen readers, and the page description names only the service it has. A table card keeps one "Served"
+show only while the restaurant also offers online ordering; otherwise the tables section keeps its
+heading for screen readers and the page description speaks of tables only. A table card keeps one "Served"
 button per dish, because dishes go to the table as they are ready. An online card lists its dishes without
 per-dish buttons and offers one button for the whole order, "Handed to customer" for pickup or "Handed
 to rider" for delivery. While the order still has a dish in the kitchen (`orderStatus` is `NEW`) the button
@@ -186,10 +190,11 @@ chimes; serving/closing can lower it silently. These are auxiliary foreground re
 event delivery. Clock rollback or transactions committing out of timestamp order can add work without
 advancing the maximum, so a new item can appear without an additional chime.
 
-For a counter tablet, install the [staff PWA](pwa.md), open Pass, enable keep-screen-on and set system
-volume. Optional OS Guided Access/screen pinning can restrict navigation; the application itself has
-no screen lock. Relaunch starts at Home (`/staff`); Pass is a tab for STAFF accounts and a Home entry
-for OWNER, so sign the counter tablet in as STAFF to keep Pass one tap away in the side rail.
+For a counter tablet in a restaurant with QR dine-in, install the [staff PWA](pwa.md), open Pass,
+enable keep-screen-on and set system volume. Optional OS Guided Access/screen pinning can restrict
+navigation; the application itself has no screen lock. Relaunch starts at Home (`/staff`); Pass is a
+tab for STAFF accounts and a Home entry for OWNER, so sign the counter tablet in as STAFF to keep Pass
+one tap away in the side rail.
 
 ## Migration compatibility and verification
 

@@ -7,9 +7,9 @@ It was built in steps on `feature/online-ordering`; the design and the steps are
 the per-restaurant services and link, the restaurant's online settings, the data model of online
 requests, the customer APIs (menu, submission, recovery and status), the customer pages, and the staff
 side: the pending banner and ringing, the online orders page, acceptance and rejection, and how
-accepted online orders appear in the kitchen, pass, bills and history, plus lock-screen push of new
-orders to staff devices and optional online payment by card hold through the restaurant's own Stripe
-account.
+accepted online orders appear in the kitchen, the pass (with QR dine-in), bills and history, plus
+lock-screen push of new orders to staff devices and optional online payment by card hold through the
+restaurant's own Stripe account.
 
 ## Services and link
 
@@ -1501,7 +1501,7 @@ discarded.
   during a delayed checkout read and verify that the cart is editable. Leave during an unresolved
   submission and verify that the original request remains available to recover. Staff side at 360px in zh,
   it and en: the banner and its tap hint on every staff page, the ringing continuing with the kitchen
-  sound off, the five tabs with Online last (and the menu on 首页 with dine-in on), the call and route
+  sound off, the tabs with Online last (and the menu on 首页 with dine-in on), the call and route
   buttons and the band cells, accept and reject (with the dialog), a lost accept response, the kitchen, pass, bills and
   history labels with a 30-character name, checkout of a pickup order, and closing one as not
   collected with the history filter.
