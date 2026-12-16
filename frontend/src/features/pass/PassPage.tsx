@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import type { CurrentAccount } from "@/features/accounts/api";
 import { staffNavItems } from "@/features/accounts/navigation";
+import { ServiceNotOffered } from "@/features/accounts/ServiceNotOffered";
 import { displayName } from "@/lib/language";
 import { optionSummary } from "@/lib/options";
 import { sessionTitle } from "@/lib/session-label";
@@ -164,13 +165,9 @@ function PassContent({ account }: { account: CurrentAccount }) {
   const wakeLock = useWakeLock();
   // Only pages outside the tabs link back: Pass is a STAFF tab but an OWNER Home entry.
   const isTab = staffNavItems(account, language).some((item) => item.to === "/staff/pass");
-  // Section titles only matter when the restaurant has both kinds of order.
-  const both = account.services.dineIn && account.services.online;
-  const description = both
-    ? m.description.both
-    : account.services.online
-      ? m.description.online
-      : m.description.dineIn;
+  // Pass exists only with QR dine-in, so section titles matter once online ordering adds its orders.
+  const both = account.services.online;
+  const description = both ? m.description.both : m.description.dineIn;
   const sections = [
     ["dineIn", model.sections.dineIn],
     ["online", model.sections.online],
@@ -249,9 +246,14 @@ function PassContent({ account }: { account: CurrentAccount }) {
 export function PassPage() {
   return (
     <AuthBoundary mode="account">
-      {(account) => (
-        <PassContent key={`${account.restaurantId}:${account.userId}`} account={account} />
-      )}
+      {(account) =>
+        // Without QR dine-in an online order is handed over at its checkout, so there is no pass.
+        account.services.dineIn ? (
+          <PassContent key={`${account.restaurantId}:${account.userId}`} account={account} />
+        ) : (
+          <ServiceNotOffered messages={passMessages} backToHome />
+        )
+      }
     </AuthBoundary>
   );
 }

@@ -4,10 +4,9 @@ type OnlineChannel = "PICKUP" | "DELIVERY";
 
 const zh = {
   title: "传菜",
-  // By the services the restaurant offers.
+  // Pass exists only with QR dine-in; both: online ordering is on too.
   description: {
     dineIn: "厨房出餐后菜品出现在这里，最早出餐的在前。取走菜品时点「已送达」。",
-    online: "线上单做好的菜出现在这里，等得最久的在前。整单交给顾客或骑手时点一次。",
     both: "厨房出餐后菜品出现在这里，等得最久的在前。堂食每道菜上桌时点「已送达」，线上单整单交出时点一次。",
   },
   sections: { dineIn: "上桌", online: "待取 / 待配送" },
@@ -48,8 +47,6 @@ export const passMessages: Record<Language, typeof zh> = {
     description: {
       dineIn:
         "Qui compaiono i piatti pronti, i più vecchi in alto. Quando porti un piatto al tavolo, tocca «Servito».",
-      online:
-        "Qui compaiono gli ordini online pronti, i più vecchi in alto. Quando consegni l’ordine al cliente o al rider, tocca una volta.",
       both: "Qui compaiono i piatti pronti, i più vecchi in alto. Ai tavoli tocca «Servito» per ogni piatto; un ordine online si consegna intero con un tocco.",
     },
     sections: { dineIn: "Ai tavoli", online: "Ritiro e consegna" },
@@ -88,8 +85,6 @@ export const passMessages: Record<Language, typeof zh> = {
     description: {
       dineIn:
         "Ready dishes show up here, oldest at the top. When you take a dish to the table, tap “Served”.",
-      online:
-        "Online orders show up here once ready, oldest at the top. Tap once when you hand the order to the customer or the rider.",
       both: "Ready dishes show up here, oldest at the top. Tap “Served” for each dish taken to a table; an online order is handed over in one tap.",
     },
     sections: { dineIn: "To tables", online: "Pickup & delivery" },
