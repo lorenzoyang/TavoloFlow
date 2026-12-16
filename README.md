@@ -39,7 +39,8 @@ order, into the restaurant's own Stripe account. The app does not replace a fisc
   restaurant offers it, and follow their order on a status page.
 - **Staff** open tables and take orders for guests on the Floor, even while guest QR ordering is paused.
   They follow orders in the Kitchen (grouped by dish or by order, with
-  an alert sound and per-screen category filters), and mark dishes served on the Pass screen. They
+  an alert sound and per-screen category filters), and, with QR dine-in, mark dishes served on the
+  Pass screen, where an online order is handed over in one tap. They
   accept or reject online orders (those already paid online carry a "Paid" badge and are charged on
   acceptance), choosing the estimated time for immediate orders or when the
   kitchen should start preparing a scheduled pickup. For deliveries without a quote they also choose

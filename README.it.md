@@ -42,7 +42,8 @@ ristorante stesso. L'app non sostituisce il registratore di cassa.
   ristorante lo offre, e seguire l'ordine dalla pagina di stato.
 - **Lo staff** apre i tavoli e prende le ordinazioni in Sala anche quando gli ordini via QR sono in pausa.
   Segue gli ordini in Cucina (raggruppati per piatto o per ordine,
-  con un avviso sonoro e le categorie filtrate per schermo) e segna i piatti serviti dal Pass. Accetta
+  con un avviso sonoro e le categorie filtrate per schermo) e, con l'ordinazione al tavolo, segna i
+  piatti serviti dal Pass, dove un ordine online si consegna intero con un tocco. Accetta
   o rifiuta gli ordini online; quelli già pagati online portano l'etichetta «Pagato» e vengono
   addebitati quando li accetta. Per gli ordini da preparare subito sceglie il tempo previsto e per un
   ritiro programmato quando iniziare a prepararlo. Per le consegne senza preventivo sceglie anche
