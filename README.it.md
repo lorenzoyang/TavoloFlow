@@ -77,9 +77,9 @@ cucina, pass e conto.
 
 ![Una visita completa: apertura del tavolo, ordine dal telefono, cucina, pass e conto](docs/images/walkthrough-it.webp)
 
-**Clienti**: il menu con foto e allergeni, le opzioni di un piatto (qui piccantezza e aggiunte) e il carrello.
+**Clienti**: il menu con foto e allergeni, un piatto aperto con la descrizione completa e le opzioni (qui piccantezza e aggiunte) e il carrello.
 
-![Menu, opzioni del piatto e carrello su un telefono](docs/images/guest-it.webp)
+![Menu, scheda del piatto e carrello su un telefono](docs/images/guest-it.webp)
 
 **Un ordine online dall'inizio alla fine** (circa 25 secondi): un cliente apre il link del ristorante,
 calcola il costo di consegna alla cassa e invia l'ordine. Lo staff lo accetta scegliendo l'orario
