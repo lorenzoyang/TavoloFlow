@@ -141,8 +141,8 @@ table. The QR ordering switch only gates the guest entry point. The kitchen and 
 order list include both kinds of orders. `orders.is_staff_placed` records which path created the
 order for bill detail display.
 
-Staff open dish options as a browser history step. Back dismisses the sheet and restores the
-scroll position in the Floor detail. Returning from the order or sending it brings staff back to
+Staff open dish options as a browser history step. Back, the close button or a swipe down dismisses
+the sheet and restores the scroll position in the Floor detail. Returning from the order or sending it brings staff back to
 the same visit. When staff open an order link directly, its Back button shows that visit's detail.
 In the review dialog, the table title wraps and the list of dishes can scroll while the action
 buttons stay within the viewport.
