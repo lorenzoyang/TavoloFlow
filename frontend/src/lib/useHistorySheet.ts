@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useRouter } from "@tanstack/react-router";
 
-export type HistorySheet = "cart" | "options" | "categories" | "staff-order-options";
+export type HistorySheet = "cart" | "dish" | "categories" | "staff-order-options";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -10,7 +10,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
-// Treat a bottom sheet (the cart, a dish's options) as a step in the browser history. Opening
+// Treat a bottom sheet (the cart, a dish) as a step in the browser history. Opening
 // it adds an entry that only marks the sheet in its state, with the same URL, so the back gesture
 // (Android's back button, an iPhone's edge swipe, an in-app browser's back arrow) closes the sheet
 // instead of leaving the page, where a closed tab would lose the cart. Closing it from the page goes

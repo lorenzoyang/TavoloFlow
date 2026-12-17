@@ -9,7 +9,7 @@ import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
 import type { CurrentAccount } from "@/features/accounts/api";
 import { menuQuery } from "@/features/menu/api";
-import { OptionPicker } from "@/features/orders/OptionPicker";
+import { DishSheet } from "@/features/orders/DishSheet";
 import { CartLines } from "@/features/orders/OrderViews";
 import { dishPriceCents, itemGroups } from "@/features/orders/options";
 import { totalCents } from "@/features/orders/state";
@@ -173,7 +173,7 @@ export function StaffOrderPanel({
               <li className="py-3 text-sm text-muted-foreground">{m.noDishes}</li>
             )}
           </ul>
-          <OptionPicker
+          <DishSheet
             item={optionItem}
             groups={menu.optionGroups}
             defaultLanguage={defaultLanguage}

@@ -39,7 +39,7 @@ export function optionSummary(
     .join(" · ");
 }
 
-// "大杯 · 珍珠": the guest's own fresh choice, where the group names would only repeat the picker.
+// "大杯 · 珍珠": the guest's own fresh choice, where the group names would only repeat the dish sheet.
 export function optionNames(
   options: readonly Names[],
   defaultLanguage: Language,

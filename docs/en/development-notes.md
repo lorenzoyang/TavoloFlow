@@ -275,7 +275,7 @@ export const Route = createFileRoute("/staff/kitchen")({
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `public-menu`   | the guest menu, `/q/{token}`                                                                                                      |
 | `guests`        | the guest joining the visit, with the table code                                                                                  |
-| `orders`        | option picker, cart, sending the order, the table's orders                                                                        |
+| `orders`        | dish sheet (details and options), cart, sending the order, the table's orders                                                     |
 | `online-order`  | the online customer's pages: menu and checkout, `/r/{slug}`, privacy notice and order status, `/o/{token}`                        |
 | `accounts`      | login, password change, Home, navigation, PWA installation                                                                        |
 | `dining`        | Floor, `/staff/floor`                                                                                                             |

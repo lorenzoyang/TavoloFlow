@@ -23,6 +23,7 @@ import {
   missingGroups,
   orderable,
   selectionIssue,
+  unavailableReason,
   unitPriceCents,
 } from "../src/features/orders/options.ts";
 import { optionNames, optionSummary } from "../src/lib/options.ts";
@@ -230,7 +231,7 @@ test("option rules require every group's minimum, respect its maximum and reject
   assert.equal(hasExtraCost(item, groups), false);
 });
 
-test("a dish stays orderable while each required group keeps enough options in stock", () => {
+test("a dish stays orderable while it is available, reviewed and each required group keeps enough options in stock", () => {
   assert.equal(orderable(tea, groups), true);
   const noToppings = groups.map((g) =>
     g.id === uuid(200)
@@ -245,6 +246,14 @@ test("a dish stays orderable while each required group keeps enough options in s
   );
   assert.equal(orderable(tea, noSizes), false);
   assert.equal(orderable({ ...tea, isAvailable: false }, groups), false);
+  // The menu card and the dish sheet name one reason, sold out before an allergen review.
+  assert.equal(unavailableReason(tea, groups), null);
+  assert.equal(unavailableReason(tea, noToppings), null);
+  assert.equal(unavailableReason(tea, noSizes), "SOLD_OUT");
+  assert.equal(unavailableReason({ ...tea, isAvailable: false }, groups), "SOLD_OUT");
+  assert.equal(unavailableReason({ ...tea, allergenReviewed: false }, groups), "UNREVIEWED");
+  assert.equal(unavailableReason({ ...tea, allergenReviewed: false }, noSizes), "SOLD_OUT");
+  assert.equal(orderable({ ...tea, allergenReviewed: false }, groups), false);
 });
 
 test("cart lines keep their options: identical choices merge, prices include deltas and the intent sends the ids", () => {

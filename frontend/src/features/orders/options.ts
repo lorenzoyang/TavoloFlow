@@ -1,7 +1,7 @@
 import type { MenuItem, MenuOption, OptionGroup } from "../menu/api.ts";
 import type { Names } from "../../lib/language.ts";
 
-// Pure, node-tested option rules shared by the guest's option picker and the cart. The server applies the
+// Pure, node-tested option rules shared by the dish sheet and the cart. The server applies the
 // same rules again when the order arrives (OrderOptions.Resolve).
 
 // What a cart line keeps of each chosen option, like the dish snapshot it keeps.
@@ -92,11 +92,21 @@ export function optionsInStock(item: Dish, groups: readonly OptionGroup[]): bool
   );
 }
 
+// Why a dish cannot enter the cart, or null when it can. Being sold out comes first, so the menu card
+// and the dish sheet name the same reason.
+export function unavailableReason(
+  item: Pick<MenuItem, "isAvailable" | "allergenReviewed" | "optionGroupIds">,
+  groups: readonly OptionGroup[],
+): "SOLD_OUT" | "UNREVIEWED" | null {
+  if (!item.isAvailable || !optionsInStock(item, groups)) return "SOLD_OUT";
+  return item.allergenReviewed ? null : "UNREVIEWED";
+}
+
 export function orderable(
   item: Pick<MenuItem, "isAvailable" | "allergenReviewed" | "optionGroupIds">,
   groups: readonly OptionGroup[],
 ): boolean {
-  return item.isAvailable && item.allergenReviewed && optionsInStock(item, groups);
+  return unavailableReason(item, groups) === null;
 }
 
 // Some option costs extra, so the menu shows the dish's price as a starting price.

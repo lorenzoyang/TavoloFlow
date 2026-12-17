@@ -135,12 +135,13 @@ Client request IDs, tickets, codes and serving timestamps are not returned in th
 
 The staff endpoints are available to OWNER and STAFF through the Floor's **Take order** action.
 They resolve the tenant from the authenticated store account and the table from its original ACTIVE
-dine-in visit. Staff use the same menu, option picker, cart limits and review as guests. Ordering
-requires an active restaurant service, enabled dine-in and an enabled table. The QR ordering switch
-only gates the guest entry point. The kitchen and the guest's table order list include both kinds
-of orders. `orders.is_staff_placed` records which path created the order for bill detail display.
+dine-in visit. Staff use the same menu, dish sheet (without the photo and description), cart limits
+and review as guests. Ordering requires an active restaurant service, enabled dine-in and an enabled
+table. The QR ordering switch only gates the guest entry point. The kitchen and the guest's table
+order list include both kinds of orders. `orders.is_staff_placed` records which path created the
+order for bill detail display.
 
-Staff open dish options as a browser history step. Back dismisses the picker and restores the
+Staff open dish options as a browser history step. Back dismisses the sheet and restores the
 scroll position in the Floor detail. Returning from the order or sending it brings staff back to
 the same visit. When staff open an order link directly, its Back button shows that visit's detail.
 In the review dialog, the table title wraps and the list of dishes can scroll while the action
@@ -214,7 +215,7 @@ link, and a line with a note always shows its field. Carts are version 3: each l
 dish (including its nullable sale price) and its chosen options (id, group id, names, delta), refreshed
 with the dish before review; other versions are discarded as damaged; a choice that no
 longer fits stops the review (`CartError("options")`) and the line asks to be removed and added
-again. Option rules shared by the picker and the cart live in the node-tested
+again. Option rules shared by the dish sheet and the cart live in the node-tested
 `features/orders/options.ts`. The first opened visit requires explicit confirmation. An old visit's
 draft never moves to a new visit. UUIDv4 generation uses secure `getRandomValues`, including HTTP
 LAN environments.
