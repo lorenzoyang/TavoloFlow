@@ -19,6 +19,8 @@ declare module "@tanstack/react-router" {
 //
 // Closing from the page reports the sheet closed at once, before the browser's asynchronous popstate
 // lands: a drawer still open one frame after a swipe takes the close as refused and springs back.
+// hideThen(after) also runs `after` once that step has landed and the scroll is restored, while the
+// sheet is still closing, so the page can change under it instead of after it has gone.
 export function useHistorySheet(
   name: HistorySheet,
   restoreOnMount = true,
@@ -36,6 +38,7 @@ export function useHistorySheet(
   if (closing !== null && closing.key !== key) setClosing(null);
   const open = marked && !discarded && closing === null;
   const scroll = useRef<{ element: HTMLElement | null; top: number }>(undefined);
+  const afterHide = useRef<() => void>(undefined);
   // One history step at a time: a second tap before the first lands would add or remove another entry.
   const moving = useRef(false);
   useEffect(() => {
@@ -66,21 +69,26 @@ export function useHistorySheet(
     () =>
       router.subscribe("onRendered", ({ fromLocation, toLocation }) => {
         if (
-          scroll.current !== undefined &&
-          fromLocation?.state.sheet === name &&
-          toLocation.state.sheet !== name &&
-          fromLocation.pathname === toLocation.pathname
-        ) {
+          fromLocation?.state.sheet !== name ||
+          toLocation.state.sheet === name ||
+          fromLocation.pathname !== toLocation.pathname
+        )
+          return;
+        if (scroll.current !== undefined) {
           const { element, top } = scroll.current;
           if (element) element.scrollTop = top;
           else window.scrollTo(0, top);
         }
+        const after = afterHide.current;
+        afterHide.current = undefined;
+        after?.();
       }),
     [router, name],
   );
   function show() {
     if (marked || moving.current) return;
     moving.current = true;
+    afterHide.current = undefined;
     const element = scrollElement?.() ?? null;
     scroll.current = { element, top: element?.scrollTop ?? window.scrollY };
     void router.navigate({
@@ -91,11 +99,15 @@ export function useHistorySheet(
       resetScroll: false,
     });
   }
-  function hide() {
-    if (!open || moving.current) return;
+  function hideThen(after?: () => void) {
+    if (!open || moving.current) return false;
     moving.current = true;
+    afterHide.current = after;
     setClosing({ key });
     router.history.back();
+    return true;
   }
-  return { open, show, hide };
+  // Takes no argument, so it can be passed straight to onClick.
+  const hide = () => void hideThen();
+  return { open, show, hide, hideThen };
 }
