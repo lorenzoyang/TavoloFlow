@@ -4,7 +4,7 @@ import { Link, Outlet, useMatchRoute, useNavigate, useRouter } from "@tanstack/r
 import { RefreshCw, X } from "lucide-react";
 import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetClose, SheetContent } from "@/components/ui/sheet";
+import { Drawer, DrawerClose, DrawerContent } from "@/components/ui/drawer";
 import { formatWeekdayTime } from "@/lib/format";
 import type { Language } from "@/lib/language";
 import { useDocumentTheme } from "@/lib/useDocumentTheme";
@@ -143,7 +143,7 @@ function MenuContent({
       closedNotice={closed}
       headerAction={
         wide ? undefined : (
-          <SheetClose
+          <DrawerClose
             render={
               <Button
                 variant="ghost"
@@ -154,7 +154,7 @@ function MenuContent({
             }
           >
             <X />
-          </SheetClose>
+          </DrawerClose>
         )
       }
     />
@@ -251,23 +251,19 @@ function MenuContent({
                 label={cart.unpaid ? m.cartBarUnpaid : undefined}
               />
             )}
-            <Sheet
+            <Drawer
               open={cartSheet.open}
               onOpenChange={(open) => {
                 if (open) return;
                 cart.back();
                 cartSheet.hide();
               }}
+              showSwipeHandle
             >
-              <SheetContent
-                side="bottom"
-                showCloseButton={false}
-                aria-labelledby="cart-title"
-                className="max-h-[90dvh] gap-0 rounded-t-3xl"
-              >
+              <DrawerContent aria-labelledby="cart-title" className="max-h-[90dvh]">
                 {cartPanel}
-              </SheetContent>
-            </Sheet>
+              </DrawerContent>
+            </Drawer>
           </>
         )}
       </div>

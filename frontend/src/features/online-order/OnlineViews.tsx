@@ -517,7 +517,8 @@ export function OnlineCartPanel({
   // height; padding is the panel's own (the sheet exists below lg, the column from lg).
   return (
     <section id="cart" aria-labelledby="cart-title" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-start gap-2 px-4 pt-5 pb-3 lg:px-5">
+      {/* In the phone sheet the handle strip above gives the rest of the top space. */}
+      <div className="flex items-start gap-2 px-4 pt-2 pb-3 lg:px-5 lg:pt-5">
         <h2 id="cart-title" className="min-w-0 flex-1 text-lg font-semibold">
           {m.cart}
         </h2>
