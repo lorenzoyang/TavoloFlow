@@ -6,7 +6,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TavoloFlow.Api.Accounts;
@@ -70,29 +69,17 @@ public sealed class OnlinePushTests(PostgreSqlFixture database) : IClassFixture<
         baseHost.PushService.Respond = _ => result;
         var shop = await SeedShopAsync(database);
         using var device = new TestDevice();
-        using var browser = host.CreateClient(
-            new WebApplicationFactoryClientOptions
-            {
-                BaseAddress = new Uri("https://localhost"),
-                AllowAutoRedirect = false,
-            }
-        );
+        using var browser = AccountTestHost.Browser(host, baseHost.Clock);
         await PostAsync(browser, "/api/auth/login", new { shop.Staff.Username, Password });
         await RegisterAsync(browser, device);
-        using var customer = host.CreateClient(
-            new WebApplicationFactoryClientOptions
-            {
-                BaseAddress = new Uri("https://localhost"),
-                AllowAutoRedirect = false,
-            }
-        );
+        using var customer = AccountTestHost.Browser(host, baseHost.Clock);
         Assert.Equal(
             HttpStatusCode.Created,
             (await SubmitAsync(customer, shop, Guid.NewGuid())).StatusCode
         );
         await baseHost.PushService.WaitForAsync(1);
         // The sender processes orders in sequence; the next send proves the first has completed.
-        using var nextCustomer = host.CreateClient();
+        using var nextCustomer = AccountTestHost.Browser(host, baseHost.Clock);
         Assert.Equal(
             HttpStatusCode.Created,
             (await SubmitAsync(nextCustomer, shop, Guid.NewGuid())).StatusCode

@@ -196,11 +196,15 @@ public sealed class AccountTestHost(
     // Without a redirect handler, redirects come back as they are.
     public HttpClient Browser(string? ip = null)
     {
-        var client = CreateDefaultClient(new Uri("https://localhost"), new TestClockCookies(Clock));
+        var client = Browser(this, Clock);
         if (ip is not null)
             client.DefaultRequestHeaders.Add("X-Test-Client-IP", ip);
         return client;
     }
+
+    // The same browser for a factory derived with WithWebHostBuilder, which shares this host's clock.
+    public static HttpClient Browser(WebApplicationFactory<Program> factory, TimeProvider clock) =>
+        factory.CreateDefaultClient(new Uri("https://localhost"), new TestClockCookies(clock));
 
     // The server dates cookies by the test clock, but HttpClient's usual cookie jar expires them by the
     // real one, so a cookie issued after Clock.Set to a date more than its lifetime ago was dropped on
