@@ -16,8 +16,7 @@ Start with the [project README](../README.md) to run the local demo. The documen
 | Local development | Docker demo, native development, tests and testing from a phone       | [English](en/local-development.md) · [Italiano](it/local-development.md) · [中文](zh-CN/local-development.md) |
 | Self-hosting      | First deployment, releases, explicit migrations, backups and recovery | [English](en/self-hosting.md) · [Italiano](it/self-hosting.md) · [中文](zh-CN/self-hosting.md)                |
 | Releasing         | Everyday releases with two scripts: build and upload, then install    | [English](en/releasing.md) · [Italiano](it/releasing.md) · [中文](zh-CN/releasing.md)                         |
-| Full-stack learning course | Eight chapters with code walkthroughs, exercises and Italian interview practice | [English](en/learning-notes.md) · [Italiano](it/learning-notes.md) · [中文](zh-CN/learning-notes.md) (original) |
-| Earlier learning notes | The maintainer's personal notes on authentication, proxies and Docker | [Italiano](it/learning-notes-personal.md) |
+| Learning notes | The maintainer's personal notes on authentication, proxies and Docker | [Italiano](it/learning-notes-personal.md) |
 
 The [frontend README](../frontend/README.md) gives English frontend commands and configuration notes.
 The [online ordering design notes](zh-CN/online-ordering-design.md) describe the design and its implementation
