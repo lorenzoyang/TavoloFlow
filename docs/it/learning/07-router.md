@@ -8,7 +8,7 @@ Il titolare copia l’indirizzo di un conto su un altro dispositivo autenticato 
 | --- | --- | --- |
 | Ristorante del menu aperto | Parametro di percorso `/r/$slug` | Copiare, ricaricare o aprire direttamente il link individua il locale. |
 | Conto selezionato nell’elenco | Parametro di ricerca `sessionId` | La selezione entra nella cronologia o nei preferiti. L’altro dispositivo deve poter accedere al conto. |
-| Pannello carrello aperto sul telefono | Stato di una voce di cronologia con lo stesso URL | Indietro chiude prima il pannello. Copiando l’URL non si trasferisce l’azione di apertura. |
+| Pannello del carrello o del piatto aperto sul telefono | Stato di una voce di cronologia con lo stesso URL | Indietro chiude prima il pannello. Copiando l’URL non si trasferisce l’azione di apertura. |
 | Contatti in corso di compilazione | Stato locale del modulo. All’invio il protocollo di recupero salva l’intento confermato. | Si può continuare tra menu e checkout. Nome e telefono rimangono fuori dalla barra degli indirizzi. |
 | Menu o dettagli del conto già letti | Cache di Query, con il record autorevole sul server | La pagina può mostrare la copia e rileggere secondo identità e strategia della query. |
 

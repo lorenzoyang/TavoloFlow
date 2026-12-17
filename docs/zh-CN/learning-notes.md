@@ -28,6 +28,7 @@
 | 我的理解对吗，Controller 接 HTTP，Service 管逻辑？ | [用提交接口划分职责](learning/02-aspnet-core.md#controller-service) |
 | 改完配送设置为什么又查一次数据库？ | [追踪对象和直接更新](learning/03-ef-core.md#tracking) |
 | 两台设备同时操作，为什么前端禁用按钮还不够？ | [同一个请求号的两次提交](learning/04-concurrency.md#two-submissions) |
+| 接单为什么不在事务里直接调用 Stripe？ | [接单前先扣款](learning/04-concurrency.md#external-call) |
 | 后台菜单更新了，为什么我输入的菜名还在？ | [编辑中的草稿](learning/05-react.md#draft) |
 | 为什么有缓存，回到厨房页面还是会发请求？ | [看一次缓存的生命周期](learning/06-query.md#cache) |
 | 为什么从结账退回菜单后购物车还在？ | [嵌套路由和组件寿命](learning/07-router.md#nested) |

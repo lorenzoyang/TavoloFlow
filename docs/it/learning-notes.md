@@ -28,6 +28,7 @@ Alla prima lettura, raggruppa i capitoli 1–2, 3–4, 5–7 e infine 8. Parti o
 | Il controller gestisce HTTP e il servizio le regole di business? | [Le responsabilità in Submit](learning/02-aspnet-core.md#controller-service) |
 | Perché rileggere il database dopo aver salvato le impostazioni di consegna? | [Tracking e aggiornamenti diretti](learning/03-ef-core.md#tracking) |
 | Perché disabilitare il pulsante non basta con due dispositivi? | [Due invii con lo stesso ID](learning/04-concurrency.md#two-submissions) |
+| Perché l’accettazione non chiama Stripe dentro la transazione? | [L’addebito prima dell’accettazione](learning/04-concurrency.md#external-call) |
 | Perché il nome che sto scrivendo sopravvive all’aggiornamento del menu? | [La bozza in modifica](learning/05-react.md#draft) |
 | Perché tornando in cucina parte una richiesta se c’è già la cache? | [Ciclo di vita della cache](learning/06-query.md#cache) |
 | Perché il carrello rimane quando esco dal checkout? | [Rotte annidate e durata del componente](learning/07-router.md#nested) |

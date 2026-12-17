@@ -28,6 +28,7 @@ On a first pass, group chapters 1–2, 3–4, 5–7, then 8. Each time, take a s
 | Does the controller handle HTTP while the service owns the business logic? | [Responsibilities in Submit](learning/02-aspnet-core.md#controller-service) |
 | Why read the database again after saving delivery settings? | [Tracking and direct updates](learning/03-ef-core.md#tracking) |
 | Why can two devices defeat a disabled button? | [Two submissions with the same ID](learning/04-concurrency.md#two-submissions) |
+| Why doesn’t acceptance call Stripe inside the transaction? | [Capturing before acceptance](learning/04-concurrency.md#external-call) |
 | Why does my draft dish name survive a menu refresh? | [Editing a draft](learning/05-react.md#draft) |
 | Why fetch when I return to a cached kitchen screen? | [Cache lifecycle](learning/06-query.md#cache) |
 | Why is the cart still there after I leave checkout? | [Nested routes and component lifetime](learning/07-router.md#nested) |

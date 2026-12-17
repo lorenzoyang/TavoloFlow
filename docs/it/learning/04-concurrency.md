@@ -21,7 +21,7 @@ Ricollega ACID al ristorante. Sessione e ordine creati insieme illustrano l’at
 1. Le richieste X e Y possono entrambe non trovare A fuori dalla transazione. La lettura veloce permette di restituire a basso costo un risultato esistente. L’assenza osservata non basta per creare una riga.
 2. X prende il lock condiviso sulla riga del ristorante, poi il lock di transazione sugli invii di quel ristorante e assegna il numero giornaliero. Sotto lock cerca di nuovo A, verifica limiti di attesa, menu, preventivo e sconto, scrive il record e conferma.
 3. Se Y arriva alla transazione, X ha terminato quando Y ottiene lo stesso lock. Y assegna un numero, ricontrolla A, trova il record e annulla il proprio incremento del contatore prima di restituire il risultato originale. Se la lettura veloce aveva già trovato A, evita anche l’attesa.
-4. Solo il primo commit riuscito accoda una notifica push. Una richiesta annullata non la genera. Rimane un intervallo tra commit e accodamento. La notifica è best effort e l’elenco persistente delle richieste in attesa fa fede.
+4. Solo il primo commit riuscito accoda una notifica push. Una richiesta annullata non la genera. Rimane un intervallo tra commit e accodamento. La notifica è best effort e l’elenco persistente delle richieste in attesa fa fede. Una richiesta pagata online non la accoda qui, ma solo quando viene registrato il blocco dell’importo.
 
 Perché aggiungere un lock per ristorante all’indice univoco? I limiti di attesa per browser e IP riguardano **ID di richiesta diversi** e possono attraversare la mezzanotte locale. Il contatore giornaliero serializza gli aggiornamenti di una sola giornata e non copre un controllo tra due giorni. Gli invii dello stesso locale attendono brevemente, quindi la verifica esterna precede la sezione critica. [OnlineRequestService.cs](../../../backend/TavoloFlow.Api/Online/OnlineRequestService.cs) · [OnlineRequestConfiguration.cs](../../../backend/TavoloFlow.Api/Data/Configurations/OnlineRequestConfiguration.cs)
 
@@ -33,15 +33,21 @@ Due intenti distinti agiscono **sullo stesso record esistente**. Entrambi posson
 
 Il titolare conferma versione V e 1400 centesimi. La cucina annulla un piatto e nella stessa transazione cambiano importo e versione. Quando arriva la vecchia conferma, il servizio blocca la sessione, rilegge il conto e verifica `expectedBillVersion` e importo. Con `BILL_CHANGED` l’interfaccia può mostrare il nuovo conto e richiedere conferma. Una ripetizione identica a una chiusura già riuscita può restituirne il risultato salvato. Il lock copre i millisecondi sul server, la versione i secondi o minuti che il titolare trascorre leggendo. [BillingService.cs](../../../backend/TavoloFlow.Api/Billing/BillingService.cs) · [BillingTests.cs](../../../backend/TavoloFlow.Api.Tests/BillingTests.cs)
 
+<a id="external-call"></a>
+
+## Prima dell’accettazione bisogna addebitare con Stripe
+
+Quando il personale accetta una richiesta pagata online, l’importo bloccato va prima addebitato davvero. Stripe è un altro server: una chiamata può durare secondi, andare in timeout o riuscire con la risposta persa. Se la aspettassimo in una transazione che tiene il lock sulla richiesta, gli altri operatori e la liquidazione resterebbero in attesa, e un rollback non annullerebbe ciò che Stripe ha già fatto. Per questo l’accettazione ha tre passi. Prima verifica senza lock che si possa ancora accettare: richiesta in attesa, minuti e campi di consegna validi. Poi chiama l’addebito fuori dalla transazione con la chiave di idempotenza `capture:{requestId}`, così a un nuovo tentativo per la stessa richiesta Stripe restituisce il primo risultato e non addebita due volte. Infine apre la transazione, prende i lock, ricontrolla lo stato attuale, crea sessione e ordine e registra l’addebito. Se l’addebito riesce ma la transazione rifiuta, la richiesta resta in attesa e una nuova accettazione riusa lo stesso addebito. Se intanto la richiesta è terminata, la liquidazione la rimborsa per intero. Qui la chiave di idempotenza protegge le chiamate ripetute verso un sistema esterno, con la stessa idea dell’ID richiesta del primo scenario. [OnlineStaffService.cs](../../../backend/TavoloFlow.Api/Online/OnlineStaffService.cs) · [OnlinePaymentCaptureTests.cs](../../../backend/TavoloFlow.Api.Tests/OnlinePaymentCaptureTests.cs)
+
 ## Esercizio e autoverifica
 
 Dalla radice del repository esegui il comando seguente con .NET SDK e Docker disponibili. La fixture crea un PostgreSQL temporaneo e applica le migrazioni.
 
 ```bash
-dotnet test TavoloFlow.slnx --filter 'FullyQualifiedName~Submit_ConcurrentRepeats_StoreOneRequest|FullyQualifiedName~AcceptAndReject_Racing_ExactlyOneWins|FullyQualifiedName~Checkout_ConfirmationAndRepeatedRequests_ClosesExactlyOnceWithoutChangingVersion'
+dotnet test TavoloFlow.slnx --filter 'FullyQualifiedName~Submit_ConcurrentRepeats_StoreOneRequest|FullyQualifiedName~AcceptAndReject_Racing_ExactlyOneWins|FullyQualifiedName~Checkout_ConfirmationAndRepeatedRequests_ClosesExactlyOnceWithoutChangingVersion|FullyQualifiedName~Accept_CaptureResponseLost_RetryCapturesOnce'
 ```
 
-Prevedi tre esiti. Ad A corrisponde una sola richiesta. Riesce soltanto una tra accettazione e rifiuto. Ripetere la chiusura conserva il primo risultato. Individua le asserzioni sulle risposte e quelle sullo stato persistito.
+Prevedi quattro esiti. Ad A corrisponde una sola richiesta. Riesce soltanto una tra accettazione e rifiuto. Ripetere la chiusura conserva il primo risultato. Dopo una risposta di addebito persa, una nuova accettazione addebita una volta sola. Individua le asserzioni sulle risposte e quelle sullo stato persistito.
 
 **Autoverifica** — Cosa accadrebbe spostando il controllo del limite fuori dal lock e lasciando solo l’indice univoco sulla richiesta?
 

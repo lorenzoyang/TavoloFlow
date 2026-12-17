@@ -8,7 +8,7 @@ An owner viewing a particular bill copies its address to another authorized, sig
 | --- | --- | --- |
 | Restaurant whose menu is open | Path parameter `/r/$slug` | Copying, reloading or opening the link directly locates that restaurant. |
 | Selected entry in the bill list | Search parameter `sessionId` | Selection can live in history or a bookmark. Another device still needs access to the bill. |
-| Open cart sheet on a phone | Browser history state on an entry with the same URL | Back closes the sheet first. Copying the URL does not send someone the open-sheet action. |
+| Open cart or dish sheet on a phone | Browser history state on an entry with the same URL | Back closes the sheet first. Copying the URL does not send someone the open-sheet action. |
 | Contact details being typed | Local checkout form. At submission the recovery protocol persists confirmed intent. | Editing can continue between menu and checkout. Name and phone stay out of the address bar. |
 | Retrieved menu or bill details | Query cache, with the authoritative record on the server | The screen can show a copy while re-reading according to identity and query policy. |
 

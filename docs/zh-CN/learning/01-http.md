@@ -40,6 +40,8 @@ sequenceDiagram
 
 店员接单时才创建用餐会话、正式订单和订单行。随后厨房把单品标记为就绪，出餐屏确认上菜，店主确认线下收款后关账。同一个顾客流程跨越多次 HTTP 交互，也跨越多次短事务。等待员工的几分钟靠数据库记录衔接。[接单服务](../../../backend/TavoloFlow.Api/Online/OnlineStaffService.cs) · [工作流测试](../../../backend/TavoloFlow.Api.Tests/OnlineStaffTests.cs)
 
+顾客选在线付款时，提交还要多走一段。201 的回答带上 Stripe 付款页的地址，浏览器离开本站去付款。线上请求此时已经保存，但还在等付款，店员看不到它。付款页只冻结金额。Stripe 通过 webhook 通知服务器，状态页也会主动核对一次。记下冻结的那次写入才让请求进入待接列表并发出推送，真正扣款要等店员接单。[付款页、冻结与扣款](../../../backend/TavoloFlow.Api/Payments/OnlinePayments.cs)
+
 ## 动手与自测
 
 在本地 Demo 的营业时段内打开顾客链接，浏览器开发者工具切到 Network，勾选保留日志并刷新页面。先记录菜单页面的 URL 和响应类型，再筛选 `/api/`。加入一道菜，自取并提交一次。记录创建线上请求和读取状态的 URL，在创建响应里找订单号和 `statusToken`，观察随后地址栏变成 `/o/…`。预期能区分页面 HTML 和 API 返回的 JSON，且首次创建得到 201。只读代码时，在 `OnlineOrderingTests` 搜索 `Submit_ConcurrentRepeats_StoreOneRequest`，看六个并发请求如何得到同一个结果，数据库只留下一条记录。[本地 Demo 设置](../local-development.md) · [线上下单测试](../../../backend/TavoloFlow.Api.Tests/OnlineOrderingTests.cs)

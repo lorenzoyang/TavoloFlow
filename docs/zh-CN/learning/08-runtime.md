@@ -16,6 +16,8 @@
 
 cookie 能由浏览器根据目标站点与 cookie 策略自动附带。服务器收到有效票据只能说明请求带有该身份的凭证。对于写操作，还希望确认页面能提供为当前身份范围签发的请求令牌。前端先取防伪令牌，再通过 `X-CSRF-TOKEN` 发送。MVC 的 `CsrfValidationFilter` 对相关方法验证 cookie 与请求令牌。`HttpOnly` 限制脚本读取 cookie，`SameSite` 限制部分跨站携带场景，服务器端授权检查具体动作。这些机制分别针对不同条件。店员、顾客和平台可共享浏览器，因此绑定并选择正确的令牌作用域也很重要。[防伪过滤器与身份范围](../../../backend/TavoloFlow.Api/Common/BrowserSecurity.cs) · [ASP.NET Core 防伪机制](https://learn.microsoft.com/en-us/aspnet/core/security/anti-request-forgery?view=aspnetcore-10.0)
 
+有一个接口不走这套检查：Stripe 的 webhook。调用它的是 Stripe 的服务器，没有浏览器、cookie 和页面，CSRF 令牌无从谈起。它标记为 `[ExternalCallback]`，全局防伪过滤器会跳过它。每个请求要自己证明来源：服务器用这家餐厅保存的签名密钥，对时间戳和原始正文计算 HMAC-SHA256，与 `Stripe-Signature` 标头比较，并拒绝和当前时间相差五分钟以上的时间戳，让截获的旧请求无法重放。签名对了只说明消息来自 Stripe。写入前，服务器还会回 Stripe 读取付款页，核对请求、金额和状态。[Webhook 控制器](../../../backend/TavoloFlow.Api/Controllers/StripeWebhookController.cs) · [签名验证](../../../backend/TavoloFlow.Api/Payments/StripeWebhooks.cs) · [Webhook 测试](../../../backend/TavoloFlow.Api.Tests/StripeWebhookTests.cs)
+
 ## 一个功能需要哪几种证据
 
 | 要证明的命题 | 在仓库里看哪里 | 这种测试实际经过什么 |
@@ -25,7 +27,7 @@ cookie 能由浏览器根据目标站点与 cookie 策略自动附带。服务�
 | 「拒绝或重复提交不会多通知一次」 | [配送边界与推送断言](../../../backend/TavoloFlow.Api.Tests/OnlineDeliveryQuoteTests.cs) | 数据库与应用走真实路径，外部投递用可观察的替身，从而能断言调用时机。 |
 | 「手机后退会先关购物车抽屉」 | [本地 Demo](../local-development.md) | 在浏览器操作并观察历史、焦点与显示结果，能发现纯函数测试触及不到的交互问题。 |
 
-替身的边界按要验证的事实选择。可控制的时钟让「恰好过期」变得可重复，假的路由报价让测试无需依赖外部网络。把 PostgreSQL 换成内存集合则无法证明 `FOR UPDATE`、唯一索引或事务可见性。在仓库内先读测试断言，区分「POST 返回成功」「数据库只插入一份」「浏览器正确显示」这三个强度不同的命题。[测试应用工厂](../../../backend/TavoloFlow.Api.Tests/AccountTestHost.cs) · [一次性数据库夹具](../../../backend/TavoloFlow.Api.Tests/PostgreSqlFixture.cs)
+替身的边界按要验证的事实选择。可控制的时钟让「恰好过期」变得可重复，假的路由报价让测试无需依赖外部网络。假的 Stripe 服务可以在扣款完成后丢掉回答，重现「钱扣了、响应没到」。把 PostgreSQL 换成内存集合则无法证明 `FOR UPDATE`、唯一索引或事务可见性。在仓库内先读测试断言，区分「POST 返回成功」「数据库只插入一份」「浏览器正确显示」这三个强度不同的命题。[测试应用工厂](../../../backend/TavoloFlow.Api.Tests/AccountTestHost.cs) · [一次性数据库夹具](../../../backend/TavoloFlow.Api.Tests/PostgreSqlFixture.cs)
 
 ## 从开发到部署再走一次请求
 
