@@ -306,7 +306,7 @@ export function useCart(token: string, data: PublicMenu, guest: Guest, confirmed
     review,
     receipt: guest.verified ? receipt : null,
     blocked,
-    // A dish with option groups comes from the option picker with the guest's choice.
+    // A dish with option groups comes from its dish sheet with the guest's choice.
     add: (item: MenuItem, optionIds: string[] = []) =>
       edit((c) => addItem(c, item, live.current.data.menu.optionGroups, optionIds)),
     line: (index: number, patch: Partial<Pick<CartLine, "quantity" | "remark">>) =>

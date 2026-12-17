@@ -12,18 +12,18 @@ import { cn } from "@/lib/utils";
 import type { MenuItem, OptionGroup } from "@/features/menu/api";
 import { DishPhoto } from "@/features/menu/ItemImage";
 import { usePhoto } from "@/features/menu/usePhoto";
+import { AllergenLine, DishSheet } from "@/features/orders/DishSheet";
 import { orderMessages } from "@/features/orders/messages";
-import { OptionPicker } from "@/features/orders/OptionPicker";
 import {
   dishPriceCents,
   hasExtraCost,
   itemGroups,
-  optionsInStock,
+  unavailableReason,
 } from "@/features/orders/options";
 import { totalCents, type CartLine } from "@/features/orders/state";
 import type { PublicMenu } from "./api";
 import { MenuCategoryNav } from "./MenuCategoryNav";
-import { allergenNames, languageLabels, messages } from "./messages";
+import { languageLabels, messages } from "./messages";
 import { useFallbackLanguage } from "./useGuestLanguage";
 
 const shortLabels: Record<Language, string> = { zh: "中文", it: "IT", en: "EN" };
@@ -195,25 +195,13 @@ export function MenuSkeleton() {
   );
 }
 
-function Allergens({ item, language }: { item: MenuItem; language: Language }) {
-  const m = messages[language];
-  if (!item.allergenReviewed)
-    return <p className="text-xs text-muted-foreground">{m.unreviewed}</p>;
-  if (item.allergenCodes.length === 0) return null;
-  return (
-    <p className="text-xs leading-5 text-muted-foreground">
-      <span className="font-medium text-foreground">{m.allergens}: </span>
-      {item.allergenCodes.map((code) => allergenNames[language][code] ?? m.unreviewed).join(" · ")}
-    </p>
-  );
-}
-
 function DishRow({
   item,
   groups,
   language,
   defaultLanguage,
   count,
+  open,
   add,
   disabled,
 }: {
@@ -222,12 +210,15 @@ function DishRow({
   language: Language;
   defaultLanguage: Language;
   count: number;
+  // Opens the dish sheet: the whole card is its button, apart from the add button.
+  open: () => void;
   add: () => void;
   disabled: boolean;
 }) {
   const m = messages[language];
   // A dish whose required choices have all sold out is sold out too.
-  const soldOut = !item.isAvailable || !optionsInStock(item, groups);
+  const reason = unavailableReason(item, groups);
+  const soldOut = reason === "SOLD_OUT";
   const price = formatMoney(dishPriceCents(item), language);
   const name = displayName(item, defaultLanguage, language);
   const description = { zh: item.descriptionZh, it: item.descriptionIt, en: item.descriptionEn }[
@@ -237,11 +228,12 @@ function DishRow({
   const addButton = (
     <Button
       size="icon-lg"
+      // Above the card's stretched button, which opens the dish sheet.
       className={cn(
-        "relative rounded-full",
+        "relative z-10 rounded-full",
         photo.shown && "absolute -right-2 -bottom-2 border-2 border-card shadow-sm",
       )}
-      disabled={disabled || soldOut || !item.allergenReviewed}
+      disabled={disabled || reason !== null}
       aria-label={`${orderMessages[language].add}: ${name.text}`}
       onClick={add}
     >
@@ -259,24 +251,39 @@ function DishRow({
     </Button>
   );
   return (
-    <li className="flex min-w-0 gap-3 rounded-2xl border bg-card p-4 shadow-xs">
+    <li className="relative flex min-w-0 gap-3 rounded-2xl border bg-card p-4 shadow-xs transition-colors has-[[data-dish-open]:active]:bg-accent/60">
       <div className="min-w-0 flex-1 space-y-1.5">
         <h3 lang={name.language} className="text-base leading-snug font-semibold wrap-break-word">
-          {name.text}
+          {/* Its overlay covers the card, so a tap anywhere but the add button opens the dish sheet;
+              the name stays its accessible label. */}
+          <button
+            type="button"
+            data-dish-open=""
+            onClick={open}
+            className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-2xl after:transition-shadow focus-visible:after:ring-3 focus-visible:after:ring-ring/50"
+          >
+            {name.text}
+          </button>
         </h3>
         {item.itemCode && (
           <p className="text-xs text-muted-foreground wrap-break-word">{item.itemCode}</p>
         )}
         {soldOut && <Badge variant="secondary">{m.soldOut}</Badge>}
         {description && (
+          // Two lines at most, so a long description never stretches the card; the dish sheet shows
+          // it in full. Allergens are never shortened.
           <p
             lang={name.language}
-            className="text-sm leading-6 whitespace-pre-wrap text-muted-foreground wrap-break-word"
+            className="line-clamp-2 text-sm leading-6 whitespace-pre-wrap text-muted-foreground wrap-break-word"
           >
             {description}
           </p>
         )}
-        <Allergens item={item} language={language} />
+        <AllergenLine
+          codes={item.allergenCodes}
+          reviewed={item.allergenReviewed}
+          language={language}
+        />
       </div>
       {/* The text column never moves; a photo only fills the price column, with the add button
           on its corner so that button stays at the card's bottom right either way. */}
@@ -323,18 +330,18 @@ export function MenuList({
 }) {
   const m = messages[language];
   const groups = data.menu.optionGroups;
-  // The dish whose options are being chosen; its picker adds it to the cart. The picker is a history
-  // step, so the back gesture closes it.
-  const [picking, setPicking] = useState<MenuItem | null>(null);
-  const options = useHistorySheet("options");
-  // Follows the refreshed menu: a dish that disappears closes the picker (as does a reload, which keeps
+  // The dish whose sheet is open: its details, its options and the button that adds it. The sheet is a
+  // history step, so the back gesture closes it.
+  const [shown, setShown] = useState<MenuItem | null>(null);
+  const dish = useHistorySheet("dish");
+  // Follows the refreshed menu: a dish that disappears closes its sheet (as does a reload, which keeps
   // the history step but not the dish).
-  const pickedItem = options.open
-    ? (data.menu.items.find((item) => item.id === picking?.id) ?? null)
+  const shownItem = dish.open
+    ? (data.menu.items.find((item) => item.id === shown?.id) ?? null)
     : null;
-  const lostPick = options.open && pickedItem === null;
+  const lostDish = dish.open && shownItem === null;
   useEffect(() => {
-    if (lostPick) options.hide();
+    if (lostDish) dish.hide();
   });
   // A removed category falls back to the full menu.
   const selected = data.menu.categories.find((category) => category.id === categoryId);
@@ -408,22 +415,27 @@ export function MenuList({
             </h2>
             {items.length ? (
               <ul className="grid gap-3 xl:grid-cols-2">
-                {items.map((item) => (
-                  <DishRow
-                    key={item.id}
-                    item={item}
-                    groups={groups}
-                    language={language}
-                    defaultLanguage={data.restaurant.defaultLanguage}
-                    count={counts.get(item.id) ?? 0}
-                    add={() => {
-                      if (!itemGroups(item, groups).length) return cart.add(item);
-                      setPicking(item);
-                      options.show();
-                    }}
-                    disabled={disabled}
-                  />
-                ))}
+                {items.map((item) => {
+                  const open = () => {
+                    setShown(item);
+                    dish.show();
+                  };
+                  return (
+                    <DishRow
+                      key={item.id}
+                      item={item}
+                      groups={groups}
+                      language={language}
+                      defaultLanguage={data.restaurant.defaultLanguage}
+                      count={counts.get(item.id) ?? 0}
+                      open={open}
+                      // A dish without options goes straight to the cart; one with options opens its
+                      // sheet to choose them.
+                      add={() => (itemGroups(item, groups).length ? open() : cart.add(item))}
+                      disabled={disabled}
+                    />
+                  );
+                })}
               </ul>
             ) : (
               <p className="text-sm text-muted-foreground">{m.emptyCategory}</p>
@@ -431,16 +443,17 @@ export function MenuList({
           </section>
         );
       })}
-      <OptionPicker
-        item={pickedItem}
+      <DishSheet
+        details
+        item={shownItem}
         groups={groups}
         defaultLanguage={data.restaurant.defaultLanguage}
         language={language}
         disabled={disabled}
-        close={options.hide}
+        close={dish.hide}
         add={(item, optionIds) => {
           cart.add(item, optionIds);
-          options.hide();
+          dish.hide();
         }}
       />
     </div>

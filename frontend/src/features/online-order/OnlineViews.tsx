@@ -512,7 +512,7 @@ export function OnlineCartPanel({
   const footer = lines.length > 0;
   const noticesInFooter = footer && !pending;
   const notices = <MessageNotices model={model} language={language} callAction={callAction} />;
-  // A fixed head and footer around a scrolling body, like the option picker: the total and the next
+  // A fixed head and footer around a scrolling body, like the dish sheet: the total and the next
   // step stay in reach however long the cart grows. The sheet and the wide column only bound the
   // height; padding is the panel's own (the sheet exists below lg, the column from lg).
   return (
