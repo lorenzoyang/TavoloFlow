@@ -4,7 +4,7 @@ import { DishPrice } from "@/components/dish-price";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Drawer, DrawerClose, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { formatMoney } from "@/lib/format";
 import { displayName, type Language } from "@/lib/language";
 import { useClosingContent } from "@/lib/useClosingContent";
@@ -64,37 +64,18 @@ export function AllergenLine({
 export function DishSheet(props: Props) {
   // Adding the dish clears it at once; the sheet keeps showing the dish while it slides down.
   const item = useClosingContent(props.item !== null, props.item);
-  const m = orderMessages[props.language];
   return (
-    <Sheet
+    <Drawer
       open={props.item !== null}
       onOpenChange={(open) => {
         if (!open) props.close();
       }}
+      showSwipeHandle
     >
-      <SheetContent
-        side="bottom"
-        showCloseButton={false}
-        className="mx-auto max-h-[90dvh] w-full max-w-xl gap-0 overflow-hidden rounded-t-3xl"
-      >
-        {/* Floats over the photo and the scrolling content, so it is always within reach. A plain
-            translucent fill, no backdrop blur: Chromium painted the blurred fill in the wrong colour
-            on the indigo theme. */}
-        <SheetClose
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={m.close}
-              className="absolute top-3 right-3 z-10 rounded-full bg-background/90 shadow-xs hover:bg-background"
-            />
-          }
-        >
-          <X />
-        </SheetClose>
+      <DrawerContent className="mx-auto max-h-[90dvh] w-full max-w-xl">
         {item && <DishContent key={item.id} {...props} item={item} />}
-      </SheetContent>
-    </Sheet>
+      </DrawerContent>
+    </Drawer>
   );
 }
 
@@ -131,6 +112,26 @@ function DishContent({
   }
   return (
     <>
+      {/* Below the handle strip, outside the scrolling content, so it is always within reach: the way
+          to close for anyone who does not swipe. Over a photo it is solid, with a shadow and a ring,
+          so it stands out on a white plate as on a dark dish; no backdrop blur, which Chromium painted
+          in the wrong colour on the indigo theme. */}
+      <DrawerClose
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={m.close}
+            className={cn(
+              "absolute top-8 right-3 z-10 rounded-full",
+              photo.shown &&
+                "bg-background shadow-md ring-1 ring-foreground/10 hover:bg-background",
+            )}
+          />
+        }
+      >
+        <X />
+      </DrawerClose>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {photo.shown && (
           <DishPhoto
@@ -146,12 +147,12 @@ function DishContent({
           {/* Without a photo the first row leaves room for the close button. */}
           <div className={cn("flex items-start justify-between gap-3", !photo.shown && "pr-12")}>
             <div className="min-w-0 space-y-1">
-              <SheetTitle
+              <DrawerTitle
                 lang={name.language}
                 className="text-lg leading-snug font-semibold wrap-break-word"
               >
                 {name.text}
-              </SheetTitle>
+              </DrawerTitle>
               {details && item.itemCode && (
                 <p className="text-xs text-muted-foreground wrap-break-word">{item.itemCode}</p>
               )}

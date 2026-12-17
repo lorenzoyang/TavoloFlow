@@ -851,7 +851,9 @@ The menu reuses the QR page's `MenuList` and its
 (`CartLines`); their props take any cart with `{ lines, pending }`, and the pure line rules in
 `orders/state.ts` (`addItem`, `editLine`, `refreshCart`, `validateCart`) are generic over it. As on the
 QR page, the phone cart sheet and the dish sheet are history steps (`lib/useHistorySheet.ts`), so
-the back gesture closes them instead of leaving the page, and the menu keeps its scroll position. The header
+the back gesture closes them instead of leaving the page, and the menu keeps its scroll position; like
+the close buttons, a swipe down closes them and the category directory once their content is at the
+top. The header
 shows the restaurant's phone as a `tel:` button in every status, and the services offered as plain
 text with icons, never styled like a button. Customer pages and staff order and bill cards group
 digits for display. Dial links use the stored phone. A status other than `OPEN` is

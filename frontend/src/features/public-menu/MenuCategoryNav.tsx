@@ -1,8 +1,14 @@
 import { useLayoutEffect, useRef, useState, type Ref } from "react";
-import { Check, List } from "lucide-react";
+import { Check, List, X } from "lucide-react";
 import { FilterChips, type FilterChip } from "@/components/filter-chips";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Drawer,
+  DrawerClose,
+  DrawerContent,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@/components/ui/drawer";
 import { orderMessages } from "@/features/orders/messages";
 import type { Language } from "@/lib/language";
 import { useHistorySheet } from "@/lib/useHistorySheet";
@@ -87,9 +93,10 @@ export function MenuCategoryNav({
       ref={barRef}
       className="sticky top-0 z-20 -mx-4 bg-(--menu-category-surface) px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 [--menu-category-surface:color-mix(in_oklch,var(--background)_65%,var(--accent))] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-(--menu-category-surface) after:to-transparent"
     >
-      <Sheet
+      <Drawer
         open={open}
         onOpenChange={(nextOpen) => (nextOpen ? show() : hide())}
+        showSwipeHandle
         onOpenChangeComplete={(nextOpen) => {
           if (nextOpen || pendingSelection.current === null) return;
           // Let the portal release focus and the history step restore scroll first.
@@ -116,27 +123,32 @@ export function MenuCategoryNav({
             contentRef={content}
           />
           {(overflows || open) && (
-            <SheetTrigger
+            <DrawerTrigger
               aria-label={m.categories}
               render={<Button variant="outline" size="icon" />}
             >
               <List aria-hidden="true" className="size-5" />
-            </SheetTrigger>
+            </DrawerTrigger>
           )}
         </div>
-        <SheetContent
-          side="bottom"
+        <DrawerContent
           lang={language}
-          closeLabel={orderMessages[language].close}
           finalFocus={() => {
             if (pendingSelection.current !== null) return false;
             return overflows ? true : (selectedChip(viewport.current) ?? true);
           }}
-          className="pb-safe mx-auto max-h-[80dvh] max-w-lg gap-0 rounded-t-3xl motion-reduce:transition-none"
+          className="pb-safe mx-auto max-h-[80dvh] w-full max-w-lg motion-reduce:transition-none"
         >
-          <SheetHeader className="shrink-0 pr-16">
-            <SheetTitle>{m.categories}</SheetTitle>
-          </SheetHeader>
+          <div className="flex shrink-0 items-center justify-between gap-3 pr-2 pb-1 pl-4">
+            <DrawerTitle>{m.categories}</DrawerTitle>
+            <DrawerClose
+              render={
+                <Button variant="ghost" size="icon" aria-label={orderMessages[language].close} />
+              }
+            >
+              <X />
+            </DrawerClose>
+          </div>
           <ul className="min-h-0 space-y-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-2">
             {items.map((item) => {
               const selected = item.value === value;
@@ -160,8 +172,8 @@ export function MenuCategoryNav({
               );
             })}
           </ul>
-        </SheetContent>
-      </Sheet>
+        </DrawerContent>
+      </Drawer>
     </div>
   );
 }

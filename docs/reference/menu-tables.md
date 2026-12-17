@@ -352,7 +352,11 @@ straight into the cart; a dish with option groups opens its sheet instead, its p
 an option costs extra, and it shows as sold out once a required group has fewer options in
 stock than its minimum. Staff take orders with the same sheet without the photo, code, price and
 description. The dish sheet and the phone cart sheet are history steps (`lib/useHistorySheet.ts`):
-the back gesture closes them rather than leaving the menu, which keeps its scroll position.
+the back gesture closes them rather than leaving the menu, which keeps its scroll position. They and
+the category directory are drawers (`components/ui/drawer.tsx`) with a handle strip on top: a swipe
+down closes them once their content is scrolled to the top, past half the sheet or with a flick, and
+each keeps its close button. Over the photo the dish sheet's close button is solid, so it shows on
+light and dark dishes alike.
 The restaurant theme applies after bootstrap loads; invalid/loading entrances keep the default theme.
 
 ## Errors and verification

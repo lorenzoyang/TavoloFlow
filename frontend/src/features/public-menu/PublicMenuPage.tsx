@@ -3,7 +3,7 @@ import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, X } from "lucide-react";
 import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetClose, SheetContent } from "@/components/ui/sheet";
+import { Drawer, DrawerClose, DrawerContent } from "@/components/ui/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useHistorySheet } from "@/lib/useHistorySheet";
 import { useMediaQuery, WIDE_SCREEN } from "@/lib/useMediaQuery";
@@ -86,13 +86,13 @@ function MenuContent({
       language={language}
       headerAction={
         wide ? undefined : (
-          <SheetClose
+          <DrawerClose
             render={
               <Button variant="ghost" size="icon" aria-label={om.close} className="-mt-2 -mr-2" />
             }
           >
             <X />
-          </SheetClose>
+          </DrawerClose>
         )
       }
       onUnverified={
@@ -189,15 +189,14 @@ function MenuContent({
           {cart.cart.lines.length > 0 && (
             <CartBar cart={cart} language={language} open={cartSheet.show} />
           )}
-          <Sheet
+          <Drawer
             open={cartSheet.open}
             onOpenChange={(open) => {
               if (!open) cartSheet.hide();
             }}
+            showSwipeHandle
           >
-            <SheetContent
-              side="bottom"
-              showCloseButton={false}
+            <DrawerContent
               aria-labelledby="cart-title"
               finalFocus={() => {
                 if (!focusJoin.current) return true;
@@ -208,11 +207,11 @@ function MenuContent({
                   true
                 );
               }}
-              className="max-h-[90dvh] gap-0 rounded-t-3xl"
+              className="max-h-[90dvh]"
             >
-              <div className="pb-safe overflow-y-auto px-4 pt-5">{cartPanel}</div>
-            </SheetContent>
-          </Sheet>
+              <div className="pb-safe overflow-y-auto px-4 pt-2">{cartPanel}</div>
+            </DrawerContent>
+          </Drawer>
         </>
       )}
     </div>

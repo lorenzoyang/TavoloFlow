@@ -16,6 +16,9 @@ declare module "@tanstack/react-router" {
 // instead of leaving the page, where a closed tab would lose the cart. Closing it from the page goes
 // back over that entry. The router scrolls every history step to the top, so closing restores the
 // scroll position the page had when the sheet opened.
+//
+// Closing from the page reports the sheet closed at once, before the browser's asynchronous popstate
+// lands: a drawer still open one frame after a swipe takes the close as refused and springs back.
 export function useHistorySheet(
   name: HistorySheet,
   restoreOnMount = true,
@@ -27,7 +30,11 @@ export function useHistorySheet(
   const key = state.__TSR_key ?? state.key;
   const [discardedKey] = useState(() => (marked && !restoreOnMount ? key : null));
   const discarded = marked && key === discardedKey;
-  const open = marked && !discarded;
+  // The entry being left by hide(). Another entry forgets it, so stepping forward onto this one again
+  // shows the sheet.
+  const [closing, setClosing] = useState<{ key: typeof key } | null>(null);
+  if (closing !== null && closing.key !== key) setClosing(null);
+  const open = marked && !discarded && closing === null;
   const scroll = useRef<{ element: HTMLElement | null; top: number }>(undefined);
   // One history step at a time: a second tap before the first lands would add or remove another entry.
   const moving = useRef(false);
@@ -87,6 +94,7 @@ export function useHistorySheet(
   function hide() {
     if (!open || moving.current) return;
     moving.current = true;
+    setClosing({ key });
     router.history.back();
   }
   return { open, show, hide };
