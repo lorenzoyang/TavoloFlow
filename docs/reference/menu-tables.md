@@ -334,7 +334,9 @@ single-row category filter tinted with the restaurant theme. When the category b
 exceed the available width, a fixed list icon button labelled Categories opens a scrollable
 directory in menu order, starting with All. The right edge fades while more categories can be
 scrolled into view and clears at the end or when a category button has visible keyboard focus.
-Selecting a category filters the dishes and brings its heading into view. Closing the directory
+Selecting a category filters the dishes and brings its heading into view. A category picked in the
+directory is shown while the directory is still closing, so the menu and the category row are
+already in place when it has gone; its heading then takes focus. Closing the directory
 with the back gesture or dismissing it keeps the current filter and scroll position.
 On both menus, dish cards place the name and price at the top and show the dish code below the
 name when set. A card shows at most two lines of the description, so a long one never stretches the
