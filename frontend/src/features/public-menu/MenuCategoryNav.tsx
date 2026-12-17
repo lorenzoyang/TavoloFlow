@@ -18,6 +18,22 @@ function selectedChip(viewport: HTMLElement | null) {
   return viewport?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
 }
 
+// Runs `run` once the page can scroll again. A modal sheet locks the page by hiding its overflow (Base
+// UI recognises a lock the same way) and lifts it a moment after it starts closing, and WebKit undoes
+// a page scroll made meanwhile. Gives up after about half a second.
+function whenPageScrolls(run: () => void) {
+  const locked = () =>
+    [document.documentElement, document.body].some((element) =>
+      /hidden|clip/.test(getComputedStyle(element).overflowY),
+    );
+  let frames = 30;
+  const check = () => {
+    if (!locked()) run();
+    else if (--frames > 0) requestAnimationFrame(check);
+  };
+  check();
+}
+
 export function MenuCategoryNav({
   barRef,
   language,
@@ -80,7 +96,7 @@ export function MenuCategoryNav({
     };
   }, [items, value]);
 
-  const { open, show, hide } = sheet;
+  const { open, show, hide, hideThen } = sheet;
   useLayoutEffect(() => {
     if (hasItems) return;
     pendingSelection.current = null;
@@ -99,7 +115,9 @@ export function MenuCategoryNav({
         showSwipeHandle
         onOpenChangeComplete={(nextOpen) => {
           if (nextOpen || pendingSelection.current === null) return;
-          // Let the portal release focus and the history step restore scroll first.
+          // The menu already shows the category (unless the history step or the page's scroll never
+          // came back); picking it again once the portal has released focus moves focus to its
+          // heading.
           requestAnimationFrame(() => {
             const id = pendingSelection.current;
             pendingSelection.current = null;
@@ -161,8 +179,17 @@ export function MenuCategoryNav({
                     className="w-full justify-between text-left"
                     onClick={() => {
                       if (pendingSelection.current !== null) return;
-                      pendingSelection.current = item.value;
-                      hide();
+                      const id = item.value;
+                      pendingSelection.current = id;
+                      // Shown once the history step has landed and the page can scroll, so the
+                      // menu and the chip row change under the closing sheet rather than after it
+                      // has gone.
+                      const closing = hideThen(() =>
+                        whenPageScrolls(() => {
+                          if (pendingSelection.current === id) select(id);
+                        }),
+                      );
+                      if (!closing) pendingSelection.current = null;
                     }}
                   >
                     <span className="min-w-0 wrap-break-word">{item.label}</span>
