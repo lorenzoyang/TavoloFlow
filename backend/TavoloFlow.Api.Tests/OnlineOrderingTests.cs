@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using TavoloFlow.Api.Accounts;
 using TavoloFlow.Api.Common;
 using TavoloFlow.Api.Data;
@@ -1099,6 +1100,7 @@ public sealed class OnlineOrderingTests(PostgreSqlFixture database)
                     host.Clock,
                     NullLogger<SubscriptionService>.Instance
                 ),
+                Options.Create(new GeoapifyOptions()),
                 host.Clock
             ).SetServicesAsync(shop.RestaurantId, new(true, false), Guid.NewGuid(), default);
         var first = submitFirst ? Submit() : TurnOff();

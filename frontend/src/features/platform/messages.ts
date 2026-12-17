@@ -36,6 +36,9 @@ const zh = {
   ownerUsername: "OWNER 登录名",
   staffUsername: "STAFF 登录名",
   menuLanguage: "默认菜单语言",
+  languageForm: "修改默认菜单语言",
+  languageHint: "顾客打开菜单时默认用这种语言；店主编辑菜单时也先显示这种语言。",
+  saveLanguage: "保存语言",
   requireCode: "顾客须输入入桌码",
   requireCodeHint: "取消后，开桌期间顾客扫描本桌二维码即可直接加入点餐；之后可在餐厅详情中修改。",
   ownerContact: "老板联系方式（可选）",
@@ -108,6 +111,19 @@ const zh = {
   slugHint: "3–40 个小写字母、数字或连字符，不能以连字符开头或结尾。",
   slugInvalid: "线上链接格式不对：3–40 个小写字母、数字或连字符，不能以连字符开头或结尾。",
   servicesInvalid: "至少开通一项功能；开通线上点单时须填写线上链接。",
+  // The restaurant's point for delivery routes, set only here.
+  deliveryOrigin: "餐厅位置（配送用）",
+  originOpen: "在 Google 地图中查看",
+  originForm: "设置餐厅位置",
+  originField: "坐标（纬度, 经度）",
+  originPlaceholder: "例如 43.88015, 11.09612",
+  originHint:
+    "建议在电脑上操作：在 Google 地图上右键点餐厅，再点弹出菜单最上面的数字，就复制好了，粘贴到这里。手机上长按地图也能看到坐标，但不方便复制；分享链接里没有坐标。保存后点「在 Google 地图中查看」核对位置。",
+  originKeep: "这家店开着配送：位置可以修改，不能清空。",
+  originClear: "留空保存会清除位置。",
+  originInvalid: "坐标格式不对：请粘贴「纬度, 经度」，例如 43.88015, 11.09612。",
+  originRequired: "这家店开着配送，位置不能清空；要清空，先请店主关掉配送。",
+  saveOrigin: "保存位置",
   // Appearance and details.
   appearance: "外观与资料",
   theme: "主题",
@@ -223,6 +239,10 @@ export const platformMessages: Record<Language, typeof zh> = {
     ownerUsername: "Nome utente OWNER",
     staffUsername: "Nome utente STAFF",
     menuLanguage: "Lingua predefinita del menu",
+    languageForm: "Cambia la lingua predefinita del menu",
+    languageHint:
+      "I clienti aprono il menu in questa lingua; il titolare la vede per prima quando modifica il menu.",
+    saveLanguage: "Salva lingua",
     requireCode: "I clienti devono inserire il codice del tavolo",
     requireCodeHint:
       "Senza codice, mentre il tavolo è aperto i clienti entrano e ordinano solo scansionando il QR. Si può cambiare poi dal dettaglio del ristorante.",
@@ -298,6 +318,20 @@ export const platformMessages: Record<Language, typeof zh> = {
     slugInvalid:
       "Link online non valido: 3–40 lettere minuscole, cifre o trattini, senza trattino all’inizio o alla fine.",
     servicesInvalid: "Attiva almeno una funzione; gli ordini online richiedono il link.",
+    deliveryOrigin: "Posizione del ristorante (consegne)",
+    originOpen: "Controlla su Google Maps",
+    originForm: "Imposta la posizione del ristorante",
+    originField: "Coordinate (latitudine, longitudine)",
+    originPlaceholder: "Es. 43.88015, 11.09612",
+    originHint:
+      "Meglio dal computer: in Google Maps fai clic destro sul ristorante e clicca i numeri in cima al menu per copiarli, poi incollali qui. Dal telefono, tenendo premuto sulla mappa le coordinate compaiono ma si copiano male; i link di condivisione non le contengono. Dopo il salvataggio tocca «Controlla su Google Maps» per verificare il punto.",
+    originKeep: "Il ristorante fa consegne: la posizione si può cambiare, non togliere.",
+    originClear: "Salvando il campo vuoto la posizione viene tolta.",
+    originInvalid:
+      "Coordinate non valide: incolla «latitudine, longitudine», per esempio 43.88015, 11.09612.",
+    originRequired:
+      "Il ristorante fa consegne, quindi la posizione non si può togliere; prima il titolare deve disattivare la consegna.",
+    saveOrigin: "Salva posizione",
     appearance: "Aspetto e dati",
     theme: "Tema",
     themeForm: "Cambia tema del ristorante",
@@ -409,6 +443,10 @@ export const platformMessages: Record<Language, typeof zh> = {
     ownerUsername: "OWNER username",
     staffUsername: "STAFF username",
     menuLanguage: "Default menu language",
+    languageForm: "Change the default menu language",
+    languageHint:
+      "Customers open the menu in this language, and the owner sees it first when editing the menu.",
+    saveLanguage: "Save language",
     requireCode: "Guests must enter the table code",
     requireCodeHint:
       "Without a code, while the table is open guests join and order just by scanning its QR code. You can change this later in the restaurant’s details.",
@@ -483,6 +521,19 @@ export const platformMessages: Record<Language, typeof zh> = {
     slugInvalid:
       "Invalid online link: use 3–40 lowercase letters, digits or hyphens, not starting or ending with a hyphen.",
     servicesInvalid: "Turn on at least one feature; online ordering needs the link.",
+    deliveryOrigin: "Restaurant location (delivery)",
+    originOpen: "Check on Google Maps",
+    originForm: "Set the restaurant location",
+    originField: "Coordinates (latitude, longitude)",
+    originPlaceholder: "E.g. 43.88015, 11.09612",
+    originHint:
+      "Easiest on a computer: in Google Maps right-click the restaurant and click the numbers at the top of the menu to copy them, then paste them here. On a phone a long press shows them, but they are awkward to copy; share links don’t contain them. After saving, tap “Check on Google Maps” to check the point.",
+    originKeep: "The restaurant delivers: the location can change but not be removed.",
+    originClear: "Saving an empty field removes the location.",
+    originInvalid: "Invalid coordinates: paste “latitude, longitude”, e.g. 43.88015, 11.09612.",
+    originRequired:
+      "The restaurant delivers, so the location can’t be removed; the owner must turn delivery off first.",
+    saveOrigin: "Save location",
     appearance: "Appearance and details",
     theme: "Theme",
     themeForm: "Change restaurant theme",

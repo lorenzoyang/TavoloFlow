@@ -55,9 +55,9 @@ Table restaurants {
   delivery_note_it varchar(500)
   delivery_note_en varchar(500)
   delivery_min_order_cents bigint [note: 'OWNER minimum for delivery orders: dishes after the coupon, never the fee; null for none, otherwise above 0']
-  delivery_origin_lat numeric(8,6) [note: 'OWNER-pasted restaurant coordinates for delivery routes; both or neither, required while delivery is on']
+  delivery_origin_lat numeric(8,6) [note: 'Platform-pasted restaurant coordinates for delivery routes; both or neither, required while delivery is on']
   delivery_origin_lng numeric(9,6)
-  payment_mode varchar(16) [not null, default: 'OFFLINE_ONLY', note: 'OWNER choice for online orders: OFFLINE_ONLY, ONLINE_ONLY or EITHER; online choices need a stripe_accounts row, and disconnecting resets it']
+  payment_mode varchar(16) [not null, default: 'OFFLINE_ONLY', note: 'Platform choice for online orders: OFFLINE_ONLY, ONLINE_ONLY or EITHER; online choices need a stripe_accounts row, and disconnecting resets it']
   prepay_scheduled_pickup boolean [not null, default: true, note: 'With EITHER, scheduled pickups must be paid online; stored as sent, ignored by the other modes']
   owner_contact varchar(500)
   default_monthly_fee_cents bigint

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   billAmounts,
   canEditDeliveryFee,
+  closedAmountKind,
   closureCopy,
   closureKind,
   confirmationChanged,
@@ -13,6 +14,7 @@ import {
   closureKey,
   deliveryFeeRequest,
   noShowAllowed,
+  prepaidLedger,
   refundOnClose,
   refundState,
   totalWithFee,
@@ -342,7 +344,58 @@ test("closures are worded for the channel and an online payment", () => {
   assert.equal(closureCopy("NO_SHOW", online("DELIVERY", true)), "prepaidNotDelivered");
   for (const kind of ["VOIDED", "EMPTY"] as const) {
     assert.equal(closureCopy(kind, bill), "zero", kind);
-    assert.equal(closureCopy(kind, online("PICKUP", true)), "onlineZero", kind);
+    assert.equal(closureCopy(kind, online("PICKUP", false)), "onlineZero", kind);
     assert.equal(closureCopy(kind, online("DELIVERY", false)), "onlineZero", kind);
+    // Paid online, closing a zero bill refunds everything.
+    assert.equal(closureCopy(kind, online("PICKUP", true)), "prepaidZero", kind);
+    assert.equal(closureCopy(kind, online("DELIVERY", true)), "prepaidZero", kind);
   }
+});
+
+// A prepaid confirmation shows where the money goes instead of an amount to check.
+test("a prepaid closure splits the payment into the refund and what the restaurant keeps", () => {
+  const prepaid = (totalAmountCents: number, refundCents: number | null = null): BillSummary => ({
+    ...bill,
+    channel: "PICKUP",
+    tableId: null,
+    tableLabel: null,
+    totalAmountCents,
+    online: {
+      number: 4,
+      customerName: "Marco",
+      customerPhone: "+393331234567",
+      estimatedAt: "2026-10-23T12:30:00Z",
+      deliveryAddress: null,
+      deliveryNotes: null,
+      coupon: null,
+      payment: { paidCents: 3100, refundCents, refundedAt: null },
+    },
+  });
+  assert.equal(prepaidLedger(bill), null);
+  assert.deepEqual(prepaidLedger(prepaid(3100)), { paid: 3100, refund: 0, kept: 3100 });
+  assert.deepEqual(prepaidLedger(prepaid(2100)), { paid: 3100, refund: 1000, kept: 2100 });
+  assert.deepEqual(prepaidLedger(prepaid(0)), { paid: 3100, refund: 3100, kept: 0 });
+  // Closed: the stored refund.
+  assert.deepEqual(prepaidLedger(prepaid(2100, 1000)), { paid: 3100, refund: 1000, kept: 2100 });
+});
+
+test("a closed bill's amount is received, not received or only the bill", () => {
+  const payment = { paidCents: 1400, refundCents: 0, refundedAt: null };
+  const online = (paid: boolean) => ({
+    number: 4,
+    customerName: "Marco",
+    customerPhone: null,
+    estimatedAt: "2026-10-23T12:30:00Z",
+    deliveryAddress: null,
+    deliveryNotes: null,
+    coupon: null,
+    payment: paid ? payment : null,
+  });
+  assert.equal(closedAmountKind({ closeReason: "PAID", online: null }), "received");
+  assert.equal(closedAmountKind({ closeReason: "PAID", online: online(true) }), "received");
+  // A prepaid no-show keeps the money it was paid; an offline one never collected it.
+  assert.equal(closedAmountKind({ closeReason: "NO_SHOW", online: online(true) }), "received");
+  assert.equal(closedAmountKind({ closeReason: "NO_SHOW", online: online(false) }), "notReceived");
+  assert.equal(closedAmountKind({ closeReason: "VOIDED", online: online(true) }), "bill");
+  assert.equal(closedAmountKind({ closeReason: "EMPTY", online: null }), "bill");
 });

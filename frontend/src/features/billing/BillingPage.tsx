@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { activeSessionsQuery } from "./api";
 import { ActiveBillPanel } from "./BillViews";
 import { billingMessages } from "./messages";
+import { refundOnClose, type BillSummary } from "./state";
 import { useLiveView } from "@/lib/useLiveView";
 
 export function OwnerOnlyNotice() {
@@ -36,6 +37,18 @@ export function OwnerOnlyNotice() {
     </Notice>
   );
 }
+// What closing a bill paid online gives back, while dishes are cancelled.
+function RefundSummary({ bill }: { bill: BillSummary }) {
+  const language = useStaffLanguage();
+  const refund = refundOnClose(bill);
+  if (!refund) return null;
+  return (
+    <span className="block text-sm text-muted-foreground tabular-nums">
+      {billingMessages[language].online.refundOnClose(formatMoney(refund, language))}
+    </span>
+  );
+}
+
 type Props = { sessionId?: string; select: (id: string) => void };
 function BillingContent({ account, sessionId, select }: Props & { account: CurrentAccount }) {
   const language = useStaffLanguage();
@@ -107,15 +120,18 @@ function BillingContent({ account, sessionId, select }: Props & { account: Curre
               >
                 <span className="flex items-start justify-between gap-3">
                   <SessionName session={bill} className="min-w-0 text-xl font-semibold" />
-                  {bill.newItemCount > 0 ? (
+                  {bill.newItemCount > 0 && (
                     <Badge variant="warning">{m.pendingBadge(bill.newItemCount)}</Badge>
-                  ) : (
-                    bill.online?.payment && <Badge variant="success">{m.online.paidBadge}</Badge>
                   )}
                 </span>
-                <span className="block text-2xl font-semibold tabular-nums">
-                  {formatMoney(bill.totalAmountCents, language)}
+                {/* Paid online, nothing is left to collect: say so beside the amount, always. */}
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-2xl font-semibold tabular-nums">
+                    {formatMoney(bill.totalAmountCents, language)}
+                  </span>
+                  {bill.online?.payment && <Badge variant="success">{m.online.paidBadge}</Badge>}
                 </span>
+                <RefundSummary bill={bill} />
                 <span className="block text-sm text-muted-foreground">
                   {bill.online
                     ? m.online.summary(formatTime(bill.openedAt, language))

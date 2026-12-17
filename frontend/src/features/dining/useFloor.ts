@@ -158,11 +158,12 @@ export function useFloor(account: CurrentAccount, selected: string, select: (id:
     }
   }
 
-  async function toggleAccepting() {
+  // Sends the target state, so a pause confirmed after another device already changed the switch
+  // still pauses instead of flipping it back.
+  async function setAccepting(enabled: boolean) {
     if (!floor.data || pending) return;
     const op = ops.start("floor");
     if (!op) return;
-    const enabled = !floor.data.orderingEnabled;
     remember({ kind: "accepting", enabled });
     setBusy(true);
     setError("");
@@ -213,7 +214,7 @@ export function useFloor(account: CurrentAccount, selected: string, select: (id:
     refresh,
     recover,
     open,
-    toggleAccepting,
+    setAccepting,
     viewCode,
     // Selecting another table starts from a clean slate.
     clearFeedback: () => {

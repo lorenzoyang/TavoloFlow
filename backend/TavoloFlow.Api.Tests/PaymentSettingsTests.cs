@@ -4,22 +4,27 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Online;
+using TavoloFlow.Api.Platform;
 using static TavoloFlow.Api.Tests.AccountTestHost;
 
 namespace TavoloFlow.Api.Tests;
 
+// The platform chooses how online customers pay; the store pages only read the result.
 public sealed class PaymentSettingsTests(PostgreSqlFixture database)
     : IClassFixture<PostgreSqlFixture>
 {
     private const string Password = "Payment-settings-password-123";
     private const string Settings = "/api/staff/online/settings";
-    private const string Payment = "/api/owner/online/payment";
+
+    private static string Payment(Guid restaurantId) =>
+        $"/api/platform/restaurants/{restaurantId}/payment";
 
     [Fact]
     public async Task SetPayment_OnlineChoices_NeedTheStripeConnection()
     {
         using var host = new AccountTestHost(database);
         var (owner, staff, restaurantId) = await SeedAsync(online: true);
+        using var admin = await AdminAsync(host);
         using var ownerClient = await LoginAsync(host, owner);
         using var staffClient = await LoginAsync(host, staff);
 
@@ -27,18 +32,36 @@ public sealed class PaymentSettingsTests(PostgreSqlFixture database)
         Assert.Equal("OFFLINE_ONLY", initial.PaymentMode);
         Assert.True(initial.PrepayScheduledPickup);
         Assert.Null(initial.Stripe);
+        var detail = await DetailAsync(admin, restaurantId);
+        Assert.Equal(new RestaurantPayment("OFFLINE_ONLY", true), detail.Payment);
 
-        await AssertErrorAsync(
-            await PutAsync(
-                staffClient,
+        // Store accounts have no platform identity, and the owner's own endpoint is gone.
+        foreach (var client in new[] { ownerClient, staffClient })
+            await AssertErrorAsync(
+                await PlatformAccountTests.WriteAsync(
+                    client,
+                    Payment(restaurantId),
+                    new { mode = "OFFLINE_ONLY", prepayScheduledPickup = true },
+                    HttpMethod.Put
+                ),
+                HttpStatusCode.Unauthorized,
+                "UNAUTHENTICATED"
+            );
+        using (var request = new HttpRequestMessage(HttpMethod.Put, "/api/owner/online/payment"))
+        {
+            request.Content = JsonContent.Create(
                 new { mode = "OFFLINE_ONLY", prepayScheduledPickup = true }
-            ),
-            HttpStatusCode.Forbidden,
-            "FORBIDDEN"
-        );
+            );
+            request.Headers.Add("X-CSRF-TOKEN", await CsrfAsync(ownerClient));
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                (await ownerClient.SendAsync(request)).StatusCode
+            );
+        }
+
         foreach (var mode in new[] { "ONLINE_ONLY", "EITHER" })
             await AssertErrorAsync(
-                await PutAsync(ownerClient, new { mode, prepayScheduledPickup = true }),
+                await PutAsync(admin, restaurantId, new { mode, prepayScheduledPickup = true }),
                 HttpStatusCode.Conflict,
                 "STRIPE_NOT_CONNECTED"
             );
@@ -58,19 +81,33 @@ public sealed class PaymentSettingsTests(PostgreSqlFixture database)
             }
         )
             await AssertErrorAsync(
-                await PutAsync(ownerClient, invalid),
+                await PutAsync(admin, restaurantId, invalid),
                 HttpStatusCode.BadRequest,
                 "VALIDATION_FAILED"
             );
-
-        var offline = await SettingsAsync(
+        await AssertErrorAsync(
             await PutAsync(
-                ownerClient,
+                admin,
+                Guid.NewGuid(),
+                new { mode = "OFFLINE_ONLY", prepayScheduledPickup = true }
+            ),
+            HttpStatusCode.NotFound,
+            "RESTAURANT_NOT_FOUND"
+        );
+
+        var offline = await SummaryAsync(
+            await PutAsync(
+                admin,
+                restaurantId,
                 new { mode = "OFFLINE_ONLY", prepayScheduledPickup = false }
             )
         );
-        Assert.Equal("OFFLINE_ONLY", offline.PaymentMode);
-        Assert.False(offline.PrepayScheduledPickup);
+        Assert.Equal(new RestaurantPayment("OFFLINE_ONLY", false), offline.Payment);
+        Assert.False(
+            (
+                await staffClient.GetFromJsonAsync<OnlineSettingsResponse>(Settings)
+            )!.PrepayScheduledPickup
+        );
 
         await using (var db = database.CreateContext())
         {
@@ -86,17 +123,31 @@ public sealed class PaymentSettingsTests(PostgreSqlFixture database)
             );
             await db.SaveChangesAsync();
         }
-        var online = await SettingsAsync(
-            await PutAsync(ownerClient, new { mode = "ONLINE_ONLY", prepayScheduledPickup = false })
+        var online = await SummaryAsync(
+            await PutAsync(
+                admin,
+                restaurantId,
+                new { mode = "ONLINE_ONLY", prepayScheduledPickup = false }
+            )
         );
-        Assert.Equal("ONLINE_ONLY", online.PaymentMode);
-        Assert.True(online.Stripe!.TestMode);
-        var either = await SettingsAsync(
-            await PutAsync(ownerClient, new { mode = "EITHER", prepayScheduledPickup = true })
+        Assert.Equal("ONLINE_ONLY", online.Payment.Mode);
+        var either = await SummaryAsync(
+            await PutAsync(
+                admin,
+                restaurantId,
+                new { mode = "EITHER", prepayScheduledPickup = true }
+            )
         );
-        Assert.Equal("EITHER", either.PaymentMode);
-        Assert.True(either.PrepayScheduledPickup);
+        Assert.Equal(new RestaurantPayment("EITHER", true), either.Payment);
 
+        // Both store roles still read the result, with the connection's test mode.
+        foreach (var client in new[] { ownerClient, staffClient })
+        {
+            var settings = (await client.GetFromJsonAsync<OnlineSettingsResponse>(Settings))!;
+            Assert.Equal("EITHER", settings.PaymentMode);
+            Assert.True(settings.PrepayScheduledPickup);
+            Assert.True(settings.Stripe!.TestMode);
+        }
         await using var check = database.CreateContext();
         var restaurant = await check.Restaurants.SingleAsync(r => r.Id == restaurantId);
         Assert.Equal(PaymentMode.Either, restaurant.PaymentMode);
@@ -107,16 +158,71 @@ public sealed class PaymentSettingsTests(PostgreSqlFixture database)
     public async Task SetPayment_WithoutOnlineOrdering_ReturnsNotOffered()
     {
         using var host = new AccountTestHost(database);
-        var (owner, _, _) = await SeedAsync(online: false);
-        using var ownerClient = await LoginAsync(host, owner);
+        var (_, _, restaurantId) = await SeedAsync(online: false);
+        using var admin = await AdminAsync(host);
         await AssertErrorAsync(
             await PutAsync(
-                ownerClient,
+                admin,
+                restaurantId,
                 new { mode = "OFFLINE_ONLY", prepayScheduledPickup = true }
             ),
             HttpStatusCode.Conflict,
             "ONLINE_NOT_OFFERED"
         );
+    }
+
+    // The detail tells the payment form whether an unpriced delivery would block ONLINE_ONLY.
+    [Fact]
+    public async Task Detail_Delivery_SaysWhetherCheckoutPricesAddresses()
+    {
+        using var host = new AccountTestHost(database);
+        var (_, _, restaurantId) = await SeedAsync(online: true);
+        using var admin = await AdminAsync(host);
+        Assert.Equal(
+            new RestaurantDelivery(false, false),
+            (await DetailAsync(admin, restaurantId)).Delivery
+        );
+
+        await using (var db = database.CreateContext())
+        {
+            await db
+                .Restaurants.Where(r => r.Id == restaurantId)
+                .ExecuteUpdateAsync(u =>
+                    u.SetProperty(r => r.DeliveryOriginLat, 43.880153m)
+                        .SetProperty(r => r.DeliveryOriginLng, 11.096122m)
+                        .SetProperty(r => r.DeliveryEnabled, true)
+                );
+            db.DeliveryTiers.Add(
+                new DeliveryTier
+                {
+                    RestaurantId = restaurantId,
+                    MaxMeters = 3000,
+                    FeeCents = 200,
+                }
+            );
+            await db.SaveChangesAsync();
+        }
+        // This host has no Geoapify key, so checkout cannot price addresses.
+        var delivery = (await DetailAsync(admin, restaurantId)).Delivery;
+        Assert.Equal(new RestaurantDelivery(true, false), delivery);
+        using (
+            var keyed = new AccountTestHost(
+                database,
+                geoapify: o => o.ApiKey = "test-geoapify-key-0123456789"
+            )
+        )
+        {
+            using var keyedAdmin = await AdminAsync(keyed);
+            Assert.Equal(
+                new RestaurantDelivery(true, true),
+                (await DetailAsync(keyedAdmin, restaurantId)).Delivery
+            );
+        }
+        // Only the detail read fills it.
+        var list = (
+            await admin.GetFromJsonAsync<RestaurantPage>("/api/platform/restaurants?pageSize=100")
+        )!;
+        Assert.All(list.Items, item => Assert.Null(item.Delivery));
     }
 
     private async Task<(RestaurantUser Owner, RestaurantUser Staff, Guid RestaurantId)> SeedAsync(
@@ -162,19 +268,37 @@ public sealed class PaymentSettingsTests(PostgreSqlFixture database)
         return client;
     }
 
-    private static async Task<HttpResponseMessage> PutAsync(HttpClient client, object body)
+    private async Task<HttpClient> AdminAsync(AccountTestHost host)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Put, Payment)
-        {
-            Content = JsonContent.Create(body),
-        };
-        request.Headers.Add("X-CSRF-TOKEN", await CsrfAsync(client));
-        return await client.SendAsync(request);
+        var browser = host.Browser();
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await PlatformAccountTests.LoginAsync(
+                    browser,
+                    await PlatformAccountTests.SeedAsync(database)
+                )
+            ).StatusCode
+        );
+        return browser;
     }
 
-    private static async Task<OnlineSettingsResponse> SettingsAsync(HttpResponseMessage response)
+    private static async Task<RestaurantSummary> DetailAsync(HttpClient admin, Guid restaurantId) =>
+        (
+            await admin.GetFromJsonAsync<RestaurantDetail>(
+                $"/api/platform/restaurants/{restaurantId}"
+            )
+        )!.Restaurant;
+
+    private static Task<HttpResponseMessage> PutAsync(
+        HttpClient admin,
+        Guid restaurantId,
+        object body
+    ) => PlatformAccountTests.WriteAsync(admin, Payment(restaurantId), body, HttpMethod.Put);
+
+    private static async Task<RestaurantSummary> SummaryAsync(HttpResponseMessage response)
     {
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<OnlineSettingsResponse>())!;
+        return (await response.Content.ReadFromJsonAsync<RestaurantSummary>())!;
     }
 }

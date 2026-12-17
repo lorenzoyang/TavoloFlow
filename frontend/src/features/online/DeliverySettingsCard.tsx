@@ -3,42 +3,52 @@ import { ExternalLink, Plus, X } from "lucide-react";
 import { Notice } from "@/components/notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { buttonVariants } from "@/components/ui/button-variants";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { reveal } from "@/features/menu/form-values";
+import { formatKm, formatMoney } from "@/lib/format";
 import { LANGUAGES } from "@/lib/language";
+import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
 import { saveDelivery } from "./api";
 import { onlineMessages } from "./messages";
 import { FreeDeliverySettings, type FreeDeliveryEdit } from "./FreeDeliverySettings";
 import {
+  deliveryAutoQuotes,
   deliveryDraft,
   deliveryInput,
   emptyTierDraft,
   MAX_DELIVERY_NOTE_LENGTH,
   MAX_DELIVERY_TIERS,
   originMapsUrl,
-  parseOrigin,
+  paymentDeliveryWarning,
   sameDelivery,
   type DeliveryDraft,
   type TierDraft,
 } from "./state";
 import type { SettingsCardProps } from "./settings-card";
+import { useCardEditor } from "./useCardEditor";
 
+// OWNER: the switch, the fee bands, the minimum order and the note per language, saved together like
+// the week of hours. The restaurant's location, which the platform sets, shows read-only. Folded, the
+// card shows its bands; the form opens from the edit button and folds again after a save or Cancel. In
+// the form the switch turns the whole card on, so it comes first, and the badge beside the title shows
+// the saved state: a switch changed but not saved never reads as delivery being on. Turning it on
+// still needs the location and a band when saving.
 export function DeliverySettingsCard({
   settings,
   busy,
   send,
   feedback,
   edited,
-  saved,
-}: SettingsCardProps & { saved: boolean }) {
-  const m = onlineMessages[useStaffLanguage()];
+}: SettingsCardProps) {
+  const language = useStaffLanguage();
+  const m = onlineMessages[language];
+  const { editing, headingRef, editRef, open, close } = useCardEditor(edited);
   // The local edit survives background refreshes until it is saved or discarded.
   const [draft, setDraft] = useState<DeliveryDraft | null>(null);
   const [freeDeliveryEdit, setFreeDeliveryEdit] = useState<{
@@ -48,13 +58,18 @@ export function DeliverySettingsCard({
   const [validation, setValidation] = useState<{ message: string; field: string } | null>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const value = draft ?? freeDeliveryEdit?.snapshot ?? deliveryDraft(settings);
-  const parsed = deliveryInput(value);
+  const hasOrigin = settings.deliveryOriginLat !== null;
+  const parsed = deliveryInput(value, hasOrigin);
   const unchanged = draft === null || (parsed.ok && sameDelivery(parsed.input, settings));
-  // Keep the success message at the save button after the draft is cleared.
-  const keepActionsInView = !unchanged || saved;
+  // Unsaved changes keep the save button and its result in view at the bottom of the screen.
+  const keepActionsInView = !unchanged;
   // Fields are marked only after a failed save, beside its message.
   const problem = validation && !parsed.ok ? parsed.problem : null;
-  const origin = parseOrigin(value.origin);
+  // With online payment only, an unpriced delivery cannot be ordered: warn while the draft offers it.
+  const paymentWarning = paymentDeliveryWarning(settings.paymentMode, {
+    enabled: value.enabled,
+    autoQuote: deliveryAutoQuotes({ ...settings, deliveryTiers: value.tiers }),
+  });
   useLayoutEffect(() => {
     if (!validation) return;
     const actions = actionsRef.current;
@@ -90,8 +105,8 @@ export function DeliverySettingsCard({
     if (!parsed.ok) {
       const { problem } = parsed;
       const [message, field] =
-        problem.field === "origin"
-          ? [m.originInvalid, "delivery-origin"]
+        problem.field === "location"
+          ? [m.locationRequired, "delivery-location"]
           : problem.field === "tier"
             ? problem.part === "fee"
               ? [m.tierFeeInvalid(problem.index + 1), `delivery-tier-fee-${problem.index}`]
@@ -106,31 +121,63 @@ export function DeliverySettingsCard({
                     m.deliveryTooLong(m.noteLanguages[problem.language]),
                     `delivery-note-${problem.language}`,
                   ]
-                : [m.setupIncomplete, origin ? "delivery-add-tier" : "delivery-origin"];
+                : [m.setupIncomplete, "delivery-add-tier"];
       setValidation({ message, field });
       return;
     }
     setValidation(null);
     send(
       (signal) => saveDelivery(parsed.input, signal),
-      () => setDraft(null),
+      () => {
+        setDraft(null);
+        close();
+      },
     );
   }
+  function cancel() {
+    setDraft(null);
+    setValidation(null);
+    setFreeDeliveryEdit(null);
+    close();
+  }
+  const title = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 ref={headingRef} tabIndex={-1} className="font-semibold outline-none">
+        {m.deliveryTitle}
+      </h2>
+      <Badge
+        variant={settings.deliveryEnabled ? "success" : "outline"}
+        className="whitespace-nowrap"
+      >
+        {settings.deliveryEnabled ? m.deliveryStatusOn : m.deliveryStatusOff}
+      </Badge>
+    </div>
+  );
+  if (!editing)
+    return (
+      <Card>
+        <CardContent className="space-y-4">
+          {title}
+          {paymentDeliveryWarning(settings.paymentMode, {
+            enabled: settings.deliveryEnabled,
+            autoQuote: deliveryAutoQuotes(settings),
+          }) && <Notice tone="warning">{m.paymentDeliveryWarning}</Notice>}
+          <DeliverySummary settings={settings} />
+          <DeliveryLocation settings={settings} />
+          {feedback}
+          <Button ref={editRef} variant="outline" onClick={open}>
+            {settings.deliveryTiers.length ? m.editDelivery : m.setUpDelivery}
+          </Button>
+        </CardContent>
+      </Card>
+    );
   return (
     // Clip the card corners without making the card the sticky footer's scroll container.
     <Card className="overflow-clip">
       <CardContent>
         <form className="space-y-5" onSubmit={save} noValidate>
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold">{m.deliveryTitle}</h2>
-              <Badge
-                variant={settings.deliveryEnabled ? "success" : "outline"}
-                className="whitespace-nowrap"
-              >
-                {settings.deliveryEnabled ? m.deliveryStatusOn : m.deliveryStatusOff}
-              </Badge>
-            </div>
+            {title}
             <p className="text-sm leading-6 text-muted-foreground">
               {settings.deliveryAutoQuote ? m.deliveryHintAuto : m.deliveryHint}
             </p>
@@ -157,34 +204,12 @@ export function DeliverySettingsCard({
               onCheckedChange={(enabled) => edit({ ...value, enabled })}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="delivery-origin">{m.originLabel}</Label>
-            <Input
-              id="delivery-origin"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={m.originPlaceholder}
-              value={value.origin}
-              disabled={busy}
-              aria-invalid={problem?.field === "origin"}
-              aria-describedby="delivery-origin-hint"
-              onChange={(event) => edit({ ...value, origin: event.target.value })}
-            />
-            <p id="delivery-origin-hint" className="text-sm leading-6 text-muted-foreground">
-              {m.originHint}
-            </p>
-            {origin && (
-              <a
-                href={originMapsUrl(origin)}
-                target="_blank"
-                rel="noreferrer"
-                className={buttonVariants({ variant: "outline" })}
-              >
-                <ExternalLink />
-                {m.originCheck}
-              </a>
-            )}
-          </div>
+          {paymentWarning && <Notice tone="warning">{m.paymentDeliveryWarning}</Notice>}
+          <DeliveryLocation
+            settings={settings}
+            id="delivery-location"
+            invalid={problem?.field === "location"}
+          />
           <fieldset
             className="space-y-2"
             aria-describedby="delivery-tiers-hint"
@@ -327,25 +352,93 @@ export function DeliverySettingsCard({
               >
                 {m.saveDelivery}
               </Button>
-              {draft !== null && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="px-3 md:px-4"
-                  disabled={busy}
-                  onClick={() => {
-                    setDraft(null);
-                    setValidation(null);
-                    setFreeDeliveryEdit(null);
-                  }}
-                >
-                  {m.discardChanges}
-                </Button>
-              )}
+              <Button
+                type="button"
+                variant="outline"
+                className="px-3 md:px-4"
+                disabled={busy}
+                onClick={cancel}
+              >
+                {staffMessages[language].cancel}
+              </Button>
             </div>
           </div>
         </form>
       </CardContent>
     </Card>
+  );
+}
+
+// The saved bands, nearest first, with their free-delivery thresholds and the minimum order.
+// The restaurant's point for delivery routes: only the platform sets it, so the owner sees whether it
+// is there and can check it on a map. A failed save check focuses it when delivery needs it.
+function DeliveryLocation({
+  settings,
+  id,
+  invalid = false,
+}: {
+  settings: SettingsCardProps["settings"];
+  id?: string;
+  invalid?: boolean;
+}) {
+  const m = onlineMessages[useStaffLanguage()];
+  const { deliveryOriginLat: lat, deliveryOriginLng: lng } = settings;
+  return (
+    <div
+      id={id}
+      tabIndex={id ? -1 : undefined}
+      className="scroll-mt-28 text-sm leading-6 outline-none"
+    >
+      <p className="font-medium">{m.locationLabel}</p>
+      {lat !== null && lng !== null ? (
+        <p className="text-muted-foreground">
+          {m.locationSet}{" "}
+          <a
+            href={originMapsUrl({ lat, lng })}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+          >
+            {m.originCheck}
+            <ExternalLink aria-hidden="true" className="size-3.5" />
+          </a>
+        </p>
+      ) : (
+        <p className={cn(invalid ? "text-destructive" : "text-muted-foreground")}>
+          {m.locationMissing}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function DeliverySummary({ settings }: { settings: SettingsCardProps["settings"] }) {
+  const language = useStaffLanguage();
+  const m = onlineMessages[language];
+  if (!settings.deliveryEnabled)
+    return <p className="text-sm text-muted-foreground">{m.deliveryOff}</p>;
+  const money = (cents: number) => formatMoney(cents, language);
+  return (
+    <ul className="space-y-1 text-sm">
+      {[...settings.deliveryTiers]
+        .sort((a, b) => a.maxMeters - b.maxMeters)
+        .map((tier) => (
+          <li key={tier.maxMeters} className="wrap-break-word">
+            {m.deliveryBand(
+              m.freeDelivery.within(formatKm(tier.maxMeters, language)),
+              tier.feeCents ? money(tier.feeCents) : m.deliveryFreeFee,
+            )}
+            {tier.feeCents > 0 && tier.freeDeliveryMinCents != null && (
+              <span className="text-muted-foreground">
+                {" · "}
+                {m.freeDelivery.summary(money(tier.freeDeliveryMinCents))}
+              </span>
+            )}
+          </li>
+        ))}
+      {settings.deliveryMinOrderCents != null && (
+        <li>{m.deliveryMinSummary(money(settings.deliveryMinOrderCents))}</li>
+      )}
+    </ul>
   );
 }

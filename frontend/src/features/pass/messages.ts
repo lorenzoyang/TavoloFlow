@@ -1,8 +1,18 @@
 import type { Language } from "@/lib/language";
 
+type OnlineChannel = "PICKUP" | "DELIVERY";
+
 const zh = {
   title: "传菜",
-  description: "厨房出餐后菜品出现在这里，最早出餐的在前。取走菜品时点「已送达」。",
+  // Pass exists only with QR dine-in; both: online ordering is on too.
+  description: {
+    dineIn: "厨房出餐后菜品出现在这里，最早出餐的在前。取走菜品时点「已送达」。",
+    both: "厨房出餐后菜品出现在这里，等得最久的在前。堂食每道菜上桌时点「已送达」，线上单整单交出时点一次。",
+  },
+  sections: { dineIn: "上桌", online: "待取 / 待配送" },
+  handOver: { PICKUP: "已交给顾客", DELIVERY: "已交给骑手" } as Record<OnlineChannel, string>,
+  handOverLabel: (session: string, action: string) => `${session}：${action}`,
+  stillCooking: "还有菜在做，做完才能交出。",
   refresh: "刷新菜品",
   toServe: (count: number) => `待送 ${count} 道`,
   justReady: "刚出餐",
@@ -23,14 +33,26 @@ const zh = {
   settled: (label: string) => `${label}：已由其他设备处理或该桌已结账，列表已更新。`,
   unknown: (label: string) =>
     `${label}：结果未能确认。列表刷新后，若菜品仍在，请再点一次「已送达」。`,
+  handedOver: (label: string, channel: OnlineChannel) =>
+    `${label}：已交给${channel === "PICKUP" ? "顾客" : "骑手"}。`,
+  handoverSettled: (label: string) => `${label}：已由其他设备处理或这一单已关闭，列表已更新。`,
+  handoverUnknown: (label: string) =>
+    `${label}：结果未能确认。列表刷新后，若这一单仍在，请再点一次。`,
 };
 
 export const passMessages: Record<Language, typeof zh> = {
   zh,
   it: {
     title: "Pass",
-    description:
-      "Qui compaiono i piatti pronti, i più vecchi in alto. Quando porti un piatto al tavolo, tocca «Servito».",
+    description: {
+      dineIn:
+        "Qui compaiono i piatti pronti, i più vecchi in alto. Quando porti un piatto al tavolo, tocca «Servito».",
+      both: "Qui compaiono i piatti pronti, i più vecchi in alto. Ai tavoli tocca «Servito» per ogni piatto; un ordine online si consegna intero con un tocco.",
+    },
+    sections: { dineIn: "Ai tavoli", online: "Ritiro e consegna" },
+    handOver: { PICKUP: "Consegnato al cliente", DELIVERY: "Consegnato al rider" },
+    handOverLabel: (session, action) => `${session}: ${action}`,
+    stillCooking: "Altri piatti in preparazione: consegna quando è tutto pronto.",
     refresh: "Aggiorna piatti",
     toServe: (count) => `Da servire: ${count}`,
     justReady: "Ora",
@@ -51,11 +73,24 @@ export const passMessages: Record<Language, typeof zh> = {
       `${label}: già gestito da un altro dispositivo o tavolo già chiuso; lista aggiornata.`,
     unknown: (label) =>
       `${label}: esito non confermato. Dopo l’aggiornamento, se il piatto è ancora in lista, tocca di nuovo «Servito».`,
+    handedOver: (label, channel) =>
+      `${label}: consegnato al ${channel === "PICKUP" ? "cliente" : "rider"}.`,
+    handoverSettled: (label) =>
+      `${label}: già gestito da un altro dispositivo o ordine chiuso; lista aggiornata.`,
+    handoverUnknown: (label) =>
+      `${label}: esito non confermato. Dopo l’aggiornamento, se l’ordine è ancora in lista, tocca di nuovo.`,
   },
   en: {
     title: "Pass",
-    description:
-      "Ready dishes show up here, oldest at the top. When you take a dish to the table, tap “Served”.",
+    description: {
+      dineIn:
+        "Ready dishes show up here, oldest at the top. When you take a dish to the table, tap “Served”.",
+      both: "Ready dishes show up here, oldest at the top. Tap “Served” for each dish taken to a table; an online order is handed over in one tap.",
+    },
+    sections: { dineIn: "To tables", online: "Pickup & delivery" },
+    handOver: { PICKUP: "Handed to customer", DELIVERY: "Handed to rider" },
+    handOverLabel: (session, action) => `${session}: ${action}`,
+    stillCooking: "More dishes still cooking: hand it over once all are ready.",
     refresh: "Refresh dishes",
     toServe: (count) => `To serve: ${count}`,
     justReady: "Now",
@@ -76,5 +111,11 @@ export const passMessages: Record<Language, typeof zh> = {
       `${label}: already handled on another device or the table is closed; list updated.`,
     unknown: (label) =>
       `${label}: result not confirmed. After the update, if the dish is still listed, tap “Served” again.`,
+    handedOver: (label, channel) =>
+      `${label}: handed to the ${channel === "PICKUP" ? "customer" : "rider"}.`,
+    handoverSettled: (label) =>
+      `${label}: already handled on another device or the order is closed; list updated.`,
+    handoverUnknown: (label) =>
+      `${label}: result not confirmed. After the update, if the order is still listed, tap again.`,
   },
 };

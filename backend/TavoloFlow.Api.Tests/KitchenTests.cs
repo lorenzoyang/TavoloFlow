@@ -739,9 +739,18 @@ public sealed class KitchenTests(PostgreSqlFixture database) : IClassFixture<Pos
         Assert.Equal(0, empty.TotalCount);
         Assert.Null(empty.LatestReadyAt);
         await using (var db = database.CreateContext())
+            await new KitchenService(db, host.Clock).ReadyAsync(
+                s.RestaurantId,
+                order.Id,
+                first.Id,
+                default
+            );
+        // A ready dish whose order still has lines in the kitchen says so.
+        var cooking = (await staff.GetFromJsonAsync<PassPage>("/api/staff/pass"))!;
+        Assert.Equal("NEW", cooking.Items.Single().OrderStatus);
+        await using (var db = database.CreateContext())
         {
             var service = new KitchenService(db, host.Clock);
-            await service.ReadyAsync(s.RestaurantId, order.Id, first.Id, default);
             host.Clock.Advance(TimeSpan.FromSeconds(1));
             await service.ReadyAsync(s.RestaurantId, order.Id, second.Id, default);
             await service.CancelAsync(s.RestaurantId, order.Id, third.Id, default);
@@ -768,6 +777,7 @@ public sealed class KitchenTests(PostgreSqlFixture database) : IClassFixture<Pos
         Assert.Equal(2, waiting.Quantity);
         Assert.Equal("少盐", waiting.Remark);
         Assert.Null(waiting.ServedAt);
+        Assert.All(page.Items.Concat(rest.Items), i => Assert.Equal("PROCESSED", i.OrderStatus));
         Assert.Equal(rest.Items.Single().ReadyAt, page.LatestReadyAt);
         var json = await staff.GetStringAsync("/api/staff/pass");
         foreach (var secret in new[] { "clientRequestId", "joinCode", "unitPriceCents" })

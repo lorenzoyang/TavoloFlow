@@ -45,7 +45,18 @@ test("pending management state stores only identifiers and a version, never temp
     }),
   )!;
   assert.deepEqual(pending, { kind: "reset", restaurantId, userId, expectedVersion: 3 });
-  for (const kind of ["maps", "joinCode", "theme", "services", "slug", "stripe", "delete"])
+  for (const kind of [
+    "maps",
+    "joinCode",
+    "theme",
+    "services",
+    "slug",
+    "stripe",
+    "language",
+    "origin",
+    "payment",
+    "delete",
+  ])
     assert.deepEqual(readPending(JSON.stringify({ kind, restaurantId })), {
       kind,
       restaurantId,

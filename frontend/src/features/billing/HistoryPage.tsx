@@ -26,7 +26,7 @@ import { OwnerOnlyNotice } from "./BillingPage";
 
 const label = "space-y-2 text-sm font-medium";
 // A native date input needs about 160px for the date and its calendar button, more than half a
-// phone-width card, so on phones each date takes its own row.
+// phone-width card, so on phones each date takes its own row, like a field left without a partner.
 const dateLabel = `${label} col-span-2 sm:col-span-1`;
 
 type Props = { search: HistorySearch; navigate: (search: HistorySearch) => void };
@@ -100,11 +100,14 @@ function HistoryContent({ account, search, navigate }: Props & { account: Curren
             defaultValue={search.toDate ?? head?.toDate ?? ""}
           />
         </label>
-        <label className={label}>
-          <span className="block">{m.tableLabel}</span>
-          <Input name="tableLabel" maxLength={50} defaultValue={search.tableLabel ?? ""} />
-        </label>
-        <label className={label}>
+        {/* Only dine-in bills have a table; without the table filter the reason takes its row. */}
+        {account.services.dineIn && (
+          <label className={label}>
+            <span className="block">{m.tableLabel}</span>
+            <Input name="tableLabel" maxLength={50} defaultValue={search.tableLabel ?? ""} />
+          </label>
+        )}
+        <label className={account.services.dineIn ? label : dateLabel}>
           <span className="block">{m.closeReason}</span>
           <NativeSelect
             id="history-close-reason"

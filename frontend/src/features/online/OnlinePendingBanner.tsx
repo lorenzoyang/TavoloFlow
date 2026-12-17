@@ -61,7 +61,8 @@ export function OnlinePendingBanner({ account }: { account: CurrentAccount }) {
     >
       <div className="mx-auto flex max-w-6xl items-center gap-3 py-1.5">
         <BellRing className="size-5 shrink-0" aria-hidden />
-        <p className="min-w-0 flex-1 truncate font-semibold">
+        {/* Wraps rather than truncating, so the count and what it means always show. */}
+        <p className="min-w-0 flex-1 font-semibold">
           {banner.full ? m.bannerFull(count) : m.banner(count)}
         </p>
         {/* A pill of its own: green text on the saffron bar would lack contrast. */}
@@ -76,8 +77,10 @@ export function OnlinePendingBanner({ account }: { account: CurrentAccount }) {
           </Link>
         )}
       </div>
+      {/* Hidden while the page itself asks for the same tap (kitchen and pass, QueueDeviceNotices):
+          one tap unlocks both. With that page's own sound off it asks nothing, so this line stays. */}
       {(soundBlocked || soundUnsupported) && (
-        <p className="mx-auto max-w-6xl pb-2 text-sm">
+        <p className="mx-auto max-w-6xl pb-2 text-sm [:root:has([data-sound-prompt])_&]:hidden">
           {soundUnsupported ? m.soundUnsupported : m.tapForSound}
         </p>
       )}

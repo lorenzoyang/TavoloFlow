@@ -42,7 +42,8 @@ ristorante stesso. L'app non sostituisce il registratore di cassa.
   ristorante lo offre, e seguire l'ordine dalla pagina di stato.
 - **Lo staff** apre i tavoli e prende le ordinazioni in Sala anche quando gli ordini via QR sono in pausa.
   Segue gli ordini in Cucina (raggruppati per piatto o per ordine,
-  con un avviso sonoro e le categorie filtrate per schermo) e segna i piatti serviti dal Pass. Accetta
+  con un avviso sonoro e le categorie filtrate per schermo) e, con l'ordinazione al tavolo, segna i
+  piatti serviti dal Pass, dove un ordine online si consegna intero con un tocco. Accetta
   o rifiuta gli ordini online; quelli già pagati online portano l'etichetta «Pagato» e vengono
   addebitati quando li accetta. Per gli ordini da preparare subito sceglie il tempo previsto e per un
   ritiro programmato quando iniziare a prepararlo. Per le consegne senza preventivo sceglie anche
@@ -54,13 +55,14 @@ ristorante stesso. L'app non sostituisce il registratore di cassa.
   l'incasso e consulta lo storico dei conti. Per gli ordini online imposta telefono, orari, preavviso
   per il ritiro programmato e regole di consegna. Ogni fascia di distanza può avere una soglia per la
   consegna gratuita, calcolata sui piatti dopo lo sconto. L'ordine minimo facoltativo vale per tutte
-  le consegne. Il titolare crea i codici sconto, sceglie come pagano i clienti online, corregge il
-  costo di consegna e chiude gli ordini ritirati o consegnati; se c'è qualcosa da rimborsare, il
+  le consegne. Il titolare crea i codici sconto, corregge il costo di
+  consegna e chiude gli ordini ritirati o consegnati; se c'è qualcosa da rimborsare, il
   rimborso parte da solo. Nella Home vede gli avvisi di abbonamento del
   proprio ristorante e può confermarne la lettura.
 - **L'amministratore della piattaforma** crea i ristoranti e i loro account, sceglie il tema di colori
-  di ogni ristorante, attiva per ognuno l'ordinazione al tavolo con QR e gli ordini online con il loro
-  link, e collega l'account Stripe del ristorante per il pagamento online. Imposta il canone mensile, registra anche più mesi in un unico periodo e conferma il pagamento
+  e la lingua predefinita del menu di ogni ristorante, attiva per ognuno l'ordinazione al tavolo con QR
+  e gli ordini online con il loro link e la posizione del ristorante per le consegne, collega l'account
+  Stripe del ristorante per il pagamento online e sceglie come pagano i clienti online. Imposta il canone mensile, registra anche più mesi in un unico periodo e conferma il pagamento
   ricevuto fuori dall'app.
 
 Non ci sono stampa delle comande, pagamento online al tavolo, divisione del conto, gestione del magazzino,

@@ -1,5 +1,5 @@
 import type { Language } from "@/lib/language";
-import type { WeekProblem } from "./state";
+import type { PaymentMode, WeekProblem } from "./state";
 
 const zh = {
   title: "线上点单设置",
@@ -9,6 +9,14 @@ const zh = {
   unknownResult: "操作结果待确认，请重新读取设置并核对，再决定是否操作。",
   saved: "已保存。",
   loading: "正在读取线上点单设置…",
+  // Jump links at the top of the OWNER's page, one short word each.
+  jumpLabel: "跳到设置",
+  jumps: {
+    hours: "营业时间",
+    pickup: "预约自取",
+    delivery: "配送",
+    coupons: "优惠券",
+  },
   // Status
   statusTitle: "接单状态",
   open: "正在接单",
@@ -27,6 +35,11 @@ const zh = {
   missingPhone: "还没有填写餐厅电话",
   missingHours: "还没有设置营业时间",
   ownerFixes: "老板可以在本页下方填写。",
+  // How customers pay, which the platform sets.
+  paymentLine: (mode: PaymentMode, prepay: boolean) =>
+    `顾客付款：${{ OFFLINE_ONLY: "只线下", ONLINE_ONLY: "只线上", EITHER: "两者都可" }[mode]}${mode === "EITHER" && prepay ? "，预约必须在线付款" : ""}`,
+  paymentTestMode: "Stripe 为测试模式：只能用测试卡付款，不会真实扣款。",
+  paymentByPlatform: "付款方式由平台设置，要修改请联系平台。",
   pauseSlot: (time: string) => `暂停到本时段结束（${time}）`,
   pauseSlotUnavailable: "暂停到本时段结束",
   pauseSlotHint: "高峰时用：本时段结束后自动恢复，不会忘记打开。",
@@ -61,12 +74,17 @@ const zh = {
     "营业时间内自动接单。结束时间是最后接单时间，不是打烊时间；结束时间填 00:00 表示到午夜。",
   weekdays: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
   closedDay: "不接单",
+  // The hours card's summary while it is folded.
+  hoursEmpty: "还没有设置营业时间。",
+  dayRange: (from: string, to: string) => `${from}至${to}`,
+  slotSeparator: "、",
+  editHours: "修改营业时间",
+  setUpHours: "设置营业时间",
   opens: "开始",
   closes: "最后接单",
   addSlot: "添加时段",
   removeSlot: (day: string, index: number) => `删除${day}第 ${index} 段`,
   saveHours: "保存营业时间",
-  discardChanges: "放弃修改",
   copyDay: "复制到其他日子",
   copyTitle: (day: string) => `复制${day}的时段`,
   copyHint: "选择要改成相同时段的日子，它们原来的时段会被替换。点「保存营业时间」后才生效。",
@@ -85,17 +103,21 @@ const zh = {
   // The badge beside the title shows the saved state, whatever the switch below shows.
   deliveryStatusOn: "已开启",
   deliveryStatusOff: "未开启",
+  // The delivery card's summary while it is folded.
+  deliveryBand: (band: string, fee: string) => `${band} ${fee}`,
+  deliveryFreeFee: "免费",
+  deliveryMinSummary: (amount: string) => `起送 ${amount}`,
+  editDelivery: "修改配送设置",
+  setUpDelivery: "设置配送",
   deliveryHint:
     "开启后，顾客结账时可以选择配送，并看到按路程分档的配送费。接单时看从餐厅出发的路线有多远，选对应的一档。",
   deliveryHintAuto:
     "开启后，顾客结账时可以选择配送：输入地址后，按从餐厅出发的路程自动算出配送费。地址算不出来时，顾客看到价目表，由接单的人选一档。",
-  originLabel: "餐厅位置",
-  originHint:
-    "建议在电脑上操作：在 Google 地图上右键点餐厅，再点弹出菜单最上面的数字，就复制好了，粘贴到这里。手机上长按地图也能看到坐标，但不方便复制。粘贴后，点「在 Google 地图中查看」核对位置。",
-  originPlaceholder: "例如 43.88015, 11.09612",
+  locationLabel: "餐厅位置",
+  locationSet: "已由平台设置 ·",
+  locationMissing: "还没有设置。餐厅位置由平台填写，开启配送前请联系平台。",
+  locationRequired: "开启配送前，要先请平台设置餐厅位置。",
   originCheck: "在 Google 地图中查看",
-  originInvalid:
-    "坐标格式不对：请粘贴「纬度, 经度」，例如 43.88015, 11.09612。分享链接里没有坐标。",
   tiersTitle: "配送档位",
   tiersHint: "按路程从近到远，最多 5 档；最远一档就是最远配送距离。配送费填 0 表示免费。",
   tierKm: "最远（公里）",
@@ -107,7 +129,9 @@ const zh = {
   tierKmInvalid: (index: number) => `第 ${index} 档：公里数要在 0.1–30 之间，最多一位小数。`,
   tierFeeInvalid: (index: number) => `第 ${index} 档：请填写配送费，例如 2 或 2.50；免费填 0。`,
   tierRepeated: (index: number) => `第 ${index} 档：和另一档的距离相同。`,
-  setupIncomplete: "开启配送前，请先填写餐厅位置和至少一档。",
+  setupIncomplete: "开启配送前，请至少添加一档。",
+  paymentDeliveryWarning:
+    "顾客付款方式是「只线上」，而结账时算不出这家店的配送费，所以顾客无法下配送单。可以请平台修改付款方式。",
   deliveryEnabled: "提供配送",
   deliveryOn: "顾客可以选择配送",
   deliveryOff: "只能到店自取",
@@ -179,6 +203,13 @@ export const onlineMessages: Record<Language, typeof zh> = {
     unknownResult: "Esito da verificare: ricarica le impostazioni e controlla prima di riprovare.",
     saved: "Salvato.",
     loading: "Caricamento delle impostazioni online…",
+    jumpLabel: "Vai a",
+    jumps: {
+      hours: "Orari",
+      pickup: "Ritiro",
+      delivery: "Consegna",
+      coupons: "Codici sconto",
+    },
     statusTitle: "Stato degli ordini",
     open: "Aperti",
     busy: "Troppi ordini",
@@ -197,6 +228,11 @@ export const onlineMessages: Record<Language, typeof zh> = {
     missingPhone: "manca il telefono del ristorante",
     missingHours: "mancano gli orari",
     ownerFixes: "Il titolare li imposta più sotto in questa pagina.",
+    paymentLine: (mode, prepay) =>
+      `Pagamento dei clienti: ${{ OFFLINE_ONLY: "solo di persona", ONLINE_ONLY: "solo online", EITHER: "entrambi" }[mode]}${mode === "EITHER" && prepay ? ", prenotazioni pagate online" : ""}`,
+    paymentTestMode:
+      "Stripe è in modalità test: si paga solo con le carte di test, senza addebiti reali.",
+    paymentByPlatform: "Il pagamento lo imposta la piattaforma: per cambiarlo, contattala.",
     pauseSlot: (time) => `Pausa fino a fine fascia (${time})`,
     pauseSlotUnavailable: "Pausa fino a fine fascia",
     pauseSlotHint:
@@ -233,12 +269,16 @@ export const onlineMessages: Record<Language, typeof zh> = {
       "Negli orari gli ordini online si aprono da soli. La fine è l’ultimo momento per ordinare, non la chiusura del locale; 00:00 come fine vuol dire mezzanotte.",
     weekdays: ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"],
     closedDay: "Chiuso",
+    hoursEmpty: "Nessun orario impostato.",
+    dayRange: (from, to) => `${from}–${to}`,
+    slotSeparator: ", ",
+    editHours: "Modifica orari",
+    setUpHours: "Imposta orari",
     opens: "Dalle",
     closes: "Ultimo ordine",
     addSlot: "Aggiungi fascia",
     removeSlot: (day, index) => `Rimuovi la fascia ${index} di ${day}`,
     saveHours: "Salva orari",
-    discardChanges: "Annulla modifiche",
     copyDay: "Copia su altri giorni",
     copyTitle: (day) => `Copia le fasce di ${day}`,
     copyHint:
@@ -256,17 +296,22 @@ export const onlineMessages: Record<Language, typeof zh> = {
     deliveryTitle: "Consegna a domicilio",
     deliveryStatusOn: "Attiva",
     deliveryStatusOff: "Non attiva",
+    deliveryBand: (band, fee) => `${band}: ${fee}`,
+    deliveryFreeFee: "gratis",
+    deliveryMinSummary: (amount) => `Ordine minimo ${amount}`,
+    editDelivery: "Modifica consegna",
+    setUpDelivery: "Imposta consegna",
     deliveryHint:
       "Se attiva, al momento dell’ordine i clienti possono scegliere la consegna e vedono i costi per fasce di distanza. Chi accetta l’ordine guarda il percorso dal ristorante e sceglie la fascia.",
     deliveryHintAuto:
       "Se attiva, al momento dell’ordine i clienti possono scegliere la consegna: inserito l’indirizzo, il costo si calcola da solo in base alla distanza su strada dal ristorante. Se l’indirizzo non si trova, vedono il listino e chi accetta l’ordine sceglie la fascia.",
-    originLabel: "Posizione del ristorante",
-    originHint:
-      "Meglio farlo dal computer: in Google Maps fai clic destro sul ristorante e clicca le coordinate in cima al menu per copiarle, poi incollale qui. Dal telefono si vedono tenendo premuto sulla mappa, ma è scomodo copiarle. Dopo averle incollate, tocca «Controlla su Google Maps» per verificare.",
-    originPlaceholder: "Es. 43.88015, 11.09612",
+    locationLabel: "Posizione del ristorante",
+    locationSet: "Impostata dalla piattaforma ·",
+    locationMissing:
+      "Non ancora impostata. La imposta la piattaforma: contattala prima di attivare la consegna.",
+    locationRequired:
+      "Prima di attivare la consegna, chiedi alla piattaforma di impostare la posizione del ristorante.",
     originCheck: "Controlla su Google Maps",
-    originInvalid:
-      "Coordinate non valide: incolla «latitudine, longitudine», ad es. 43.88015, 11.09612. I link di condivisione non contengono le coordinate.",
     tiersTitle: "Fasce di consegna",
     tiersHint:
       "Dalla più vicina, al massimo 5; l’ultima è la distanza massima di consegna. Costo 0 vuol dire consegna gratuita.",
@@ -280,8 +325,9 @@ export const onlineMessages: Record<Language, typeof zh> = {
       `Fascia ${index}: i chilometri vanno da 0,1 a 30, con al massimo un decimale.`,
     tierFeeInvalid: (index) => `Fascia ${index}: inserisci il costo, ad es. 2 o 2,50; 0 se gratis.`,
     tierRepeated: (index) => `Fascia ${index}: stessa distanza di un’altra fascia.`,
-    setupIncomplete:
-      "Prima di attivare la consegna inserisci la posizione del ristorante e almeno una fascia.",
+    setupIncomplete: "Prima di attivare la consegna aggiungi almeno una fascia.",
+    paymentDeliveryWarning:
+      "I clienti pagano «Solo online», ma il checkout non calcola il costo di consegna di questo ristorante: le consegne non si potranno ordinare. Puoi chiedere alla piattaforma di cambiare il pagamento.",
     deliveryEnabled: "Offri la consegna",
     deliveryOn: "I clienti possono scegliere la consegna",
     deliveryOff: "Solo ritiro",
@@ -352,6 +398,13 @@ export const onlineMessages: Record<Language, typeof zh> = {
     unknownResult: "Result unknown: reload the settings and check before trying again.",
     saved: "Saved.",
     loading: "Loading online ordering settings…",
+    jumpLabel: "Jump to",
+    jumps: {
+      hours: "Hours",
+      pickup: "Pickup",
+      delivery: "Delivery",
+      coupons: "Coupons",
+    },
     statusTitle: "Order status",
     open: "Open",
     busy: "Too busy",
@@ -370,6 +423,10 @@ export const onlineMessages: Record<Language, typeof zh> = {
     missingPhone: "the restaurant phone is missing",
     missingHours: "no hours are set",
     ownerFixes: "The owner sets them further down this page.",
+    paymentLine: (mode, prepay) =>
+      `Customer payment: ${{ OFFLINE_ONLY: "in person only", ONLINE_ONLY: "online only", EITHER: "both" }[mode]}${mode === "EITHER" && prepay ? ", reservations paid online" : ""}`,
+    paymentTestMode: "Stripe is in test mode: only test cards work and nothing is charged.",
+    paymentByPlatform: "The platform sets how customers pay; contact it to change this.",
     pauseSlot: (time) => `Pause until this slot ends (${time})`,
     pauseSlotUnavailable: "Pause until this slot ends",
     pauseSlotHint: "For rush hours: it resumes on its own when the slot ends, so nobody forgets.",
@@ -405,12 +462,16 @@ export const onlineMessages: Record<Language, typeof zh> = {
       "Online ordering opens on its own during these hours. The end is the last time to order, not closing time; 00:00 as the end means midnight.",
     weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
     closedDay: "Closed",
+    hoursEmpty: "No hours set yet.",
+    dayRange: (from, to) => `${from}–${to}`,
+    slotSeparator: ", ",
+    editHours: "Edit hours",
+    setUpHours: "Set hours",
     opens: "From",
     closes: "Last order",
     addSlot: "Add slot",
     removeSlot: (day, index) => `Remove ${day} slot ${index}`,
     saveHours: "Save hours",
-    discardChanges: "Discard changes",
     copyDay: "Copy to other days",
     copyTitle: (day) => `Copy ${day} slots`,
     copyHint:
@@ -428,17 +489,21 @@ export const onlineMessages: Record<Language, typeof zh> = {
     deliveryTitle: "Delivery",
     deliveryStatusOn: "On",
     deliveryStatusOff: "Off",
+    deliveryBand: (band, fee) => `${band}: ${fee}`,
+    deliveryFreeFee: "free",
+    deliveryMinSummary: (amount) => `Minimum order ${amount}`,
+    editDelivery: "Edit delivery",
+    setUpDelivery: "Set up delivery",
     deliveryHint:
       "When on, customers can choose delivery at checkout and see the fees by distance band. Whoever accepts the order checks the route from the restaurant and picks the band.",
     deliveryHintAuto:
       "When on, customers can choose delivery at checkout: once they enter their address, the fee is worked out from the road distance from the restaurant. If the address can’t be found, they see the price list and whoever accepts the order picks the band.",
-    originLabel: "Restaurant location",
-    originHint:
-      "Best done on a computer: right-click the restaurant in Google Maps, click the numbers at the top of the menu to copy them and paste them here. On a phone, pressing and holding the map shows them, but they’re awkward to copy. After pasting, tap “Check on Google Maps” to make sure.",
-    originPlaceholder: "E.g. 43.88015, 11.09612",
+    locationLabel: "Restaurant location",
+    locationSet: "Set by the platform ·",
+    locationMissing: "Not set yet. The platform sets it: contact it before turning delivery on.",
+    locationRequired:
+      "Before turning delivery on, ask the platform to set the restaurant’s location.",
     originCheck: "Check on Google Maps",
-    originInvalid:
-      "Not valid coordinates: paste “latitude, longitude”, e.g. 43.88015, 11.09612. Share links don’t contain coordinates.",
     tiersTitle: "Delivery bands",
     tiersHint:
       "Nearest first, at most 5; the last one is the farthest you deliver. A fee of 0 means free delivery.",
@@ -451,8 +516,9 @@ export const onlineMessages: Record<Language, typeof zh> = {
     tierKmInvalid: (index) => `Band ${index}: kilometres from 0.1 to 30, with at most one decimal.`,
     tierFeeInvalid: (index) => `Band ${index}: enter the fee, e.g. 2 or 2.50; 0 if free.`,
     tierRepeated: (index) => `Band ${index}: same distance as another band.`,
-    setupIncomplete:
-      "Before turning delivery on, add the restaurant’s location and at least one band.",
+    setupIncomplete: "Before turning delivery on, add at least one band.",
+    paymentDeliveryWarning:
+      "Customers pay “Online only”, but checkout can’t work out this restaurant’s delivery fee, so delivery can’t be ordered. You can ask the platform to change how customers pay.",
     deliveryEnabled: "Offer delivery",
     deliveryOn: "Customers can choose delivery",
     deliveryOff: "Pickup only",
@@ -578,9 +644,10 @@ const ordersZh = {
   unknown: "结果待确认，列表已刷新：订单还在待接单里，就请再操作一次。",
   estimated: (time: string) => `预计 ${time}`,
   progress: { preparing: "还在做", ready: "已做好", cancelled: "已全部取消" },
-  banner: (count: number) => `${count} 个线上订单待接单`,
-  bannerFull: (count: number) => `已有 ${count} 个待接单，顾客暂时无法下单`,
-  bannerPaid: (count: number) => `其中 ${count} 个已付款`,
+  // The banner shares its line with the paid pill and "View" on a 360px phone: keep it short.
+  banner: (count: number) => `${count} 单待接`,
+  bannerFull: (count: number) => `${count} 单待接，顾客暂时不能下单`,
+  bannerPaid: (count: number) => `${count} 单已付`,
   paid: "已付款",
   view: "查看",
   heldAmount: (amount: string) => `已冻结 ${amount}，接单时扣款`,
@@ -660,9 +727,8 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     unknown: "Esito da verificare, elenco aggiornato: se l’ordine è ancora da accettare, riprova.",
     estimated: (time) => `Previsto ${time}`,
     progress: { preparing: "In preparazione", ready: "Pronto", cancelled: "Tutto annullato" },
-    banner: (count) =>
-      count === 1 ? "1 ordine online da accettare" : `${count} ordini online da accettare`,
-    bannerFull: (count) => `${count} in attesa: i clienti non possono ordinare`,
+    banner: (count) => `${count} da accettare`,
+    bannerFull: (count) => `${count} da accettare: i clienti non possono ordinare`,
     bannerPaid: (count) => (count === 1 ? "1 pagato" : `${count} pagati`),
     paid: "Pagato",
     view: "Apri",
@@ -740,9 +806,8 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     unknown: "Result unconfirmed, list refreshed: if the order is still waiting, try again.",
     estimated: (time) => `Expected ${time}`,
     progress: { preparing: "Cooking", ready: "Ready", cancelled: "All cancelled" },
-    banner: (count) =>
-      count === 1 ? "1 online order to accept" : `${count} online orders to accept`,
-    bannerFull: (count) => `${count} waiting: customers can’t order`,
+    banner: (count) => `${count} to accept`,
+    bannerFull: (count) => `${count} to accept: customers can’t order`,
     bannerPaid: (count) => `${count} paid`,
     paid: "Paid",
     view: "View",

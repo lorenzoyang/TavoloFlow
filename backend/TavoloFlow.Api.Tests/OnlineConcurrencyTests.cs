@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Online;
@@ -498,6 +499,7 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
             new PasswordHasher<RestaurantUser>(),
             NullLogger<RestaurantAdministration>.Instance,
             new SubscriptionService(db, clock, NullLogger<SubscriptionService>.Instance),
+            Options.Create(new GeoapifyOptions()),
             clock
         );
 

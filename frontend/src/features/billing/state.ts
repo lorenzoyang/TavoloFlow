@@ -72,7 +72,8 @@ export function noShowAllowed(bill: BillSummary, role: "OWNER" | "STAFF") {
 // How a closure is worded, from the closure, the channel and whether the customer paid online. Online
 // orders are worded for a customer who collects or receives a delivery, who never came or refused it,
 // or who was told nothing will come; paid online, nothing is left to collect, and a customer who never
-// came gets back only what the restaurant cancelled. VOIDED and EMPTY share the zero-bill wording.
+// came gets back only what the restaurant cancelled. VOIDED and EMPTY share the zero-bill wording; a
+// zero bill paid online closes by refunding everything.
 export type ClosureCopy =
   | "paid"
   | "onlinePaid"
@@ -84,7 +85,8 @@ export type ClosureCopy =
   | "notDelivered"
   | "prepaidNotDelivered"
   | "zero"
-  | "onlineZero";
+  | "onlineZero"
+  | "prepaidZero";
 export function closureCopy(
   kind: CloseKind,
   bill: Pick<BillSummary, "channel" | "online">,
@@ -104,6 +106,7 @@ export function closureCopy(
     if (delivery) return "delivered";
     return bill.online ? "onlinePaid" : "paid";
   }
+  if (prepaid) return "prepaidZero";
   return bill.online ? "onlineZero" : "zero";
 }
 
@@ -143,6 +146,26 @@ export function refundOnClose(bill: BillSummary) {
   const payment = bill.online?.payment;
   if (!payment) return null;
   return payment.refundCents ?? Math.max(payment.paidCents - bill.totalAmountCents, 0);
+}
+
+// Where a bill paid online leaves the money once closed, so its confirmation needs no amount to check:
+// what the customer paid, what goes back to them and what the restaurant keeps. Null for a bill not paid
+// online.
+export function prepaidLedger(bill: BillSummary) {
+  const payment = bill.online?.payment;
+  if (!payment) return null;
+  const refund = refundOnClose(bill) ?? 0;
+  return { paid: payment.paidCents, refund, kept: payment.paidCents - refund };
+}
+
+// What a closed bill's recorded amount was: money received (collected, or paid online and kept by a
+// no-show), a receivable never collected (an offline no-show), or only the bill (a zero closure).
+export function closedAmountKind(
+  bill: Pick<BillSummary, "closeReason" | "online">,
+): "received" | "notReceived" | "bill" {
+  if (bill.closeReason === "PAID") return "received";
+  if (bill.closeReason === "NO_SHOW") return bill.online?.payment ? "received" : "notReceived";
+  return "bill";
 }
 
 // A closed bill's refund: refunding until Stripe has made it, then refunded; null with nothing to give

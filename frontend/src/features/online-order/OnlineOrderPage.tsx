@@ -21,6 +21,7 @@ import { checkPayment, onlineOrderQuery, type OnlineOrder } from "./api";
 import { onlineOrderError, onlineOrderMessages, type OnlineOrderMessage } from "./messages";
 import { OnlineHeader, PhoneLink } from "./OnlineViews";
 import {
+  amountDue,
   orderEnded,
   orderProgress,
   orderView,
@@ -173,26 +174,35 @@ function OrderContent({
   const step = orderProgress(view);
   const ended = orderEnded(order);
   const payment = usePayment(token, view === "awaitingPayment", refresh);
+  const delivery = order.fulfillment === "DELIVERY";
   const paid = paymentLine(order);
-  const paidAmount = order.payment ? formatMoney(order.payment.amountCents, language) : "";
+  const paidCents = order.payment?.amountCents ?? 0;
+  const paidAmount = formatMoney(paidCents, language);
   const refundCents = order.payment?.refundCents ?? 0;
   const refund = formatMoney(refundCents, language);
-  const full = refundCents === order.payment?.amountCents;
-  const paymentText =
-    paid &&
-    {
-      held: () => m.paymentHeld(paidAmount),
-      releasing: () => m.paymentReleasing(paidAmount),
-      released: () => m.paymentReleased(paidAmount),
-      paid: () => m.paymentPaid(paidAmount),
-      refunding: () => m.paymentRefunding(paidAmount, refund, full),
-      refunded: () => m.paymentRefunded(paidAmount, refund, full),
-    }[paid]();
+  const full = refundCents === paidCents;
+  const due = amountDue(order);
+  // One line about the money: the online payment's step, or what to pay the restaurant.
+  const paymentText = paid
+    ? {
+        held: () => m.paymentHeld(paidAmount),
+        releasing: () => m.paymentReleasing(paidAmount),
+        released: () => m.paymentReleased(paidAmount),
+        paid: () => m.paymentPaid(paidAmount),
+        refundOnClose: () =>
+          m.paymentRefundOnClose(
+            paidAmount,
+            formatMoney(paidCents - order.totalAmountCents, language),
+            order.totalAmountCents === 0,
+          ),
+        refunding: () => m.paymentRefunding(paidAmount, refund, full),
+        refunded: () => m.paymentRefunded(paidAmount, refund, full),
+      }[paid]()
+    : due !== null && m.amountDue(formatMoney(due, language), delivery);
   const phone = order.restaurant.publicPhone;
   // When the order did not go ahead, calling the restaurant is the customer's next step.
   const callFirst = view === "expired" || view === "rejected" || view === "allCancelled";
   const success = view === "ready" || view === "collected";
-  const delivery = order.fulfillment === "DELIVERY";
   const { Icon, className: iconClass } = viewIcons[view];
   const copy = statusCopy(order);
   const reason = m.statusReason[copy];

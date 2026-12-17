@@ -22,7 +22,6 @@ public photo read.
 | `PUT /api/owner/menu/items/{id}`                  | OWNER       | 200, item preserving availability/photo             |
 | `DELETE /api/owner/menu/items/{id}`               | OWNER       | 204                                                 |
 | `PATCH /api/staff/menu-items/{id}/availability`   | OWNER/STAFF | 200, item                                           |
-| `PATCH /api/owner/menu/default-language`          | OWNER       | 200, `{ defaultLanguage }`                          |
 | `POST /api/owner/menu/option-groups`              | OWNER       | 201, option group                                   |
 | `PUT /api/owner/menu/option-groups/{id}`          | OWNER       | 200, option group preserving option availability    |
 | `DELETE /api/owner/menu/option-groups/{id}`       | OWNER       | 204, options and dish links removed                 |
@@ -71,8 +70,7 @@ on `salePriceCents`, repeated by `ck_item_sale_price`). It is part of the conten
 change, and only OWNER sets it. There is no schedule: the owner clears it to end the sale. QR and online
 orders charge the sale price plus the full option deltas (`OrderOptions.Resolve`); order snapshots keep
 only the charged `unitPriceCents`, so kitchen, bills and history never see the regular price. Staff and
-guest menus show the regular price struck through before the sale price (`DishPrice`). Availability uses `{ "isAvailable": false }`; default language uses
-`{ "defaultLanguage": "it" }`. These endpoints update only their own setting.
+guest menus show the regular price struck through before the sale price (`DishPrice`). Availability uses `{ "isAvailable": false }`. This endpoint updates only its own setting.
 
 ## Content, language and concurrency
 
@@ -86,8 +84,10 @@ guest menus show the regular price struck through before the sale price (`DishPr
   supported application codes, deduplicate them and store canonical ordering. Old unreviewed data may
   be viewed or made unavailable, but restoring it requires OWNER review. An empty reviewed array means
   no declarable allergen was identified, not absence of cross-contact.
-- Default language is an OWNER preference (`zh`, `it`, `en`), valid even for an empty menu or missing
-  translation. Content edits, deletions and availability never repair or replace it.
+- Default language is a restaurant preference set only by the platform (`zh`, `it`, `en`; `PATCH
+  /api/platform/restaurants/{id}/default-language`, see
+  [accounts and platform](accounts-platform.md#settings-set-by-the-platform)), valid even for an empty
+  menu or missing translation. Content edits, deletions and availability never repair or replace it.
 - `availableLanguages` is read-only metadata derived from loaded category/item names, including empty
   categories and sold-out items. Descriptions do not add languages; the metadata does not constrain
   default or interface language choices.
@@ -120,6 +120,15 @@ refresh; drafts are not persisted on closing the form. Writes are not automatica
 offline. After an unknown result, reread and compare before resubmitting: category/item creation has
 no idempotency key. A known successful write
 followed by refresh failure is reported separately.
+
+The category, dish and option group forms show the name (and a dish's description) in the menu's
+default language; the other two languages fold behind an "Other languages" button whose marks say
+which already have a name. Folded inputs stay in the form and are always sent. The fold starts open
+when only another language has a name, and opens itself when the server marks one of its fields. Each
+option shows its default-language name beside its extra price, with its other names and allergens
+folded the same way. A failed "at least one name" check therefore always lands on a visible field. The
+allergen checklist shows compact names in two columns (three from `sm`); "What each allergen covers"
+adds each description. The allergen review checkbox is unchanged.
 
 ## Dish order within a category
 
@@ -254,6 +263,10 @@ photo-write recovery marker; a menu reread shows the current image. The producti
 | `DELETE /api/owner/tables/{id}`        | OWNER       | 204                                 |
 
 Create/rename input is `{ "tableLabel": "8" }`; enablement is `{ "isEnabled": false }`.
+The tables page shows one compact row per table: label, dining or free badge and, for OWNER, the
+enabled switch and a "⋯" menu with QR code, rename and delete (disabled, with the reason, while a visit
+is open). Only a disabled table explains itself ("guests only see the menu"); the page description
+says what the switch does. STAFF see a "Disabled" badge on disabled tables and no actions.
 Labels are trimmed, 1–50 characters and case-sensitive unique per restaurant. Response fields are
 `id`, `tableLabel`, `isEnabled`, `qrPath` and nullable `activeSessionId`.
 

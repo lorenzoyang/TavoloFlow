@@ -55,21 +55,21 @@ test("amounts that may be waived admit zero but keep every other price rule", ()
     assert.equal(parsePrice(value, true), null);
 });
 
-test("cents format without floating-point rounding; Italian uses a decimal comma", () => {
+test("cents format without floating-point rounding; € stays on the amount's line; Italian uses a decimal comma", () => {
   assert.equal(formatCents(1250), "12.50");
   assert.equal(formatCents(Number.MAX_SAFE_INTEGER), "90071992547409.91");
-  assert.equal(formatMoney(Number.MAX_SAFE_INTEGER), "€ 90071992547409.91");
+  assert.equal(formatMoney(Number.MAX_SAFE_INTEGER), "€\u00a090071992547409.91");
   assert.equal(formatMoney(Number.MAX_SAFE_INTEGER + 1), "—");
-  assert.equal(formatMoney(705), "€ 7.05");
-  assert.equal(formatMoney(705, "it"), "€ 7,05");
-  assert.equal(formatMoney(705, "en"), "€ 7.05");
+  assert.equal(formatMoney(705), "€\u00a07.05");
+  assert.equal(formatMoney(705, "it"), "€\u00a07,05");
+  assert.equal(formatMoney(705, "en"), "€\u00a07.05");
 });
 
-test("distances show kilometres with at most one decimal; Italian uses a decimal comma", () => {
-  assert.equal(formatKm(3000), "3 km");
-  assert.equal(formatKm(2500, "it"), "2,5 km");
-  assert.equal(formatKm(2500, "en"), "2.5 km");
-  assert.equal(formatKm(30_000, "zh"), "30 km");
+test("distances show kilometres with at most one decimal, km on the same line; Italian uses a decimal comma", () => {
+  assert.equal(formatKm(3000), "3\u00a0km");
+  assert.equal(formatKm(2500, "it"), "2,5\u00a0km");
+  assert.equal(formatKm(2500, "en"), "2.5\u00a0km");
+  assert.equal(formatKm(30_000, "zh"), "30\u00a0km");
 });
 
 test("only the three supported languages are accepted", () => {

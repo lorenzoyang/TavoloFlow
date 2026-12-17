@@ -149,6 +149,9 @@ fields. Temporary passwords appear only in successful create/reset responses, ne
 | `PATCH /api/platform/restaurants/{id}/google-maps-url`              | `{ googleMapsUrl }`, blank clears → restaurant summary                                                                                                                   |
 | `PATCH /api/platform/restaurants/{id}/join-code-required`           | `{ joinCodeRequired }` → restaurant summary                                                                                                                              |
 | `PATCH /api/platform/restaurants/{id}/theme`                        | `{ theme }` → restaurant summary                                                                                                                                         |
+| `PATCH /api/platform/restaurants/{id}/default-language`             | `{ defaultLanguage }`, `zh`, `it` or `en` → restaurant summary                                                                                                           |
+| `PATCH /api/platform/restaurants/{id}/delivery-origin`              | `{ originLat, originLng }`, both or neither; not cleared while delivery is on → restaurant summary                                                                       |
+| `PUT /api/platform/restaurants/{id}/payment`                        | `{ mode, prepayScheduledPickup }` → restaurant summary; online choices need a Stripe connection                                                                          |
 | `PATCH /api/platform/restaurants/{id}/services`                     | `{ dineIn, online }`, both required → restaurant summary                                                                                                                 |
 | `PATCH /api/platform/restaurants/{id}/slug`                         | `{ slug }`, required, never cleared → restaurant summary                                                                                                                 |
 | `PUT /api/platform/restaurants/{id}/stripe`                         | `{ restrictedKey }` → `{ testMode, last4, webhook, connectedAt, failedAt }`; while payments are pending, only a key of the same Stripe account (`PAYMENTS_PENDING`, 409) |
@@ -221,12 +224,29 @@ keeps at least one service on (`ck_restaurant_services`) and a link whenever onl
 | Link change      | Single-column update; the old `/r/{slug}` and its printed QR codes stop working at once, table QR codes stay valid. The link is never cleared, so turning online back on restores it |
 | Accepting orders | `ordering_enabled` belongs to dine-in only; the services write leaves it untouched                                                                                                   |
 
-The restaurant's own online settings (public phone, hours, pause, delivery, coupons and payment mode) are in
+The restaurant's own online settings (public phone, hours, pause, delivery bands and coupons) are in
 [online ordering](online-ordering.md). Both writes log the actor, use the usual management pending marker and sit behind the
 management confirmation dialog, which spells out the consequences. Without dine-in, opening, guest joining,
 guest code reads and QR orders return `DINE_IN_NOT_OFFERED` (409), and so does turning accepting-orders
 on; see [dining and ordering](dining-ordering.md). Store navigation drops Floor and Tables, and those
 pages show a "service not offered" state for saved links.
+
+## Settings set by the platform
+
+Three restaurant settings that owners rarely change and easily get wrong are set only by the platform,
+from the detail page. Each write logs the actor and the restaurant (never coordinates), returns the
+restaurant summary and uses the usual management pending marker (`language`, `origin`, `payment`). The
+summary returns `deliveryOrigin { lat, lng } | null` and `payment { mode, prepayScheduledPickup }`; the
+detail read alone adds `delivery { enabled, autoQuote }`, which the payment form's warning needs.
+
+| Setting           | Contract                                                                                                                                                                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Menu language     | `PATCH …/default-language` `{ defaultLanguage }`: a single-column update like the theme (`VALIDATION_FAILED` outside `zh`/`it`/`en`), in the appearance section without confirmation; see [menu and tables](menu-tables.md) |
+| Delivery location | `PATCH …/delivery-origin` `{ originLat, originLng }`: both or neither through `OnlineDelivery.Origin`, under restaurant UPDATE; clearing while delivery is on is `VALIDATION_FAILED`; allowed without online ordering. Pasted below the online link without confirmation and parsed by `parseOrigin` |
+| Customer payment  | `PUT …/payment` `{ mode, prepayScheduledPickup }`: restaurant UPDATE, `ONLINE_NOT_OFFERED` without online ordering, `STRIPE_NOT_CONNECTED` for online choices without a connection; in the Online payment section behind the management confirmation; see [online ordering](online-ordering.md#payment-mode) |
+
+Store pages only show the results: the menu's language order, the delivery card's location line and
+the status card's payment line.
 
 ## Stripe connection
 
@@ -307,7 +327,7 @@ working while suspended) and Stripe to accept the refunds.
 
 Known limits: a restaurant that closed or lost its Stripe account keeps its pending payments, the
 connection and the restaurant until a future platform override; moving to another Stripe account, or
-from a test key to a live one, waits until everything is settled, and the OWNER can choose offline
+from a test key to a live one, waits until everything is settled, and the platform can choose offline
 payment first so no new payment starts (a request awaiting payment ends within 35 minutes, and the
 settlement releases it within a minute); a refund Stripe accepted and failed later is no longer pending
 (see [payment settlement](online-ordering.md#payment-settlement)).

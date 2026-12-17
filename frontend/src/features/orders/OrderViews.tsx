@@ -1,13 +1,12 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Minus, Plus, RefreshCw, ShoppingBag } from "lucide-react";
+import { Minus, Plus, ShoppingBag } from "lucide-react";
 import { LoadingState } from "@/components/loading-state";
 import { Notice, type NoticeTone } from "@/components/notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { displayName, type Language } from "@/lib/language";
-import { allergenNames } from "@/features/public-menu/messages";
 import type { PublicMenu } from "@/features/public-menu/api";
 import type { useGuestVisit } from "@/features/guests/useGuestVisit";
 import { accessOutcome } from "@/features/guests/state";
@@ -19,7 +18,7 @@ import { linePrice, totalCents, type CartLine } from "./state";
 import { selectionIssue } from "./options";
 import { optionNames, optionSummary } from "@/lib/options";
 import type { useCart } from "./useCart";
-import { formatDateTime, formatMoney, formatTime, shortId } from "@/lib/format";
+import { formatMoney, formatTime } from "@/lib/format";
 
 type Guest = ReturnType<typeof useGuestVisit>;
 
@@ -33,16 +32,15 @@ const statusBadge = {
 const messageTone = (message: OrderMessage): NoticeTone =>
   message === "success" ? "success" : message === "unverified" ? "info" : "warning";
 
+// A guest's view of an order: what was ordered and what it costs. The order's ID, the allergens the
+// guest already saw on the menu and the original total before cancellations stay out of it.
 function OrderCard({ order, language }: { order: Order; language: Language }) {
   const m = orderMessages[language];
   const cancelled = order.items.every((line) => line.status === "CANCELLED");
   return (
     <article className="space-y-3 rounded-2xl border bg-card p-4 shadow-xs">
       <header className="flex items-start justify-between gap-3">
-        <div>
-          <p className="font-medium tabular-nums">{formatTime(order.createdAt, language)}</p>
-          <p className="text-xs text-muted-foreground">#{shortId(order.id)}</p>
-        </div>
+        <p className="font-medium tabular-nums">{formatTime(order.createdAt, language)}</p>
         <Badge variant={order.status === "NEW" ? "secondary" : cancelled ? "outline" : "success"}>
           {m[order.status]}
         </Badge>
@@ -88,23 +86,14 @@ function OrderCard({ order, language }: { order: Order; language: Language }) {
                   {m.remark}: {line.remark}
                 </p>
               )}
-              {line.allergenCodes.length > 0 && (
-                <p className="text-xs text-muted-foreground">
-                  {m.allergies}:{" "}
-                  {line.allergenCodes.map((c) => allergenNames[language][c] ?? c).join(" · ")}
-                </p>
-              )}
             </li>
           );
         })}
       </ul>
-      {order.payableAmountCents !== order.totalAmountCents && (
-        <p className="text-right text-sm text-muted-foreground">
-          {m.originalTotal}: {formatMoney(order.totalAmountCents, language)}
-        </p>
-      )}
-      <p className="text-right font-semibold tabular-nums">
-        {m.payable}: {formatMoney(order.payableAmountCents, language)}
+      {/* Cancelled dishes are struck through above; the total counts only the others. */}
+      <p className="flex items-baseline justify-between gap-3 border-t pt-3 font-semibold">
+        <span>{m.total}</span>
+        <span className="tabular-nums">{formatMoney(order.payableAmountCents, language)}</span>
       </p>
     </article>
   );
@@ -288,37 +277,33 @@ export function TableOrders({
     pages.flatMap((p) => p.items),
     (o) => o.id,
   );
+  const anyCancelled = orders.some((order) =>
+    order.items.some((line) => line.status === "CANCELLED"),
+  );
+  // The page header's refresh button also reloads these orders.
   return (
     <section id="table-orders" aria-labelledby="orders-title" className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 id="orders-title" className="text-lg font-semibold">
-            {m.orders}
-          </h2>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">{m.ordersHint}</p>
-        </div>
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label={m.refresh}
-          disabled={query.isFetching}
-          onClick={() => void query.refetch()}
-        >
-          <RefreshCw className={cn(query.isFetching && "animate-spin")} />
-        </Button>
+      <div>
+        <h2 id="orders-title" className="text-lg font-semibold">
+          {m.orders}
+        </h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">{m.ordersHint}</p>
       </div>
       {pages.length > 0 && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl bg-secondary p-4">
-          <span className="text-sm leading-5">{m.effectiveTotal}</span>
-          <span className="shrink-0 text-xl font-semibold tabular-nums">
-            {formatMoney(pages[0].totalAmountCents, language)}
-          </span>
+        <div className="space-y-1 rounded-2xl bg-secondary p-4">
+          <p className="flex items-center justify-between gap-3">
+            <span className="font-medium">{m.tableTotal}</span>
+            <span className="shrink-0 text-xl font-semibold tabular-nums">
+              {formatMoney(pages[0].totalAmountCents, language)}
+            </span>
+          </p>
+          {anyCancelled && <p className="text-sm text-muted-foreground">{m.cancelledNotCharged}</p>}
         </div>
       )}
       {query.isError && <Notice tone="warning">{m.stale}</Notice>}
       {query.dataUpdatedAt > 0 && (
         <p className="text-xs text-muted-foreground">
-          {m.updated}: {formatDateTime(query.dataUpdatedAt, language)}
+          {m.updatedAt(formatTime(query.dataUpdatedAt, language))}
         </p>
       )}
       {query.isPending && <LoadingState label={m.busy} />}
@@ -344,6 +329,7 @@ export function TableOrders({
 
 // The cart's lines: editable with quantity and note controls, or read-only while the order is
 // reviewed. Each line is checked against the current menu, which may have sold out a dish or choice.
+// Most dishes need no note, so a line without one offers a small "Add note" link instead of a field.
 export function CartLines({
   lines,
   editable,
@@ -362,6 +348,9 @@ export function CartLines({
   change: (index: number, patch: Partial<Pick<CartLine, "quantity" | "remark">>) => void;
 }) {
   const m = orderMessages[language];
+  // The line whose note field is open while it may still be empty: opened from its link or focused.
+  // Leaving the field empty folds it back into the link; a line with a note always shows its field.
+  const [noteOpen, setNoteOpen] = useState<number | null>(null);
   return (
     <ul className="divide-y">
       {lines.map((line, index) => {
@@ -445,14 +434,32 @@ export function CartLines({
                     {m.remove}
                   </Button>
                 </div>
-                <Input
-                  maxLength={200}
-                  placeholder={m.remarkPlaceholder}
-                  aria-label={`${m.remark} · ${name.text}`}
-                  value={line.remark}
-                  disabled={frozen}
-                  onChange={(event) => change(index, { remark: event.target.value })}
-                />
+                {line.remark.trim() !== "" || noteOpen === index ? (
+                  <Input
+                    maxLength={200}
+                    placeholder={m.remarkPlaceholder}
+                    aria-label={`${m.remark} · ${name.text}`}
+                    value={line.remark}
+                    disabled={frozen}
+                    // Mounted by its link: the field takes the focus the link had.
+                    autoFocus={noteOpen === index}
+                    onFocus={() => setNoteOpen(index)}
+                    onBlur={() => setNoteOpen((open) => (open === index ? null : open))}
+                    onChange={(event) => change(index, { remark: event.target.value })}
+                  />
+                ) : (
+                  // One line of text; the hit area reaches into the spacing around it.
+                  <Button
+                    variant="link"
+                    className="relative flex min-h-0 w-fit gap-1 px-0 py-0 after:absolute after:-inset-x-2 after:-inset-y-2.5"
+                    aria-label={`${m.addRemark} · ${name.text}`}
+                    disabled={frozen}
+                    onClick={() => setNoteOpen(index)}
+                  >
+                    <Plus />
+                    {m.addRemark}
+                  </Button>
+                )}
               </>
             )}
           </li>

@@ -117,6 +117,7 @@ export function MenuEditorSheet({
             <CategoryForm
               key={`category-${current.value?.id ?? "new"}`}
               initial={current.value}
+              defaultLanguage={menu.defaultLanguage}
               busy={busy}
               error={error}
               cancel={cancel}

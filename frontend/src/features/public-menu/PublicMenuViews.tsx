@@ -454,6 +454,7 @@ export function CartBar({
   language,
   open,
   note,
+  label,
 }: {
   cart: Pick<MenuCart, "cart" | "review">;
   // Online checkout supplies its discounted total; QR carts use the sum of their lines.
@@ -462,6 +463,8 @@ export function CartBar({
   open: () => void;
   // A short status after the count, such as the restaurant not taking orders right now.
   note?: string;
+  // Replaces the bar's own wording, such as an online order waiting for its payment.
+  label?: string;
 }) {
   const m = orderMessages[language];
   const portions = cart.cart.lines.reduce((n, line) => n + line.quantity, 0);
@@ -478,7 +481,7 @@ export function CartBar({
       >
         <ShoppingBag aria-hidden="true" className="size-5 shrink-0" />
         <span className="min-w-0 flex-1 font-medium">
-          {pending ? m.lookup : cart.review ? m.confirming : m.viewCart}
+          {label ?? (pending ? m.lookup : cart.review ? m.confirming : m.viewCart)}
           <span className="block text-sm opacity-85">
             {m.portionCount(portions)}
             {note && ` · ${note}`}

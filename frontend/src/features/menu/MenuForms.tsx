@@ -1,4 +1,5 @@
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Check, ChevronDown, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -8,11 +9,20 @@ import { Field, FieldLabel, FieldDescription, FieldError, FieldSet } from "@/com
 import { ApiError, fieldErrors } from "@/lib/api";
 import { formatCents, formatMoney, parsePrice } from "@/lib/format";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
+import { cn } from "@/lib/utils";
 import type { Category, Menu, MenuItem } from "./api";
-import type { Names } from "@/lib/language";
+import type { Language, Names } from "@/lib/language";
 import { displayName } from "@/lib/language";
 import { allergenLabel, languages, menuMessages } from "./messages";
-import { firstName, namesFrom, optionPreview, reveal } from "./form-values";
+import {
+  firstName,
+  languageOf,
+  namesFrom,
+  optionPreview,
+  otherLanguages,
+  othersStartOpen,
+  reveal,
+} from "./form-values";
 
 export type FormProps = {
   busy: boolean;
@@ -38,73 +48,153 @@ export function Errors({ error }: { error: unknown }) {
   );
 }
 
-// One block per language: its name and, for dishes, the description in that language.
+// Which other languages already have a name, on the button that unfolds them.
+export function OtherLanguagesToggle({
+  others,
+  filled,
+  open,
+  controls,
+  toggle,
+}: {
+  others: readonly Language[];
+  filled: Record<Language, boolean>;
+  open: boolean;
+  controls: string;
+  toggle: () => void;
+}) {
+  const m = menuMessages[useStaffLanguage()];
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className="flex-wrap justify-start gap-x-2 gap-y-1"
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={toggle}
+    >
+      {m.otherLanguages}
+      {others.map((code) => (
+        <span
+          key={code}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-normal",
+            filled[code]
+              ? "border-transparent bg-secondary text-secondary-foreground"
+              : "border-dashed text-muted-foreground",
+          )}
+        >
+          {filled[code] && <Check aria-hidden="true" className="size-3" />}
+          {m.languageNames[code]}
+          <span className="sr-only">{filled[code] ? m.filled : m.notFilled}</span>
+        </span>
+      ))}
+      <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
+    </Button>
+  );
+}
+
+// The name and, for dishes, the description: the menu's default language shows at once, the other two
+// fold behind a button. Folded inputs stay in the form (hidden), so it still reads and sends them.
 export function NameFields({
   initial,
   descriptions = false,
+  defaultLanguage,
   error,
 }: {
   initial?: Names & Partial<MenuItem>;
   descriptions?: boolean;
+  defaultLanguage: Language;
   error: unknown;
 }) {
   const language = useStaffLanguage();
   const m = menuMessages[language];
   const errors = fieldErrors(error, language);
-  return (
-    <div className="space-y-4">
-      {languages.map(({ code, suffix }) => (
-        <fieldset key={code} className="space-y-3 rounded-xl border p-3">
-          <legend className="px-1 text-sm font-medium text-muted-foreground">
-            {m.languageNames[code]}
-          </legend>
-          <Field>
-            <FieldLabel htmlFor={`name${suffix}`}>{m.nameIn(m.languageNames[code])}</FieldLabel>
-            <Input
-              id={`name${suffix}`}
-              name={`name${suffix}`}
-              lang={code}
-              maxLength={descriptions ? 150 : 100}
-              defaultValue={initial?.[`name${suffix}`] ?? ""}
-              aria-invalid={!!errors[`name${suffix}`]}
-              aria-describedby={errors[`name${suffix}`] ? `name${suffix}-error` : undefined}
-            />
-            {errors[`name${suffix}`] && (
-              <FieldError id={`name${suffix}-error`}>
-                {errors[`name${suffix}`].join(" ")}
-              </FieldError>
-            )}
-          </Field>
-          {descriptions && (
-            <Field>
-              <FieldLabel htmlFor={`description${suffix}`}>
-                {m.descriptionIn(m.languageNames[code])}
-              </FieldLabel>
-              <Textarea
-                id={`description${suffix}`}
-                name={`description${suffix}`}
-                lang={code}
-                className="min-h-20"
-                defaultValue={initial?.[`description${suffix}`] ?? ""}
-                aria-invalid={!!errors[`description${suffix}`]}
-                aria-describedby={
-                  errors[`description${suffix}`] ? `description${suffix}-error` : undefined
-                }
-              />
-              {errors[`description${suffix}`] && (
-                <FieldError id={`description${suffix}-error`}>
-                  {errors[`description${suffix}`].join(" ")}
-                </FieldError>
-              )}
-            </Field>
+  const othersId = useId();
+  const others = otherLanguages(defaultLanguage);
+  const [open, setOpen] = useState(() => othersStartOpen(initial, defaultLanguage));
+  const [filled, setFilled] = useState(
+    () =>
+      Object.fromEntries(
+        languages.map(({ code, suffix }) => [code, !!initial?.[`name${suffix}`]?.trim()]),
+      ) as Record<Language, boolean>,
+  );
+  // A server error on a folded field unfolds it, so the marked field can be seen.
+  const othersInvalid = others.some(
+    ({ suffix }) => errors[`name${suffix}`] || errors[`description${suffix}`],
+  );
+  const shown = open || othersInvalid;
+  const fields = ({ code, suffix }: (typeof languages)[number]) => (
+    <>
+      <Field>
+        <FieldLabel htmlFor={`name${suffix}`}>{m.nameIn(m.languageNames[code])}</FieldLabel>
+        <Input
+          id={`name${suffix}`}
+          name={`name${suffix}`}
+          lang={code}
+          maxLength={descriptions ? 150 : 100}
+          defaultValue={initial?.[`name${suffix}`] ?? ""}
+          aria-invalid={!!errors[`name${suffix}`]}
+          aria-describedby={errors[`name${suffix}`] ? `name${suffix}-error` : undefined}
+          onChange={(event) => {
+            const now = !!event.target.value.trim();
+            setFilled((current) => (current[code] === now ? current : { ...current, [code]: now }));
+          }}
+        />
+        {errors[`name${suffix}`] && (
+          <FieldError id={`name${suffix}-error`}>{errors[`name${suffix}`].join(" ")}</FieldError>
+        )}
+      </Field>
+      {descriptions && (
+        <Field>
+          <FieldLabel htmlFor={`description${suffix}`}>
+            {m.descriptionIn(m.languageNames[code])}
+          </FieldLabel>
+          <Textarea
+            id={`description${suffix}`}
+            name={`description${suffix}`}
+            lang={code}
+            className="min-h-20"
+            defaultValue={initial?.[`description${suffix}`] ?? ""}
+            aria-invalid={!!errors[`description${suffix}`]}
+            aria-describedby={
+              errors[`description${suffix}`] ? `description${suffix}-error` : undefined
+            }
+          />
+          {errors[`description${suffix}`] && (
+            <FieldError id={`description${suffix}-error`}>
+              {errors[`description${suffix}`].join(" ")}
+            </FieldError>
           )}
-        </fieldset>
-      ))}
+        </Field>
+      )}
+    </>
+  );
+  return (
+    <div className="space-y-3">
+      {fields(languageOf(defaultLanguage))}
+      <OtherLanguagesToggle
+        others={others.map(({ code }) => code)}
+        filled={filled}
+        open={shown}
+        controls={othersId}
+        toggle={() => setOpen(!shown)}
+      />
+      <div id={othersId} hidden={!shown} className="space-y-4">
+        {others.map((other) => (
+          <fieldset key={other.code} className="space-y-3 rounded-xl border p-3">
+            <legend className="px-1 text-sm font-medium text-muted-foreground">
+              {m.languageNames[other.code]}
+            </legend>
+            {fields(other)}
+          </fieldset>
+        ))}
+      </div>
     </div>
   );
 }
 
-// The EU allergen checklist, shared by dishes and their options.
+// The EU allergen checklist, shared by dishes and their options: compact names in two or three
+// columns, with each allergen's description only on request.
 export function AllergenChecks({
   menu,
   codes,
@@ -116,30 +206,54 @@ export function AllergenChecks({
 }) {
   const language = useStaffLanguage();
   const m = menuMessages[language];
+  const [details, setDetails] = useState(false);
+  const listId = useId();
   return (
-    <div className="grid gap-2 sm:grid-cols-2">
-      {menu.allergens.map((option) => (
-        <label
-          key={option.code}
-          className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent"
-        >
-          <Checkbox
-            className="mt-0.5"
-            checked={codes.includes(option.code)}
-            onCheckedChange={(checked) =>
-              change(
-                checked ? [...codes, option.code] : codes.filter((code) => code !== option.code),
-              )
-            }
-          />
-          <span>
-            {allergenLabel(option, language)}
-            <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-              {m.allergenHints[option.code] ?? option.description}
+    <div className="space-y-2">
+      <Button
+        type="button"
+        variant="ghost"
+        className="-ml-3"
+        aria-expanded={details}
+        aria-controls={listId}
+        onClick={() => setDetails(!details)}
+      >
+        <Info aria-hidden="true" />
+        {m.allergenDetails}
+        <ChevronDown className={cn("transition-transform", details && "rotate-180")} />
+      </Button>
+      <div
+        id={listId}
+        className={cn("grid gap-2", details ? "sm:grid-cols-2" : "grid-cols-2 sm:grid-cols-3")}
+      >
+        {menu.allergens.map((option) => (
+          <label
+            key={option.code}
+            className={cn(
+              "flex min-h-11 min-w-0 cursor-pointer rounded-xl border text-sm transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent",
+              details ? "items-start gap-3 p-3" : "items-center gap-2 px-2.5 py-2",
+            )}
+          >
+            <Checkbox
+              className={cn(details && "mt-0.5")}
+              checked={codes.includes(option.code)}
+              onCheckedChange={(checked) =>
+                change(
+                  checked ? [...codes, option.code] : codes.filter((code) => code !== option.code),
+                )
+              }
+            />
+            <span className="min-w-0 wrap-break-word">
+              {allergenLabel(option, language)}
+              {details && (
+                <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                  {m.allergenHints[option.code] ?? option.description}
+                </span>
+              )}
             </span>
-          </span>
-        </label>
-      ))}
+          </label>
+        ))}
+      </div>
     </div>
   );
 }
@@ -170,12 +284,13 @@ export function Actions({
 
 export function CategoryForm({
   initial,
+  defaultLanguage,
   busy,
   error,
   cancel,
   save,
   feedback,
-}: FormProps & { initial?: Category }) {
+}: FormProps & { initial?: Category; defaultLanguage: Language }) {
   const m = menuMessages[useStaffLanguage()];
   const [validation, setValidation] = useState("");
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -184,7 +299,7 @@ export function CategoryForm({
     const names = namesFrom(new FormData(event.currentTarget));
     if (!Object.values(names).some(Boolean)) {
       setValidation(m.namesInvalid);
-      reveal(firstName(event.currentTarget));
+      reveal(firstName(event.currentTarget, defaultLanguage));
       return;
     }
     setValidation("");
@@ -194,7 +309,7 @@ export function CategoryForm({
     <form onSubmit={submit} className="space-y-5" aria-busy={busy}>
       <FieldDescription>{m.nameHint}</FieldDescription>
       <FieldSet disabled={busy} className="gap-5">
-        <NameFields initial={initial} error={error} />
+        <NameFields initial={initial} defaultLanguage={defaultLanguage} error={error} />
         <Errors error={error} />
         <Actions
           busy={busy}
@@ -256,7 +371,7 @@ export function ItemForm({
       reveal(field);
     }
     if (!Object.values(names).some(Boolean)) {
-      fail(m.namesInvalid, firstName(form));
+      fail(m.namesInvalid, firstName(form, menu.defaultLanguage));
       return;
     }
     if (priceCents === null) {
@@ -347,7 +462,12 @@ export function ItemForm({
             />
           </Field>
         </div>
-        <NameFields initial={initial} descriptions error={error} />
+        <NameFields
+          initial={initial}
+          descriptions
+          defaultLanguage={menu.defaultLanguage}
+          error={error}
+        />
         <fieldset className="space-y-3">
           <legend className="mb-3 font-medium">{m.allergens}</legend>
           <AllergenChecks

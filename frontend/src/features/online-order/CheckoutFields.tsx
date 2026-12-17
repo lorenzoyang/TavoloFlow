@@ -124,6 +124,11 @@ export function PaymentFields({
         : fee === "manual" || fee === "UNKNOWN"
           ? m.unpricedOffline
           : null;
+  // The footer says the amount is held until the restaurant accepts; the rest of the hold's terms
+  // follow the method here, for the online payment chosen (or the only one offered).
+  const holdRules = model.payment === "ONLINE" && (
+    <p className="text-sm text-muted-foreground">{m.holdRules(delivery)}</p>
+  );
   const testMode = data.payment.testMode && options.includes("ONLINE") && (
     <p className="text-sm text-muted-foreground">{m.testMode}</p>
   );
@@ -140,6 +145,7 @@ export function PaymentFields({
           {label(options[0])}
         </p>
         {reason && <p className="text-sm text-muted-foreground">{reason}</p>}
+        {holdRules}
         {testMode}
       </div>
     );
@@ -187,6 +193,7 @@ export function PaymentFields({
           {m.paymentMissing}
         </p>
       )}
+      {holdRules}
       {testMode}
     </fieldset>
   );
@@ -379,9 +386,17 @@ function DeliveryDetails({
           <p className="font-medium">{m.feeTitle}</p>
           <ul>
             {tiers.map((tier) => (
-              <li key={tier.maxMeters} className="flex items-baseline justify-between gap-3">
-                <span>{m.tierLine(formatKm(tier.maxMeters, language))}</span>
-                <span className="shrink-0 tabular-nums">{money(tier.feeCents)}</span>
+              <li key={tier.maxMeters}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span>{m.tierLine(formatKm(tier.maxMeters, language))}</span>
+                  <span className="shrink-0 tabular-nums">{money(tier.feeCents)}</span>
+                </div>
+                {/* The threshold applies to the dishes after the coupon, as the footer counts them. */}
+                {tier.feeCents > 0 && tier.freeDeliveryMinCents != null && (
+                  <p className="text-muted-foreground">
+                    {m.tierFreeFrom(formatMoney(tier.freeDeliveryMinCents, language))}
+                  </p>
+                )}
               </li>
             ))}
           </ul>

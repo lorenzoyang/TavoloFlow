@@ -120,24 +120,32 @@ export function QueueSyncStatus({
   );
 }
 
+// data-sound-prompt marks the page's own sound notices: while one shows, the online order banner
+// drops its line asking for the same tap.
 export function QueueDeviceNotices({ audio, wakeLock }: { audio: QueueSound; wakeLock: WakeLock }) {
   const c = staffMessages[useStaffLanguage()];
   return (
     <>
       {audio.soundBlocked && (
-        <Notice
-          tone="warning"
-          action={
-            <Button variant="outline" onClick={audio.unlockSound}>
-              <Volume2 />
-              {c.soundOn}
-            </Button>
-          }
-        >
-          {c.soundBlocked}
-        </Notice>
+        <div data-sound-prompt="">
+          <Notice
+            tone="warning"
+            action={
+              <Button variant="outline" onClick={audio.unlockSound}>
+                <Volume2 />
+                {c.soundOn}
+              </Button>
+            }
+          >
+            {c.soundBlocked}
+          </Notice>
+        </div>
       )}
-      {audio.soundUnsupported && <Notice tone="warning">{c.soundUnsupported}</Notice>}
+      {audio.soundUnsupported && (
+        <div data-sound-prompt="">
+          <Notice tone="warning">{c.soundUnsupported}</Notice>
+        </div>
+      )}
       {wakeLock.failed && <Notice tone="warning">{c.wakeLockFailed}</Notice>}
     </>
   );

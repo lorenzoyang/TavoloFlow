@@ -11,7 +11,7 @@ const account = (role: NavAccount["role"], dineIn: boolean, online: boolean): Na
   services: { dineIn, online },
 });
 
-const ownerExtras = ["/staff/pass", "/staff/history", "/staff/settings", "/staff/subscription"];
+const ownerExtras = ["/staff/history", "/staff/settings", "/staff/subscription"];
 
 test("dine-in restaurants keep today's tabs and home entries", () => {
   assert.deepEqual(staffNavRoutes(account("OWNER", true, false)), [
@@ -31,6 +31,7 @@ test("dine-in restaurants keep today's tabs and home entries", () => {
   assert.deepEqual(staffManagementRoutes(account("STAFF", true, false)), ["/staff/tables"]);
   assert.deepEqual(staffManagementRoutes(account("OWNER", true, false)), [
     "/staff/tables",
+    "/staff/pass",
     ...ownerExtras,
   ]);
 });
@@ -59,11 +60,12 @@ test("with dine-in and online ordering, Online takes the last tab and the menu m
     "/staff/menu",
     "/staff/tables",
     "/staff/online-settings",
+    "/staff/pass",
     ...ownerExtras,
   ]);
 });
 
-test("online-only restaurants have room for both the menu and Online, last", () => {
+test("online-only restaurants have no pass and keep both the menu and Online, last", () => {
   assert.deepEqual(staffNavRoutes(account("OWNER", false, true)), [
     "/staff",
     "/staff/kitchen",
@@ -74,7 +76,6 @@ test("online-only restaurants have room for both the menu and Online, last", () 
   assert.deepEqual(staffNavRoutes(account("STAFF", false, true)), [
     "/staff",
     "/staff/kitchen",
-    "/staff/pass",
     "/staff/menu",
     "/staff/online",
   ]);
@@ -87,7 +88,7 @@ test("online-only restaurants have room for both the menu and Online, last", () 
   ]);
 });
 
-test("no combination shows more than five tabs or lists a tab again on the home page", () => {
+test("no combination shows more than five tabs, lists a tab again or has a pass without dine-in", () => {
   for (const role of ["OWNER", "STAFF"] as const)
     for (const [dineIn, online] of [
       [true, false],
@@ -95,8 +96,11 @@ test("no combination shows more than five tabs or lists a tab again on the home 
       [false, true],
     ]) {
       const tabs = staffNavRoutes(account(role, dineIn, online));
+      const entries = staffManagementRoutes(account(role, dineIn, online));
       assert.ok(tabs.length <= 5);
-      for (const entry of staffManagementRoutes(account(role, dineIn, online)))
+      for (const entry of entries)
         assert.ok(!tabs.includes(entry), `${entry} is both a tab and a home entry`);
+      // Pass exists only with QR dine-in: without it, handing over an online order is its checkout.
+      assert.equal([...tabs, ...entries].includes("/staff/pass"), dineIn);
     }
 });

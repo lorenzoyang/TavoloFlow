@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using TavoloFlow.Api.Billing;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Dining;
@@ -897,6 +898,7 @@ public sealed class OrderTests(PostgreSqlFixture database) : IClassFixture<Postg
                         host.Clock,
                         NullLogger<SubscriptionService>.Instance
                     ),
+                    Options.Create(new Online.GeoapifyOptions()),
                     host.Clock
                 ).SetStatusAsync(s.Guest.RestaurantId, "SUSPENDED", Guid.NewGuid(), default);
             else

@@ -11,7 +11,6 @@ import { useDocumentTheme } from "@/lib/useDocumentTheme";
 import { useHistorySheet } from "@/lib/useHistorySheet";
 import { useMediaQuery, WIDE_SCREEN } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
-import { pickupMessages } from "@/features/online/pickup-messages";
 import { orderMessages } from "@/features/orders/messages";
 import { GuestFallback } from "@/features/public-menu/GuestFallback";
 import { messages as menuMessages } from "@/features/public-menu/messages";
@@ -201,9 +200,7 @@ function MenuContent({
               // Text only: the header keeps the restaurant's phone right above it.
               <Notice tone="warning">{closed}</Notice>
             ) : (
-              <p className="text-sm leading-6 text-muted-foreground">
-                {data.pickupTimes?.length ? pickupMessages[language].menuHint : m.open}
-              </p>
+              <p className="text-sm leading-6 text-muted-foreground">{m.open}</p>
             )}
             {error && (
               <Notice
@@ -250,6 +247,8 @@ function MenuContent({
                 language={language}
                 open={cartSheet.show}
                 note={closed ? m.cartBarClosed : undefined}
+                // Back from Stripe without paying: the order waits for its payment, not a lookup.
+                label={cart.unpaid ? m.cartBarUnpaid : undefined}
               />
             )}
             <Sheet

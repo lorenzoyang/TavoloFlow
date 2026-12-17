@@ -7,9 +7,9 @@ It was built in steps on `feature/online-ordering`; the design and the steps are
 the per-restaurant services and link, the restaurant's online settings, the data model of online
 requests, the customer APIs (menu, submission, recovery and status), the customer pages, and the staff
 side: the pending banner and ringing, the online orders page, acceptance and rejection, and how
-accepted online orders appear in the kitchen, pass, bills and history, plus lock-screen push of new
-orders to staff devices and optional online payment by card hold through the restaurant's own Stripe
-account.
+accepted online orders appear in the kitchen, the pass (with QR dine-in), bills and history, plus
+lock-screen push of new orders to staff devices and optional online payment by card hold through the
+restaurant's own Stripe account.
 
 ## Services and link
 
@@ -31,8 +31,7 @@ render a "service not offered" state.
 | `PUT /api/owner/online/hours`    | OWNER        | `{ slots: [{ weekday, opensMinute, closesMinute }] }` → settings |
 | `PATCH /api/owner/online/phone`  | OWNER        | `{ publicPhone }`, blank clears → settings                       |
 | `PUT /api/owner/online/pickup`   | OWNER        | `{ minNoticeMinutes, maxDaysAhead? }` → settings |
-| `PUT /api/owner/online/delivery` | OWNER        | `{ enabled, noteZh, noteIt, noteEn, minOrderCents, originLat, originLng, tiers: [{ maxMeters, feeCents, freeDeliveryMinCents? }] }` → settings |
-| `PUT /api/owner/online/payment`  | OWNER        | `{ mode, prepayScheduledPickup }` → settings                     |
+| `PUT /api/owner/online/delivery` | OWNER        | `{ enabled, noteZh, noteIt, noteEn, minOrderCents, tiers: [{ maxMeters, feeCents, freeDeliveryMinCents? }] }` → settings |
 | `POST /api/owner/online/coupons` | OWNER        | `{ code, percentOff, validUntil }` → settings                    |
 | `DELETE /api/owner/online/coupons/{id}` | OWNER | → settings (also when already gone)                              |
 
@@ -48,8 +47,9 @@ Each band is `{ maxMeters, feeCents, freeDeliveryMinCents }`, nearest first, and
 is set while a slot accepts orders. Times are UTC. Delivery never changes `status`: pickup stays
 possible whether or not the restaurant delivers. `deliveryAutoQuote` here only says whether the server
 has a Geoapify key (`IDeliveryRouting.Enabled`), so the delivery card can describe automatic or manual
-fees before the owner saves the location and bands; while delivery is on, which needs both, it matches
-the bootstrap's flag.
+fees before the platform sets the location and the owner saves the bands; while delivery is on, which
+needs both, it matches the bootstrap's flag. The settings also carry the location and the payment mode
+the platform set, for display only.
 
 The read is one Repeatable Read snapshot. Every write owns a transaction, takes restaurant UPDATE
 (so a later submission holding restaurant SHARE sees the old or the new settings, never half), rejects
@@ -93,7 +93,10 @@ flat list for earlier pages. Both fields are null when scheduling is off. When s
 ordering is closed or no time qualifies, the lists are empty. Times fall on local quarter hours
 before each slot's exclusive end, meet the minimum notice and allow at least 10 minutes of
 preparation in the same slot. The calendar skips nonexistent wall times and uses the first
-occurrence of repeated times.
+occurrence of repeated times. Checkout's time selector shows a slot whole up to twelve times;
+a longer one shows its first eight and "More times (until 22:15)", which reveals the rest and moves
+the focus to the first time it revealed, and a slot whose chosen time lies further on stays whole
+(`shownPickupTimes`).
 
 A pickup submission can set `requestedPickupAt` to one of these times. The server validates it
 against the current range, hours and notice after checking for a duplicate. A stale or disabled option returns
@@ -149,30 +152,30 @@ together, under restaurant UPDATE like the other settings; `enabled` is required
 the fee. The minimum applies to delivery only and compares what the restaurant receives for the
 dishes: their total after the coupon, excluding the fee (`OnlineDelivery.DiscountedItemsCents`).
 
-Fees go by road distance from the restaurant. The owner pastes the restaurant's coordinates as Google
-Maps copies them after a right click on a computer and a click on the numbers: decimal degrees with a
+Fees go by road distance from the restaurant. The platform administrator pastes the restaurant's
+coordinates on the restaurant page (`PATCH /api/platform/restaurants/{id}/delivery-origin`, see
+[accounts and platform](accounts-platform.md#settings-set-by-the-platform)) as Google Maps copies them after a right click on a computer and a click on the numbers: decimal degrees with a
 point, latitude first, a comma, then the longitude (`43.88015, 11.09612`, Google's own example being
 `41.40338, 2.17403`; `41,40338, 2,17403` is refused). The hint recommends a computer and only
 mentions that a long press on a phone shows them but makes them awkward to copy, because the phone
-apps show a dropped pin's coordinates only briefly; the platform administrator usually sets this up
-when creating the restaurant. Share links hold no coordinates. The placeholder reads "e.g. …" so an
-empty field never looks filled, and the page links to that point so the owner can check the pin
-(`parseOrigin`, `originMapsUrl`). They are stored in `delivery_origin_lat`/`delivery_origin_lng`
+apps show a dropped pin's coordinates only briefly. Share links hold no coordinates. The placeholder
+reads "e.g. …" so an empty field never looks filled, and both the platform page and the owner's
+delivery card link to that point to check the pin (`parseOrigin`, `originMapsUrl`). They are stored in `delivery_origin_lat`/`delivery_origin_lng`
 (`numeric(8,6)`/`numeric(9,6)`, rounded to six decimals, both or neither, in range:
-`ck_restaurant_delivery_origin`) and never leave staff pages. The fee bands live in `delivery_tiers`
+`ck_restaurant_delivery_origin`) and never leave staff and platform pages. The fee bands live in `delivery_tiers`
 (`(restaurant_id, max_meters)` key, `max_meters` 1–30,000, `fee_cents` from 0 for free,
 `free_delivery_min_cents` optional with the same positive whole-cent range as the minimum order,
 `ON DELETE CASCADE`): at most five at distinct distances, sent in any order and returned nearest
 first; the farthest is the delivery limit. The page edits them in kilometres with one decimal.
-The write sends `tiers` (required, empty for none) and both coordinates or neither, and replaces the
-bands whole like the week of hours. Turning delivery on needs the coordinates and at least one band:
-the request carries the switch and its setup together, so a contradiction is `VALIDATION_FAILED`, and
+The owner's write sends `tiers` (required, empty for none) and replaces the bands whole like the week
+of hours; it never changes the coordinates. Turning delivery on needs stored coordinates, checked
+under the restaurant UPDATE lock, and at least one band, otherwise `VALIDATION_FAILED`;
 `ck_restaurant_delivery_ready` keeps the coordinates in the database while delivery is on (bands, in
-another table, are the write's check). The `DeliveryTiers` migration turned delivery off for every
+another table, are the write's check), so the platform cannot clear them while delivery is on. The `DeliveryTiers` migration turned delivery off for every
 restaurant, none of which had coordinates or bands. The switch turns the whole card on, so it comes
 first, under the title, whose badge shows the saved state (on or off) whatever the unsaved switch
 says; below the switch, a changed but unsaved value says it applies once saved. Then come the
-coordinates, bands, minimum, free-delivery thresholds and notes. Each band can waive its base fee when
+location line (the stored point with a link to check it, or a request to contact the platform), bands, minimum, free-delivery thresholds and notes. Each band can waive its base fee when
 the food subtotal after coupons reaches its `freeDeliveryMinCents`. Checkout still requires the
 restaurant-wide delivery minimum. The owner can apply a threshold to several bands in one edit or
 set different thresholds for different bands. Matching thresholds appear together with an Edit
@@ -183,7 +186,9 @@ changes together with the rest of the delivery settings. While the card has chan
 discard buttons stay in view within the card, above the staff tabs on phones. The same action area
 shows the save result. New bands start with an empty threshold. The intro describes automatic fees
 when `deliveryAutoQuote` is true, otherwise bands picked on acceptance. Turning the switch on without
-the coordinates or a band fails the save check, which scrolls to the missing field.
+a stored location or a band fails the save check, which scrolls to the location line or the add-band
+button. With `ONLINE_ONLY`, delivery on and no automatic quotes, the card warns that customers cannot
+place delivery orders and that the platform changes the payment mode (`paymentDeliveryWarning`).
 
 Owner editor screenshots are available in [English](../images/free-delivery-settings-en.webp),
 [Italian](../images/free-delivery-settings-it.webp) and [Chinese](../images/free-delivery-settings-zh.webp).
@@ -286,26 +291,28 @@ connection while payments are pending ([pending payments](accounts-platform.md#p
 Step 15 added the privacy text and the guides, and its last part, a full test-mode run on the real
 domain with a demo restaurant, passed after the release (2026-12-12). No restaurant connects a live key
 before the open points of design §17.11 (accounting, privacy review) are answered.
-Until a restaurant chooses otherwise every restaurant stays `OFFLINE_ONLY`. The platform connects the restaurant's own Stripe account
-([accounts and platform](accounts-platform.md#stripe-connection)); the OWNER then chooses how
-customers pay for online orders.
+Every restaurant stays `OFFLINE_ONLY` until the platform chooses otherwise. The platform connects the restaurant's own Stripe account
+([accounts and platform](accounts-platform.md#stripe-connection)); the platform then chooses how
+customers pay for online orders, at the owner's request.
 
 | Rule           | Contract                                                                                                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Modes          | `OFFLINE_ONLY` (default, every existing restaurant), `ONLINE_ONLY` or `EITHER` (`restaurants.payment_mode`, `ck_restaurant_payment_mode`)                                  |
 | Prepay switch  | `prepayScheduledPickup` (default true): with `EITHER`, scheduled pickups must be paid online; stored as sent and ignored by the other modes                                |
 | Stripe needed  | `ONLINE_ONLY` or `EITHER` without a `stripe_accounts` row returns `STRIPE_NOT_CONNECTED` (409); disconnecting resets the mode to `OFFLINE_ONLY` in the same transaction |
-| Write          | A settings write: restaurant UPDATE, `ONLINE_NOT_OFFERED`, `VALIDATION_FAILED` for another mode or a missing field, the fresh settings and no pending marker             |
+| Write          | A platform write (`PUT /api/platform/restaurants/{id}/payment`): restaurant UPDATE, `RESTAURANT_NOT_FOUND`, `ONLINE_NOT_OFFERED` (409), `VALIDATION_FAILED` for another mode or a missing field, the actor logged, the restaurant summary and the `payment` management pending marker |
 | Later requests | A change applies to later submissions only; submitted requests keep the payment method they were submitted with                                                       |
 
-The OWNER's "Payment" card comes after delivery, because its warning depends on it. It offers the
-three modes as radio choices, each with one line on what customers do, and the prepay switch only
-under `EITHER`. Without a connection it says the platform must connect Stripe first and disables the
-online choices; in test mode a badge beside the title and a notice say only test cards work. With
-`ONLINE_ONLY`, delivery on and no automatic quotes (`paymentDeliveryWarning`: no Geoapify key, or no
-coordinates or bands), it warns that delivery orders could not be placed, because an online payment
-holds exactly what acceptance charges and an unpriced delivery can only be paid in person. STAFF read
-the same settings but do not see the card.
+The platform sets it in the restaurant page's Online payment section, below the connection and only
+while online ordering is on: the three modes as radio choices, each with one line on what customers
+do, and the prepay switch only under `EITHER`. Without a connection the online choices are disabled.
+Saving opens the management confirmation, which names the new mode and says it applies to later
+orders only. With `ONLINE_ONLY`, delivery on and no automatic quotes (`paymentDeliveryWarning` over the
+detail's `delivery { enabled, autoQuote }`: no Geoapify key, or no coordinates or bands), the form
+warns that delivery orders could not be placed, because an online payment holds exactly what
+acceptance charges and an unpriced delivery can only be paid in person; the owner's delivery card
+repeats the warning. Store pages only show the result: the status card's "Customers pay" line, for
+OWNER and STAFF, with the prepay rule under `EITHER` and, in test mode, that only test cards work.
 
 ## Online payment
 
@@ -332,9 +339,11 @@ both (a prepaid reservation, or an unpriced delivery). Before a delivery fee is 
 still counts as payable online, since the button asks for the fee first. No method left is the
 `onlinePaymentNeedsFee` reason above the button: complete the address and calculate again (`UNKNOWN`) or
 delivery cannot be ordered (the restaurant confirms fees), both with "Switch to pickup" and the phone.
-Online shows the hold terms right above the button, which reads "Pay X €": the amount is held now and
-charged only when the restaurant accepts, a rejection or no answer within ten minutes releases it, and
-an accepted order not collected is not refunded. Test mode adds "Test mode: no real charge".
+Online says right above the button, which reads "Pay X €", that the amount is held now and charged
+only if the restaurant accepts. The rest of the hold's terms sit under the payment choice while online
+is the method: if the restaurant does not accept (a rejection, or no answer within ten minutes), the hold
+is released; once accepted, an order not collected (for a delivery, refused or with nobody to receive
+it) is not refunded. Test mode adds "Test mode: no real charge".
 
 **Submission.** The body adds `paymentMethod` (`OFFLINE` or `ONLINE`; left out means `OFFLINE`, so pages
 loaded before online payment still order where offline is allowed) and `language` (`zh`, `it` or `en`,
@@ -410,8 +419,8 @@ otherwise) signs connections that have no stored secret: locally no webhook is c
 `stripe listen` forwards events with its own secret.
 
 **Back on the menu.** Cancelling on Stripe returns to `/r/{slug}`. The tab kept the cart and its
-intent, so the GET recovery finds the request `AWAITING` and the cart (also the top of the phone menu)
-offers "Continue paying X €" (the payment check, then the page) and "Change order", which frees the
+intent, so the GET recovery finds the request `AWAITING`: the phone cart bar reads "Awaiting payment"
+with the amount, and the cart (also the top of the phone menu) offers "Continue paying X €" (the payment check, then the page) and "Change order", which frees the
 intent and keeps the dishes; the unpaid request lapses on its own, and a payment still made on its
 page counts. `AUTHORIZED` clears the cart without leaving the menu, `LAPSED` frees the intent and says
 the order never reached the restaurant. Both ways of freeing the intent refill checkout from it
@@ -918,8 +927,8 @@ what is still missing. A `DELIVERY_MIN_ORDER` refusal frees the intent, says the
 minimum and rereads the menu.
 
 The delivery details under the address (`DeliveryDetails`) show, without automatic quotes, the price
-list ("within 3 km € 2.00", free bands as "free", and "no delivery beyond" the farthest band,
-`formatKm`) and a line saying the restaurant confirms the fee from the road distance, which the status
+list ("within 3 km € 2.00", free bands as "free", a band with a free-delivery threshold followed by
+"free delivery from € 40.00", and "no delivery beyond" the farthest band, `formatKm`) and a line saying the restaurant confirms the fee from the road distance, which the status
 page shows after acceptance; then the restaurant's note in the customer's language (falling back to
 the default language, then Italian, Chinese and English; `deliveryNote` in `state.ts`); and, whenever
 automatic quotes apply or a quote is shown, "Powered by Geoapify · © OpenStreetMap contributors",
@@ -1004,11 +1013,16 @@ accepted the fee appears above the total
 the card is held (`paymentLine`), so the customer can tell which step the money is at: the held amount
 while the restaurant decides; for an order that did not go ahead, "the hold is released automatically"
 until the settlement has released it, then "the hold was released, the bank may take a few days";
-"Paid online X €" once accepted and captured; and after a closure with a refund, or a capture whose
-order was never created, "will be refunded" and then "refunded, usually within 5–10 business days",
+"Paid online X €" once accepted and captured, followed, while the open bill is below the payment
+because the restaurant cancelled dishes, by what closing will refund ("refunded when the restaurant
+closes the order", naming the difference, or "in full" when every dish is cancelled); and after a
+closure with a refund, or a capture whose order was never created, "will be refunded" and then "refunded, usually within 5–10 business days",
 naming the cancelled dishes' amount or the whole payment. A closure with nothing to refund keeps "Paid
 online". The status response's `payment` carries `released`, `refundCents` and `refunded` for this, and
-the page keeps polling an ended order while a release or refund is still pending (`paymentSettling`). When the order did not go ahead (expired, rejected, all cancelled) the phone moves from the header
+the page keeps polling an ended order while a release or refund is still pending (`paymentSettling`).
+An order paid to the restaurant has the same line once accepted, while its bill is open and above zero:
+"Pay at pickup X €" or "Pay on delivery X €" with the bill amount (`amountDue`), without naming cash or
+card, since restaurants take both. When the order did not go ahead (expired, rejected, all cancelled) the phone moves from the header
 into the status card. Customers cannot cancel; the page says to call instead.
 
 The privacy page opens with a few plain lines "in short" (only for this order, no analytics or
@@ -1146,27 +1160,34 @@ gets `ONLINE_REQUEST_CHANGED`, and the pending list itself shows whether a lost 
 With online ordering on, `StaffLayout` mounts `OnlinePendingBanner` for signed-in staff. It polls
 `GET /api/staff/online/pending` every 10 seconds while the page is visible and online (store key
 `["online-pending", restaurantId, userId]`, shared with the online orders page) and, while requests
-wait, shows one sticky line above every staff page: "N online orders to accept · View", or a warning
-once the 20-request cap stops customers. Paid requests are counted in a `success` pill beside the line
+wait, shows one sticky line above every staff page: "N to accept · View" ("N 单待接"), or a warning
+once the 20-request cap stops customers ("N to accept: customers can't order"). The text wraps instead
+of being cut, so no language loses its key word at 360px. Paid requests are counted in a `success` pill beside the line
 ("2 paid"), because green text on the saffron bar lacks contrast. On the online orders page itself it drops "View". It rings `onlineRing` (low-high pairs, unlike the kitchen's
 rising pair and the pass's three beeps), or `onlineRingTwice` (the same ring twice) while any waiting request is paid, every 3 seconds while the newest list is under 30 seconds old,
 has someone waiting and the shared `syncIsFresh` rule passes (no failed read, visible and online,
 and refreshed since resume). A failed, stale or paused view stops the ringing; cached counts remain
 visible without a separate unsynchronized state. There is no mute or device switch: `useAlertSound(null, …)` is always on, and the kitchen's sound switch does not
 touch it. The banner stays mounted at zero, so the first tap anywhere unlocks the browser's audio;
-until then it says "tap the page to turn on the ringing".
+until then it says "tap the page to turn on the ringing". The kitchen and pass pages show their own
+sound notice when audio is blocked or unsupported (marked `data-sound-prompt`), and the banner hides
+its tap line while such a notice is on the page (`:root:has([data-sound-prompt])`), so a screen asks
+for one tap only once. With the kitchen or pass sound switched off on the device their notice is absent
+and the banner's line returns, because the online ringing cannot be muted.
 
 ### Online orders page
 
-`/staff/online` (the last tab, so without a back link) lists the pending requests, each with its
-number, fulfillment badge, name and phone, for delivery the address with the doorbell notes as text,
-then "Call" and, for delivery, "Route" side by side (`ContactActions`, outlined in the restaurant's
-primary colour): the route is the driving route from the restaurant's coordinates (`routeUrl`, the
-customer's own text as destination, so Google Maps shows the road distance that decides the band) or,
-without coordinates, "Open in Maps", a plain search (`mapsUrl`); then waited and remaining time on the
-server's clock
-(`requestTimes`, red under three minutes), the lines with options and remarks, and the subtotal; with a
-coupon, its line and discount, and for pickup the amount to collect. One tap on 10, 20, 30 or 45
+`/staff/online` (the last tab, so without a back link) lists the pending requests. Each card starts
+with its number, fulfillment and paid badges, and the waited and remaining time on the server's clock
+(`requestTimes`, red under three minutes); then the name and phone as text, with a 44px call icon
+button beside them (`CallIcon`, outlined in the restaurant's primary colour, labelled "Call
++39 …" for screen readers); a reservation's requested time; the lines with options and remarks, and
+the subtotal; with a coupon, its line and discount, and for pickup the amount to collect. A delivery
+then shows the address with the doorbell notes as text and a route icon button beside it (`RouteIcon`):
+the driving route from the restaurant's coordinates (`routeUrl`, the customer's own text as
+destination, so Google Maps shows the road distance that decides the band) or, without coordinates, a
+plain search (`mapsUrl`, labelled "Open in Maps"), right above the band choice it decides. The line
+that says how to accept carries a small outlined red "Reject" button on its right. One tap on 10, 20, 30 or 45
 minutes accepts an immediate pickup. A reservation shows the requested date and time and offers only
 the preparation times that still fit. A quoted delivery shows "delivery fee X · about Y km · quoted to the
 customer", with no band to pick and its times enabled at once. Any other delivery first takes a band,
@@ -1187,7 +1208,8 @@ pending, active, kitchen, pass and bills views, and an unknown result says to ch
 Below, the In progress list shows each accepted order's number, name, estimated or agreed time, the
 amount to collect (with the delivery fee it includes, while it counts, and a "coupon taken off" line)
 or "Paid online X €",
-phone, delivery address, the same call and map buttons (a plain search)
+phone, delivery address, "Call" and "Open in Maps" as labelled buttons side by side (`ContactActions`,
+a plain search, also used by the bills page)
 and progress (cooking, ready or all cancelled): the only place STAFF see an accepted customer's
 phone and address, and what a rider collects, since the kitchen and pass never show them and STAFF have
 no bills page. Before preparation, a reservation shows its kitchen start time. The card offers a
@@ -1328,14 +1350,20 @@ with a foreign SIM can call the restaurant.
 `/staff/online-settings` (from 首页, with a back link) shows the status, the full online link with copy
 and open actions, and its QR PNG, generated in the browser with the table QR options and the same
 `VITE_PUBLIC_BASE_URL` origin rule (`publicMenuUrl` accepts `/r/{slug}`). STAFF and OWNER pause or
-resume; OWNER also edits the phone, the week, scheduled pickup, delivery (the switch, coordinates, bands, minimum,
-free-delivery thresholds and three note fields), the payment mode and coupons (a list with the percentage, last day or
+resume; OWNER also edits the phone, the week, scheduled pickup, delivery (the switch, bands, minimum,
+free-delivery thresholds and three note fields; the location is read-only) and coupons (a list with the percentage, last day or
 an expired badge, a delete button behind `ConfirmDialog`, and a create form with code, percentage and
 an optional date input). A partial date is refused with a translated field message; only a genuinely
 empty control means no expiry. Submission reads the date control's current value and `validity.badInput`
 again, because partial native date edits can leave the value empty without firing React's `onChange`.
-A missing phone or week is explained in one warning. Each card shows its own saved or failed result
-beside the button that sent it; editing the card again clears a saved result (a failure stays until
+A missing phone or week is explained in one warning. The status card also says how customers pay, for both
+roles, and tells OWNER that the platform sets it. OWNER's page starts with a row of jump buttons
+(hours, scheduled pickup, delivery, coupons) that scroll to a card and focus it without adding
+a history entry; STAFF, with two cards, have none. The hours and delivery cards show a summary until
+their edit button opens the form: consecutive days with the same slots share a line (`hourRuns`), and
+delivery lists its bands with their free-delivery thresholds and the minimum order. A save or Cancel
+(which discards the draft) folds the form again and returns focus to the edit button. Each card shows
+its own saved or failed result beside the button that sent it; editing the card again clears a saved result (a failure stays until
 the next attempt), so "saved" never stands beside unsaved changes. The page top keeps only read
 errors.
 Time inputs cannot hold 24:00, so 00:00 as a closing time means midnight; the status card writes a
@@ -1473,7 +1501,7 @@ discarded.
   during a delayed checkout read and verify that the cart is editable. Leave during an unresolved
   submission and verify that the original request remains available to recover. Staff side at 360px in zh,
   it and en: the banner and its tap hint on every staff page, the ringing continuing with the kitchen
-  sound off, the five tabs with Online last (and the menu on 首页 with dine-in on), the call and route
+  sound off, the tabs with Online last (and the menu on 首页 with dine-in on), the call and route
   buttons and the band cells, accept and reject (with the dialog), a lost accept response, the kitchen, pass, bills and
   history labels with a 30-character name, checkout of a pickup order, and closing one as not
   collected with the history filter.

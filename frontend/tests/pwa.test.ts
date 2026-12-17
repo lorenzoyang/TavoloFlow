@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { installDevice } from "../src/features/accounts/state.ts";
 import { readStaffLanguage } from "../src/lib/staff-language.ts";
 
 type Icon = { src: string; sizes: string; purpose?: string };
@@ -373,4 +374,21 @@ test("the platform install and consolidated push both land on the platform resta
   assert.equal(cold.shown[0].title, "Subscription reminders");
   await cold.click({ close() {} });
   assert.deepEqual(cold.opened, ["https://app.example.com/platform/restaurants"]);
+});
+
+test("home shows the installation steps for this device", () => {
+  const iphone =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+  // iPadOS asks for desktop sites by default, so the iPad reads as a Mac with a touch screen.
+  const ipad =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
+  const android =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+  const windows =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  assert.equal(installDevice(iphone, 5), "apple");
+  assert.equal(installDevice(ipad, 5), "apple");
+  assert.equal(installDevice(ipad, 0), "desktop");
+  assert.equal(installDevice(android, 5), "android");
+  assert.equal(installDevice(windows, 10), "desktop");
 });

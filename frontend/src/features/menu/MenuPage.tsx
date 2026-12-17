@@ -8,7 +8,6 @@ import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import { isSameAccount, refreshAfterWrite } from "@/features/accounts/queries";
@@ -25,16 +24,14 @@ import {
   menuQuery,
   reorderCategories,
   reorderOptionGroups,
-  setDefaultLanguage,
   setItemAvailability,
   setOptionAvailability,
   uploadItemImage,
-  type Menu,
 } from "./api";
 import { displayName } from "@/lib/language";
 import { ItemImageSection } from "./ItemImage";
 import { CategoryOrder } from "./CategoryOrder";
-import { languages, menuMessages } from "./messages";
+import { menuMessages } from "./messages";
 import { OptionGroups } from "./OptionGroups";
 import { MenuDishList } from "./MenuDishList";
 import { MenuEditorSheet, type MenuEditor } from "./MenuEditorSheet";
@@ -53,7 +50,7 @@ function MenuContent({ account }: { account: CurrentAccount }) {
   const [tab, setTab] = useState<"dishes" | "options">("dishes");
   const [editor, setEditor] = useState<MenuEditor | null>(null);
   const [notice, setNotice] = useState("");
-  // The control (a dish, an option group, "categories" or "language") whose write ran outside an
+  // The control (a dish, an option group or "categories") whose write ran outside an
   // editor: its result shows beside it, since it may be far down the page.
   const [inline, setInline] = useState<string | null>(null);
   // Each mutation runs one request built by the menu API functions.
@@ -351,22 +348,6 @@ function MenuContent({ account }: { account: CurrentAccount }) {
               }
               inlineResult={inlineResult}
             />
-            <section
-              aria-labelledby="menu-settings"
-              className="rounded-2xl border bg-card p-4 shadow-xs"
-            >
-              <h2 id="menu-settings" className="mb-3 font-semibold">
-                {m.settings}
-              </h2>
-              <DefaultLanguage
-                key={menu.defaultLanguage}
-                menu={menu}
-                owner={owner}
-                busy={busy || editing}
-                save={(language) => writeInline("language", () => setDefaultLanguage(language))}
-              />
-              {inlineResult("language")}
-            </section>
           </TabsContent>
         </Tabs>
       )}
@@ -404,53 +385,6 @@ function MenuContent({ account }: { account: CurrentAccount }) {
         {feedback}
       </ConfirmDialog>
     </div>
-  );
-}
-
-function DefaultLanguage({
-  menu,
-  owner,
-  busy,
-  save,
-}: {
-  menu: Menu;
-  owner: boolean;
-  busy: boolean;
-  save: (language: string) => void;
-}) {
-  const m = menuMessages[useStaffLanguage()];
-  return (
-    <form
-      className="flex flex-wrap items-end gap-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!busy) save(String(new FormData(event.currentTarget).get("defaultLanguage")));
-      }}
-    >
-      <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
-        <label htmlFor="defaultLanguage" className="text-sm font-medium">
-          {m.defaultLanguage}
-        </label>
-        <p className="mt-1 text-xs leading-5 text-muted-foreground">{m.defaultHint}</p>
-      </div>
-      <NativeSelect
-        id="defaultLanguage"
-        name="defaultLanguage"
-        defaultValue={menu.defaultLanguage}
-        disabled={!owner || busy}
-      >
-        {languages.map(({ code }) => (
-          <NativeSelectOption value={code} key={code}>
-            {m.languageNames[code]}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-      {owner && (
-        <Button type="submit" variant="outline" disabled={busy}>
-          {m.setDefault}
-        </Button>
-      )}
-    </form>
   );
 }
 

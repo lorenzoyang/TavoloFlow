@@ -11,7 +11,6 @@ import type {
   DeliverySettings,
   OnlineCoupon,
   OnlineHour,
-  PaymentMode,
   PaymentSettings,
   RejectReason,
   ReservationCancelReason,
@@ -67,18 +66,6 @@ export const savePickup = (
     "/api/owner/online/pickup",
     "PUT",
     { minNoticeMinutes, maxDaysAhead },
-    signal,
-  );
-// The server stores the switch as sent; only EITHER uses it.
-export const savePayment = (
-  mode: PaymentMode,
-  prepayScheduledPickup: boolean,
-  signal?: AbortSignal,
-) =>
-  write<OnlineSettings>(
-    "/api/owner/online/payment",
-    "PUT",
-    { mode, prepayScheduledPickup },
     signal,
   );
 export const savePublicPhone = (publicPhone: string | null, signal?: AbortSignal) =>

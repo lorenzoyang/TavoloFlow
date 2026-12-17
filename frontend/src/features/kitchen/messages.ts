@@ -16,12 +16,12 @@ const zh = {
   estimated: (time: string) => `预计 ${time}`,
   allCancelled: "全部已取消",
   processed: "已处理",
-  readyAt: (time: string) => `出餐：${time}`,
-  cancelledAt: (time: string) => `取消：${time} · 不计入应收`,
+  // The state of a done line with its time, to the minute.
+  readyAt: (time: string) => `已出餐 ${time}`,
+  cancelledAt: (time: string) => `已取消 ${time}`,
   ready: "出餐完成",
   moreActions: (name: string) => `${name}的更多操作`,
   cancelItem: "取消菜品",
-  amounts: (total: string, payable: string) => `原订单金额：${total} · 应收：${payable}`,
   processedAt: (time: string) => `处理完毕：${time}`,
   pendingTotal: (count: number | string) => `全店待处理 ${count} 笔`,
   syncing: "正在同步订单。",
@@ -57,8 +57,8 @@ const zh = {
   screenArrivals: (added: number) => `本屏有 ${added} 道新菜。`,
   loadMore: "加载更多订单",
   cancelTitle: (table: string) => `确认取消菜品 · ${table}`,
-  cancelHint: (dish: string, amount: string) =>
-    `取消「${dish}」后，${amount} 将不计入应收。请先与厨房确认不再制作。`,
+  cancelHint: (dish: string) =>
+    `取消「${dish}」后不能撤销，这道菜会从账单中去掉。请先确认厨房不再制作。`,
   confirmCancel: "确认取消菜品",
   changed: (status: string) => `菜品已变为「${status}」，本次取消确认已失效。`,
   unknownStatus: "未知",
@@ -77,7 +77,7 @@ const zh = {
   recoveryUnknown: "结果仍待确认，请恢复连接后核对原订单。",
   arrivals: (pending: number) => `收到新订单；当前待处理 ${pending} 笔。`,
   done: (label: string, kind: "ready" | "cancel") =>
-    `${label}：${kind === "ready" ? "菜品已出餐。" : "菜品已取消，账单金额已更新。"}`,
+    `${label}：${kind === "ready" ? "菜品已出餐。" : "菜品已取消。"}`,
   writeUnknown: "操作结果待确认。请核对原订单，系统不会自动重新提交。",
 };
 
@@ -96,12 +96,11 @@ export const kitchenMessages: Record<Language, typeof zh> = {
     estimated: (time) => `Previsto ${time}`,
     allCancelled: "Tutto annullato",
     processed: "Evaso",
-    readyAt: (time) => `Pronto: ${time}`,
-    cancelledAt: (time) => `Annullato: ${time} · escluso dal conto`,
+    readyAt: (time) => `Pronto ${time}`,
+    cancelledAt: (time) => `Annullato ${time}`,
     ready: "Pronto",
     moreActions: (name) => `Altre azioni: ${name}`,
     cancelItem: "Annulla piatto",
-    amounts: (total, payable) => `Totale originale: ${total} · Da incassare: ${payable}`,
     processedAt: (time) => `Evaso: ${time}`,
     pendingTotal: (count) => `Ordini da fare: ${count}`,
     syncing: "Sincronizzazione degli ordini.",
@@ -140,8 +139,8 @@ export const kitchenMessages: Record<Language, typeof zh> = {
       `${added === 1 ? "1 nuovo piatto" : `${added} nuovi piatti`} per questo schermo.`,
     loadMore: "Carica altri ordini",
     cancelTitle: (table) => `Annulla piatto · ${table}`,
-    cancelHint: (dish, amount) =>
-      `Annullando «${dish}», ${amount} non sarà più nel conto. Prima verifica con la cucina che non venga preparato.`,
+    cancelHint: (dish) =>
+      `Annullando «${dish}» non si torna indietro e il piatto esce dal conto. Prima verifica con la cucina che non venga preparato.`,
     confirmCancel: "Annulla piatto",
     changed: (status) => `Il piatto ora è «${status}»: questa conferma non è più valida.`,
     unknownStatus: "sconosciuto",
@@ -161,8 +160,7 @@ export const kitchenMessages: Record<Language, typeof zh> = {
     recoveryUnknown:
       "Esito ancora da verificare: ricontrolla l’ordine quando torna la connessione.",
     arrivals: (pending) => `Nuovi ordini; da fare: ${pending}.`,
-    done: (label, kind) =>
-      `${label}: ${kind === "ready" ? "piatto pronto." : "piatto annullato, conto aggiornato."}`,
+    done: (label, kind) => `${label}: ${kind === "ready" ? "piatto pronto." : "piatto annullato."}`,
     writeUnknown:
       "Esito da verificare: controlla l’ordine originale. Nulla verrà reinviato automaticamente.",
   },
@@ -179,12 +177,11 @@ export const kitchenMessages: Record<Language, typeof zh> = {
     estimated: (time) => `Expected ${time}`,
     allCancelled: "All cancelled",
     processed: "Done",
-    readyAt: (time) => `Ready: ${time}`,
-    cancelledAt: (time) => `Cancelled: ${time} · not charged`,
+    readyAt: (time) => `Ready ${time}`,
+    cancelledAt: (time) => `Cancelled ${time}`,
     ready: "Ready",
     moreActions: (name) => `More actions: ${name}`,
     cancelItem: "Cancel dish",
-    amounts: (total, payable) => `Original total: ${total} · Due: ${payable}`,
     processedAt: (time) => `Done: ${time}`,
     pendingTotal: (count) => `Orders to do: ${count}`,
     syncing: "Updating orders.",
@@ -222,8 +219,8 @@ export const kitchenMessages: Record<Language, typeof zh> = {
       `${added === 1 ? "1 new dish" : `${added} new dishes`} for this screen.`,
     loadMore: "Load more orders",
     cancelTitle: (table) => `Cancel dish · ${table}`,
-    cancelHint: (dish, amount) =>
-      `If you cancel “${dish}”, ${amount} leaves the bill. First check with the kitchen that it won’t be made.`,
+    cancelHint: (dish) =>
+      `Cancelling “${dish}” can’t be undone, and the dish leaves the bill. First check with the kitchen that it won’t be made.`,
     confirmCancel: "Cancel dish",
     changed: (status) => `The dish is now “${status}”: this confirmation no longer applies.`,
     unknownStatus: "unknown",
@@ -241,8 +238,7 @@ export const kitchenMessages: Record<Language, typeof zh> = {
       "The order’s visit is closed or no longer available: ask the owner to check. The action won’t be resent.",
     recoveryUnknown: "Result still to check: check the order when the connection is back.",
     arrivals: (pending) => `New orders; to do: ${pending}.`,
-    done: (label, kind) =>
-      `${label}: ${kind === "ready" ? "dish ready." : "dish cancelled, bill updated."}`,
+    done: (label, kind) => `${label}: ${kind === "ready" ? "dish ready." : "dish cancelled."}`,
     writeUnknown: "Result to check: check the original order. Nothing is resent automatically.",
   },
 };

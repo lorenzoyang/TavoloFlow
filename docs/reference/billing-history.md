@@ -40,7 +40,7 @@ totalAmountCents
 ```
 
 Bill orders include `isStaffPlaced`, which identifies orders taken by staff for an open dining
-table. Active and historical bill details show this in the order header alongside its time and ID.
+table. Bill details show this in the order header beside its time; history also shows the order ID.
 
 `tableId`, `closedAt` and `closeReason` may be null as appropriate. `channel` is `DINE_IN`, `PICKUP` or
 `DELIVERY`. Dine-in visits have `tableLabel` and a null `online`; accepted online orders have no table
@@ -69,8 +69,8 @@ order's own amounts never include the fee or the discount, which belong to the s
 shows the dishes, the coupon line and the fee under the total, and the closure confirmation repeats the
 coupon's discount, because the restaurant's till issues the receipt and needs the same discount.
 A prepaid bill keeps the same total, labelled "Bill total", with "Paid online X €" under it in the
-success colour, on the bills page, in its closure confirmation and in history; the bills list marks it
-"Paid online" once nothing waits in the kitchen, and history rows mark it too.
+success colour, on the bills page and in history; the bills list marks it "Paid online" beside its
+amount, whatever still waits in the kitchen, and history rows mark it too.
 
 Every closure of a prepaid bill refunds the payment less the final bill (design §17.6, as changed on
 2026-12-10): the closing update stores `refund_due_cents = max(online_paid_cents − closed total, 0)`.
@@ -80,16 +80,21 @@ settlement, which refunds through Stripe outside the transaction and then sets `
 [online payment settlement](online-ordering.md#payment-settlement)). `ck_session_online_payment` keeps
 `refund_due_cents` on closed prepaid sessions only, between 0 and the payment, and `refunded_at` only for
 a positive refund, never before closure; `ix_dining_sessions_refund_due` holds the refunds still to
-make. The active bill and the closure confirmation show "Closing refunds the customer Y €" while dishes
-are cancelled (`refundOnClose` in `billing/state.ts`); a closed bill shows "Refund pending: Y €" or
+make. The active bill and the bills list show "Closing refunds the customer Y €" while dishes are
+cancelled (`refundOnClose` in `billing/state.ts`); a closed bill shows "Refund pending: Y €" or
 "Refunded to the customer: Y €" (`refundState`), and a history row with a refund still to make carries a
 "Refund pending" badge. Closure writes and their recovery are unchanged: the refund is the settlement's
 job, so an unknown closure result still recovers by GET.
 
 Orders reuse the [kitchen DTO](kitchen-pass.md#kitchen-apis-and-transactions): original amount,
 remaining payable amount, status and immutable line snapshots with READY/cancellation timestamps.
-Order cards label that remaining amount "dishes" (菜品, Piatti, Dishes), never "due": only the bill
-total, which adds the delivery fee and takes off a coupon, says what to collect.
+An open bill's order cards show only what checkout needs: each line's quantity, name, options, remark,
+price and state, the unit price only for several portions, and for a table each round's time (online
+orders have one order, so no header). History cards add what disputes need: the order's status, exact
+time and ID, its remaining amount labelled "dishes" (菜品, Piatti, Dishes), never "due", the original
+amount when it differs, dish codes and READY/cancellation times. Only the bill total, which adds the
+delivery fee and takes off a coupon, says what to collect. Online bills omit the order and line counts
+(one order each), and a table that never ordered shows "This table ordered nothing" instead of a total.
 A line's unit price already includes its chosen options' deltas; the options appear under its name.
 Cancelled lines retain original prices and content and are shown as excluded from receivables.
 There is no cancellation reason or whole-order note.
@@ -117,10 +122,14 @@ check payment" and VOIDED as closing after telling the customer, and offers "cus
 READY lines served, so the pass index keeps only open visits; the history filter keeps NO_SHOW
 available even after online ordering is turned off.
 For a prepaid online order checkout reads "Collected" or "Delivered", and its confirmation says the
-customer already paid online, so there is nothing to collect; NO_SHOW's confirmation says the bill
-amount is not refunded and asks the owner to call the customer first, and any confirmation of a
-prepaid bill repeats what closing refunds. Otherwise the owner confirms money received
-outside the app; no payment provider verifies it.
+customer already paid online, so there is nothing to collect; NO_SHOW's confirmation says prepared
+dishes are not refunded and asks the owner to call the customer first; a fully cancelled prepaid bill
+closes with "Close and refund Y €". Instead of an amount to check, every prepaid confirmation shows
+where the money goes (`prepaidLedger` in `billing/state.ts`): what the customer paid and, when closing
+refunds something, the refund (the cancelled dishes, or everything) and what the restaurant keeps.
+Zero-bill confirmations show no amount either: dine-in confirms the guests left, online that the
+customer was told. Otherwise the owner confirms money received outside the app; no payment provider
+verifies it.
 
 All reasons share `BillingService.CloseAsync`:
 
@@ -218,8 +227,10 @@ descending, default 50/max 100. Cursors retain resolved date bounds across midni
 historical table label and closure reason. Labels match trimmed, case-sensitive snapshots exactly.
 PAID, EMPTY, VOIDED and NO_SHOW are all queryable regardless of currently enabled services.
 Rows and bills name `NO_SHOW` by channel ("not collected" for pickup, "not delivered" for delivery,
-`closeLabel`); the filter keeps one combined label. Detail
-lookup by session ID is independent of list filters.
+`closeLabel`); the filter keeps one combined label. A closed bill labels its amount by what it was
+(`closedAmountKind`): received for PAID and for a prepaid NO_SHOW, which keeps the payment; not
+received for an offline NO_SHOW; the bill amount for VOIDED and EMPTY. The table filter appears only
+while dine-in is offered. Detail lookup by session ID is independent of list filters.
 
 Catalog deletion detaches nullable references, preserving original labels/names/prices and final totals.
 There is no routine reopen/edit/delete-history business endpoint. Platform deletion of an entire

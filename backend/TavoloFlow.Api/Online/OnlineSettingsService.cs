@@ -99,38 +99,6 @@ public sealed class OnlineSettingsService(
         return result;
     }
 
-    // Online payment needs the platform's Stripe connection; disconnecting holds the same restaurant lock
-    // and sets the mode back to offline, so the two never disagree.
-    public async Task<OnlineSettingsResponse> SetPaymentAsync(
-        Guid restaurantId,
-        OnlinePaymentInput input,
-        CancellationToken ct
-    )
-    {
-        var mode = ApiEnum.Parse<PaymentMode>(input.Mode!);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockOfferedAsync(restaurantId, ct);
-        if (
-            mode != PaymentMode.OfflineOnly
-            && !await db.StripeAccounts.AnyAsync(a => a.RestaurantId == restaurantId, ct)
-        )
-            throw PaymentErrors.NotConnected();
-        await db
-            .Restaurants.Where(r => r.Id == restaurantId)
-            .ExecuteUpdateAsync(
-                u =>
-                    u.SetProperty(r => r.PaymentMode, mode)
-                        .SetProperty(
-                            r => r.PrepayScheduledPickup,
-                            input.PrepayScheduledPickup!.Value
-                        ),
-                ct
-            );
-        var result = await ResponseAsync(restaurantId, ct);
-        await transaction.CommitAsync(ct);
-        return result;
-    }
-
     public async Task<OnlineSettingsResponse> SetPhoneAsync(
         Guid restaurantId,
         string? phone,
@@ -174,13 +142,6 @@ public sealed class OnlineSettingsService(
                 "minOrderCents",
                 "Invalid minimum."
             );
-        var (lat, lng) =
-            OnlineDelivery.Origin(input.OriginLat, input.OriginLng)
-            ?? throw ApiException.Validation(
-                "Send both coordinates (latitude -90 to 90, longitude -180 to 180), or neither.",
-                "originLat",
-                "Invalid coordinates."
-            );
         var tiers =
             OnlineDelivery.Tiers(input.Tiers)
             ?? throw ApiException.Validation(
@@ -189,15 +150,16 @@ public sealed class OnlineSettingsService(
                 "Invalid tiers."
             );
         var enabled = input.Enabled!.Value;
-        // The same request carries the switch and its setup, so a contradiction is invalid input.
-        if (enabled && (lat is null || tiers.Length == 0))
+        // The bands come with the switch; the coordinates come from the platform, so they are checked on
+        // the locked row, which a platform write cannot clear meanwhile.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var restaurant = await LockOfferedAsync(restaurantId, ct);
+        if (enabled && (restaurant.DeliveryOriginLat is null || tiers.Length == 0))
             throw ApiException.Validation(
-                "Delivery needs the restaurant's coordinates and at least one tier.",
+                "Delivery needs the restaurant's location, set by the platform, and at least one tier.",
                 "enabled",
                 "Setup incomplete."
             );
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockOfferedAsync(restaurantId, ct);
         await db
             .Restaurants.Where(r => r.Id == restaurantId)
             .ExecuteUpdateAsync(
@@ -206,9 +168,7 @@ public sealed class OnlineSettingsService(
                         .SetProperty(r => r.DeliveryNoteZh, zh)
                         .SetProperty(r => r.DeliveryNoteIt, it)
                         .SetProperty(r => r.DeliveryNoteEn, en)
-                        .SetProperty(r => r.DeliveryMinOrderCents, minOrder)
-                        .SetProperty(r => r.DeliveryOriginLat, lat)
-                        .SetProperty(r => r.DeliveryOriginLng, lng),
+                        .SetProperty(r => r.DeliveryMinOrderCents, minOrder),
                 ct
             );
         await db.DeliveryTiers.Where(t => t.RestaurantId == restaurantId).ExecuteDeleteAsync(ct);

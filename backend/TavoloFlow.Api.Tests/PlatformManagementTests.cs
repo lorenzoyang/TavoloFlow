@@ -711,4 +711,191 @@ public sealed class PlatformManagementTests(PostgreSqlFixture database)
             await db.Restaurants.Where(r => r.Id == id).Select(r => r.Theme).SingleAsync()
         );
     }
+
+    // The platform pastes the restaurant's point for delivery routes; the owner only reads it.
+    [Fact]
+    public async Task DeliveryOrigin_SetClearAndKeptWhileDeliveryIsOn()
+    {
+        using var host = new AccountTestHost(database);
+        using var admin = await Admin(host);
+        // Dine-in only: the location does not need online ordering.
+        var created = await Create(admin);
+        var id = created.Restaurant.Id;
+        Assert.Null(created.Restaurant.DeliveryOrigin);
+        Assert.Equal(new RestaurantPayment("OFFLINE_ONLY", true), created.Restaurant.Payment);
+        var path = $"/api/platform/restaurants/{id}/delivery-origin";
+        foreach (
+            var invalid in new object[]
+            {
+                new { originLat = 43.88m },
+                new { originLng = 11.09m },
+                new { originLat = 90.5m, originLng = 11m },
+                new { originLat = 43.88m, originLng = -180.5m },
+                new
+                {
+                    originLat = 43.88m,
+                    originLng = 11.09m,
+                    extra = 1,
+                },
+            }
+        )
+            await AssertErrorAsync(
+                await WriteAsync(admin, path, invalid, HttpMethod.Patch),
+                HttpStatusCode.BadRequest,
+                "VALIDATION_FAILED"
+            );
+
+        // Six decimals are kept, as Google Maps copies them.
+        var set = await WriteAsync(
+            admin,
+            path,
+            new { originLat = 43.88015349m, originLng = 11.0961215m },
+            HttpMethod.Patch
+        );
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal(
+            created.Restaurant with
+            {
+                DeliveryOrigin = new(43.880153m, 11.096122m),
+            },
+            await set.Content.ReadFromJsonAsync<RestaurantSummary>()
+        );
+        Assert.Equal(
+            new DeliveryOrigin(43.880153m, 11.096122m),
+            (await admin.GetFromJsonAsync<RestaurantDetail>($"/api/platform/restaurants/{id}"))!
+                .Restaurant
+                .DeliveryOrigin
+        );
+        await AssertErrorAsync(
+            await WriteAsync(
+                admin,
+                $"/api/platform/restaurants/{Guid.NewGuid()}/delivery-origin",
+                new { originLat = 43.88m, originLng = 11.09m },
+                HttpMethod.Patch
+            ),
+            HttpStatusCode.NotFound,
+            "RESTAURANT_NOT_FOUND"
+        );
+
+        // The owner reads it on the online settings once online ordering is on, but cannot write it.
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await WriteAsync(
+                    admin,
+                    $"/api/platform/restaurants/{id}/slug",
+                    new { slug = $"origin-{Guid.NewGuid():N}"[..20] },
+                    HttpMethod.Patch
+                )
+            ).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await WriteAsync(
+                    admin,
+                    $"/api/platform/restaurants/{id}/services",
+                    new { dineIn = true, online = true },
+                    HttpMethod.Patch
+                )
+            ).StatusCode
+        );
+        using var owner = host.Browser();
+        await StoreLogin(owner, created.Credentials.Single(c => c.Account.Role == "OWNER"));
+        var settings = (
+            await owner.GetFromJsonAsync<Online.OnlineSettingsResponse>(
+                "/api/staff/online/settings"
+            )
+        )!;
+        Assert.Equal(
+            (43.880153m, 11.096122m),
+            (settings.DeliveryOriginLat, settings.DeliveryOriginLng)
+        );
+        await AssertErrorAsync(
+            await WriteAsync(
+                owner,
+                path,
+                new { originLat = 45.0m, originLng = 9.0m },
+                HttpMethod.Patch
+            ),
+            HttpStatusCode.Unauthorized,
+            "UNAUTHENTICATED"
+        );
+
+        // While delivery is on the location stays: it can change but not go.
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await PutStoreAsync(
+                    owner,
+                    "/api/owner/online/delivery",
+                    new
+                    {
+                        enabled = true,
+                        tiers = new[] { new { maxMeters = 3000, feeCents = 200L } },
+                    }
+                )
+            ).StatusCode
+        );
+        await AssertErrorAsync(
+            await WriteAsync(admin, path, new { originLat = (decimal?)null }, HttpMethod.Patch),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
+        var moved = await WriteAsync(
+            admin,
+            path,
+            new { originLat = 43.9m, originLng = 11.1m },
+            HttpMethod.Patch
+        );
+        Assert.Equal(
+            new DeliveryOrigin(43.9m, 11.1m),
+            (await moved.Content.ReadFromJsonAsync<RestaurantSummary>())!.DeliveryOrigin
+        );
+
+        // Once delivery is off it can be cleared, and the owner cannot turn delivery back on.
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await PutStoreAsync(
+                    owner,
+                    "/api/owner/online/delivery",
+                    new
+                    {
+                        enabled = false,
+                        tiers = new[] { new { maxMeters = 3000, feeCents = 200L } },
+                    }
+                )
+            ).StatusCode
+        );
+        var cleared = await WriteAsync(admin, path, new { }, HttpMethod.Patch);
+        Assert.Null((await cleared.Content.ReadFromJsonAsync<RestaurantSummary>())!.DeliveryOrigin);
+        await AssertErrorAsync(
+            await PutStoreAsync(
+                owner,
+                "/api/owner/online/delivery",
+                new { enabled = true, tiers = new[] { new { maxMeters = 3000, feeCents = 200L } } }
+            ),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
+        await using var db = database.CreateContext();
+        var stored = await db.Restaurants.AsNoTracking().SingleAsync(r => r.Id == id);
+        Assert.Null(stored.DeliveryOriginLat);
+        Assert.False(stored.DeliveryEnabled);
+    }
+
+    private static async Task<HttpResponseMessage> PutStoreAsync(
+        HttpClient client,
+        string path,
+        object body
+    )
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, path)
+        {
+            Content = JsonContent.Create(body),
+        };
+        request.Headers.Add("X-CSRF-TOKEN", await CsrfAsync(client));
+        return await client.SendAsync(request);
+    }
 }

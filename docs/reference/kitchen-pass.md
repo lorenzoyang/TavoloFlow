@@ -1,6 +1,7 @@
 # Kitchen and pass
 
-OWNER and STAFF use `/staff/kitchen` to process order lines and `/staff/pass` to deliver ready dishes.
+OWNER and STAFF use `/staff/kitchen` to process order lines and, with QR dine-in, `/staff/pass` to
+deliver ready dishes.
 Both use store authentication, first-password-change enforcement and trusted restaurant identity.
 Writes require Store CSRF. Paused service, tables or ordering do not block existing kitchen/pass work.
 
@@ -8,8 +9,8 @@ Writes require Store CSRF. Paused service, tables or ordering do not block exist
 
 Each line is NEW, READY or CANCELLED. The only kitchen transitions are NEW → READY and NEW → CANCELLED,
 for the entire quantity on that line. Neither role can cancel READY, undo a terminal state or process
-a partial quantity. Cancellation requires human confirmation of table, dish, quantity and removed
-amount, with a prompt to check with the kitchen; no reason is stored.
+a partial quantity. Cancellation requires human confirmation of table, dish and quantity, saying the
+dish leaves the bill, with a prompt to check with the kitchen; no reason is stored.
 
 An order remains NEW while any line is NEW, then becomes PROCESSED. `processedAt` is the latest terminal
 line timestamp. Original snapshots, quantities and order total never change; payable amount excludes
@@ -37,6 +38,12 @@ While any line is NEW, terminal lines remain compactly in original position. The
 moves the order to Processed, where full details remain visible. There is no separate cancelled tab or
 whole-order action. Kitchen requests 100 orders per page; if more remain, Dishes warns that totals are
 incomplete and offers load-more.
+
+Kitchen cards show no prices, amounts or order IDs: the kitchen needs the dishes, the session name and
+the times, and the bill lives on the bills page. Times are hours and minutes. A terminal line's state
+carries its time ("Ready 10:24", "Cancelled 10:24"), and a processed card ends with "Processed 10:24".
+A pending-action notice still names the order and line IDs, because it is the reference for checking the
+result in history.
 
 ### Category screens
 
@@ -98,18 +105,38 @@ give `SESSION_CLOSED`. A cancelling bill version at its limit gives `BILL_LIMIT_
 
 The pass lists READY lines with null `servedAt` in ACTIVE visits, grouped by visit in the UI. Visits
 sort by their earliest waiting line, and lines by ready time/ID. Waits of at least five minutes receive
-a warning color without changing order. The entry is on Home for OWNER and STAFF, outside primary tabs.
+a warning color without changing order. STAFF reach it from the tabs and OWNER from Home. Without QR
+dine-in neither lists it and a saved link shows the "service not offered" page: in an online-only
+restaurant the handover is the checkout, so the bills page and the In progress list on Online orders
+show what waits to be collected.
+
+The page has two sections in that order: tables (dine-in) and pickup & delivery (online). Their headings
+show only while the restaurant also offers online ordering; otherwise the tables section keeps its
+heading for screen readers and the page description speaks of tables only. A table card keeps one "Served"
+button per dish, because dishes go to the table as they are ready. An online card lists its dishes without
+per-dish buttons and offers one button for the whole order, "Handed to customer" for pickup or "Handed
+to rider" for delivery. While the order still has a dish in the kitchen (`orderStatus` is `NEW`) the button
+is disabled and the card says the other dishes are still cooking, because an online order leaves the
+restaurant at once.
 
 | Method and path                                     | Input                                  | Success                                            |
 | --------------------------------------------------- | -------------------------------------- | -------------------------------------------------- |
 | `GET /api/staff/pass`                               | cursor, limit 50/max 100 (UI uses 100) | `{ items, nextCursor, totalCount, latestReadyAt }` |
 | `POST /api/staff/orders/{id}/items/{itemId}/served` | No business fields                     | The updated pass item                              |
 
-Pass items contain `id`, `orderId`, `sessionId`, `channel`, `tableLabel`, `online` (as in the kitchen),
+Pass items contain `id`, `orderId`, `orderStatus` (`NEW` while any line of the order is still in the
+kitchen, otherwise `PROCESSED`), `sessionId`, `channel`, `tableLabel`, `online` (as in the kitchen),
 `defaultLanguage`, `itemCode`, three names, `quantity`, `remark`, the `options` snapshot, `readyAt` and
 nullable `servedAt`. They contain no prices or request IDs. The explicit "served" action means
-handed to the guest or pickup customer, and for a delivery order handed to the rider; the button keeps
-its wording in every channel. Closure can also write this field without a handover.
+handed to the guest or pickup customer, and for a delivery order handed to the rider. Closure can also
+write this field without a handover.
+
+The online handover has no endpoint of its own: the page calls the served endpoint for each of the order's
+lines in turn. A line another device or a closure already settled (`ORDER_ITEM_CHANGED`,
+`ORDER_ITEM_NOT_FOUND`, `SESSION_CLOSED`, `SESSION_NOT_FOUND`) is skipped; any other failure stops the
+sequence, shows its error (or that the result is unconfirmed when the answer was lost) and refreshes the
+list, so the lines still listed show what remains and a human taps again. Like a single served write it
+persists no marker.
 The list uses ascending `(readyAt, id)` keyset paging with tenant-bound cursors. Rows, count and
 watermark come from one Repeatable Read snapshot. `latestReadyAt` is the restaurant-wide maximum ready
 time of waiting READY lines; closure stamping keeps closed work out of that partial waiting index.
@@ -163,10 +190,11 @@ chimes; serving/closing can lower it silently. These are auxiliary foreground re
 event delivery. Clock rollback or transactions committing out of timestamp order can add work without
 advancing the maximum, so a new item can appear without an additional chime.
 
-For a counter tablet, install the [staff PWA](pwa.md), open Pass, enable keep-screen-on and set system
-volume. Optional OS Guided Access/screen pinning can restrict navigation; the application itself has
-no screen lock. Relaunch starts at Home (`/staff`); Pass is a tab for STAFF accounts and a Home entry
-for OWNER, so sign the counter tablet in as STAFF to keep Pass one tap away in the side rail.
+For a counter tablet in a restaurant with QR dine-in, install the [staff PWA](pwa.md), open Pass,
+enable keep-screen-on and set system volume. Optional OS Guided Access/screen pinning can restrict
+navigation; the application itself has no screen lock. Relaunch starts at Home (`/staff`); Pass is a
+tab for STAFF accounts and a Home entry for OWNER, so sign the counter tablet in as STAFF to keep Pass
+one tap away in the side rail.
 
 ## Migration compatibility and verification
 

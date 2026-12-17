@@ -138,6 +138,22 @@ export function omitRefusedPickupTime(calendar: PickupCalendar | null, refusedTi
   return { ...calendar, days };
 }
 
+// How many of a slot's pickup times show before "More times": a long slot of quarter hours would
+// otherwise push the contact fields screens away. A slot with only a few more stays whole, and so does
+// one whose chosen time is further on, so the choice is always in view.
+export const PICKUP_TIMES_SHOWN = 8;
+const PICKUP_TIMES_FOLDED_ABOVE = 12;
+
+export function shownPickupTimes(times: string[], selected: string | undefined, expanded: boolean) {
+  const whole =
+    expanded ||
+    times.length <= PICKUP_TIMES_FOLDED_ABOVE ||
+    (selected !== undefined && times.indexOf(selected) >= PICKUP_TIMES_SHOWN);
+  return whole
+    ? { shown: times, hidden: 0 }
+    : { shown: times.slice(0, PICKUP_TIMES_SHOWN), hidden: times.length - PICKUP_TIMES_SHOWN };
+}
+
 // The server's rounding (OnlineCoupons.DiscountCents): the percentage of the dishes, down to the cent.
 export const couponDiscountCents = (itemsCents: number, percentOff: number) =>
   Number((BigInt(itemsCents) * BigInt(percentOff)) / 100n);
@@ -769,25 +785,42 @@ export function orderView(order: ViewInput): OrderView {
 
 // What the status page says about an online payment once the card is held, so the customer can tell
 // which step the money is at: the hold while the restaurant decides; the release when the order did not
-// go ahead (releasing until it is done); the charge once accepted; and the refund at closure, or in
-// full for a charge whose order was never created (refunding until Stripe has made it). A closure
-// with nothing to refund keeps saying paid. Null for offline orders and before the hold.
-export type PaymentLine = "held" | "paid" | "releasing" | "released" | "refunding" | "refunded";
+// go ahead (releasing until it is done); the charge once accepted, with what closing will refund while
+// the open bill is below the payment (refundOnClose: the restaurant cancelled dishes); and the refund
+// at closure, or in full for a charge whose order was never created (refunding until Stripe has made
+// it). A closure with nothing to refund keeps saying paid. Null for offline orders and before the hold.
+export type PaymentLine =
+  "held" | "paid" | "refundOnClose" | "releasing" | "released" | "refunding" | "refunded";
 
-export function paymentLine(order: ViewInput): PaymentLine | null {
+type PaymentInput = ViewInput & Pick<OnlineOrder, "totalAmountCents">;
+
+export function paymentLine(order: PaymentInput): PaymentLine | null {
   const payment = order.payment;
   if (!payment?.authorized) return null;
   if (order.phase === "WAITING") return "held";
   if (payment.refundCents) return payment.refunded ? "refunded" : "refunding";
-  if (order.phase === "ACCEPTED") return payment.captured ? "paid" : null;
+  if (order.phase === "ACCEPTED") {
+    if (!payment.captured) return null;
+    // Every closure refunds the payment less the final bill, so the difference is already known.
+    return order.sessionStatus === "ACTIVE" && order.totalAmountCents < payment.amountCents
+      ? "refundOnClose"
+      : "paid";
+  }
   if (order.phase === "EXPIRED" || order.phase === "REJECTED")
     return payment.released ? "released" : "releasing";
   return null;
 }
 
+// What an accepted order paid to the restaurant asks for at pickup or on delivery: its open bill.
+// Null for online payments, before acceptance, once closed and when nothing is left to pay.
+export function amountDue(order: PaymentInput): number | null {
+  if (order.payment || order.phase !== "ACCEPTED" || order.sessionStatus !== "ACTIVE") return null;
+  return order.totalAmountCents > 0 ? order.totalAmountCents : null;
+}
+
 // The hold or the refund is still to be settled: the page keeps reading an ended order until the
 // customer sees it done.
-export function paymentSettling(order: ViewInput) {
+export function paymentSettling(order: PaymentInput) {
   const line = paymentLine(order);
   return line === "releasing" || line === "refunding";
 }

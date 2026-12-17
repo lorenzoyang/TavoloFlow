@@ -56,9 +56,12 @@ public sealed record KitchenPage(
     public DateTime? LatestCreatedAt => LatestQueuedAt;
 }
 
+// OrderStatus is the whole order's: NEW while any of its lines is still in the kitchen, so the pass can
+// hold an online order's handover until every dish is ready.
 public sealed record PassItemResponse(
     Guid Id,
     Guid OrderId,
+    string OrderStatus,
     Guid SessionId,
     string Channel,
     string? TableLabel,
@@ -80,6 +83,7 @@ public sealed record PassItemResponse(
         new(
             item.Id,
             item.OrderId,
+            ApiEnum.Text(item.Order.Status),
             item.Order.DiningSessionId,
             ApiEnum.Text(item.Order.DiningSession.Channel),
             item.Order.DiningSession.TableLabelSnapshot,

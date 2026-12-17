@@ -99,11 +99,4 @@ public sealed class MenuController(MenuService menus, CurrentAccount current) : 
     [HttpDelete("api/owner/menu/items/{id:guid}/image")]
     public async Task<IActionResult> DeleteItemImage(Guid id, CancellationToken ct) =>
         Ok(await menus.DeleteItemImageAsync(RestaurantId, id, ct));
-
-    [Authorize(Policy = StoreAuthentication.OwnerPolicy)]
-    [HttpPatch("api/owner/menu/default-language")]
-    public async Task<IActionResult> DefaultLanguage(
-        DefaultLanguageInput input,
-        CancellationToken ct
-    ) => Ok(await menus.SetDefaultLanguageAsync(RestaurantId, input.DefaultLanguage, ct));
 }
