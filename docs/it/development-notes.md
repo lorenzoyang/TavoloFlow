@@ -60,7 +60,7 @@ TavoloFlow è un sistema di ordinazione al tavolo tramite codice QR, che accetta
 
 - crea un ristorante insieme ai suoi due account (titolare e staff), con password temporanee; in seguito può disattivare questi account o reimpostarne la password;
 - sospende o riattiva un ristorante, ne sceglie il tema di colori, decide se serve il codice del tavolo, elimina definitivamente un ristorante sospeso, se non ha pagamenti online da concludere;
-- per ogni ristorante attiva il QR al tavolo, gli ordini online o tutti e due, e imposta il link online (`/r/…`), la lingua predefinita del menu e la posizione del ristorante per le consegne; per il pagamento online collega l'account Stripe del ristorante con una chiave limitata e sceglie come pagano i clienti;
+- per ogni ristorante attiva il QR al tavolo, gli ordini online o tutti e due, e imposta il link online (`/r/…`), la lingua predefinita del menu e la posizione del ristorante per le consegne; per il pagamento online collega l'account Stripe del ristorante con una chiave privata e sceglie come pagano i clienti;
 - gestisce il contatto del titolare, il canone mensile e i periodi di abbonamento, e registra il pagamento di ogni periodo, ricevuto fuori dall'app;
 - dalla PWA dell'area amministratore può attivare su ogni dispositivo gli avvisi di rinnovo a schermo bloccato.
 - anche la sua interfaccia è in cinese, italiano o inglese, con la stessa scelta per dispositivo dello staff.
