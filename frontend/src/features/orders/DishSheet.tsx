@@ -77,14 +77,16 @@ export function DishSheet(props: Props) {
         showCloseButton={false}
         className="mx-auto max-h-[90dvh] w-full max-w-xl gap-0 overflow-hidden rounded-t-3xl"
       >
-        {/* Floats over the photo and the scrolling content, so it is always within reach. */}
+        {/* Floats over the photo and the scrolling content, so it is always within reach. A plain
+            translucent fill, no backdrop blur: Chromium painted the blurred fill in the wrong colour
+            on the indigo theme. */}
         <SheetClose
           render={
             <Button
               variant="ghost"
               size="icon"
               aria-label={m.close}
-              className="absolute top-3 right-3 z-10 rounded-full bg-background/80 shadow-xs backdrop-blur-sm hover:bg-background"
+              className="absolute top-3 right-3 z-10 rounded-full bg-background/90 shadow-xs hover:bg-background"
             />
           }
         >
