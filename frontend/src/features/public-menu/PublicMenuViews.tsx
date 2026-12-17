@@ -254,13 +254,15 @@ function DishRow({
     <li className="relative flex min-w-0 gap-3 rounded-2xl border bg-card p-4 shadow-xs transition-colors has-[[data-dish-open]:active]:bg-accent/60">
       <div className="min-w-0 flex-1 space-y-1.5">
         <h3 lang={name.language} className="text-base leading-snug font-semibold wrap-break-word">
-          {/* Its overlay covers the card, so a tap anywhere but the add button opens the dish sheet;
-              the name stays its accessible label. */}
+          {/* Its overlay covers the card, photo included (z-1 lifts it over the photo's positioned
+              frame), so a tap anywhere but the add button (z-10) opens the dish sheet; the name stays
+              its accessible label. A block, so a long word in the name breaks inside the column
+              instead of widening an inline button. */}
           <button
             type="button"
             data-dish-open=""
             onClick={open}
-            className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-2xl after:transition-shadow focus-visible:after:ring-3 focus-visible:after:ring-ring/50"
+            className="block w-full cursor-pointer text-left wrap-break-word outline-none after:absolute after:inset-0 after:z-1 after:rounded-2xl after:transition-shadow focus-visible:after:ring-3 focus-visible:after:ring-ring/50"
           >
             {name.text}
           </button>
