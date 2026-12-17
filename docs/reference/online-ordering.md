@@ -846,11 +846,11 @@ follow the [device rule](menu-tables.md#anonymous-bootstrap-and-guest-browsing).
 restaurant theme.
 
 The menu reuses the QR page's `MenuList` and its
-[category directory](menu-tables.md#anonymous-bootstrap-and-guest-browsing), the option picker,
+[category directory](menu-tables.md#anonymous-bootstrap-and-guest-browsing), the dish sheet,
 `CartBar` and the cart's line list
 (`CartLines`); their props take any cart with `{ lines, pending }`, and the pure line rules in
 `orders/state.ts` (`addItem`, `editLine`, `refreshCart`, `validateCart`) are generic over it. As on the
-QR page, the phone cart sheet and the option picker are history steps (`lib/useHistorySheet.ts`), so
+QR page, the phone cart sheet and the dish sheet are history steps (`lib/useHistorySheet.ts`), so
 the back gesture closes them instead of leaving the page, and the menu keeps its scroll position. The header
 shows the restaurant's phone as a `tel:` button in every status, and the services offered as plain
 text with icons, never styled like a button. Customer pages and staff order and bill cards group

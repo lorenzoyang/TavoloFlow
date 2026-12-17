@@ -337,12 +337,21 @@ scrolled into view and clears at the end or when a category button has visible k
 Selecting a category filters the dishes and brings its heading into view. Closing the directory
 with the back gesture or dismissing it keeps the current filter and scroll position.
 On both menus, dish cards place the name and price at the top and show the dish code below the
-name when set. Cards list declared allergens, omit the line for a reviewed empty list, and show a
-pending-review message for unreviewed dishes. Both menus show a cross-contact notice in the footer.
-A dish on sale shows its regular price struck through above the sale price. A dish with option groups
-opens an option picker instead of entering the cart at once; its price reads "from" when an option costs
-extra, and it shows as sold out once a required group has fewer options in
-stock than its minimum. The picker and the phone cart sheet are history steps (`lib/useHistorySheet.ts`):
+name when set. A card shows at most two lines of the description, so a long one never stretches the
+card or its neighbour in the two-column layout. Cards list declared allergens in full, never shortened,
+omit the line for a reviewed empty list, and show a pending-review message for unreviewed dishes. Both
+menus show a cross-contact notice in the footer.
+A dish on sale shows its regular price struck through above the sale price. A tap anywhere on a card
+but its add button opens the dish sheet (`features/orders/DishSheet.tsx`), a bottom sheet of at most
+90% of the screen height: the photo across its width (a 4:3 crop of the stored square, at most 40% of
+the screen height), the name, code and price, the full description, the allergens of the dish and of the
+options chosen so far, the option groups and an "Add · price" button. A sold-out or unreviewed dish
+still opens; the sheet names the reason above the disabled button (`unavailableReason` in
+`features/orders/options.ts`, shared with the card). The add button puts a dish without option groups
+straight into the cart; a dish with option groups opens its sheet instead, its price reads "from" when
+an option costs extra, and it shows as sold out once a required group has fewer options in
+stock than its minimum. Staff take orders with the same sheet without the photo, code, price and
+description. The dish sheet and the phone cart sheet are history steps (`lib/useHistorySheet.ts`):
 the back gesture closes them rather than leaving the menu, which keeps its scroll position.
 The restaurant theme applies after bootstrap loads; invalid/loading entrances keep the default theme.
 
