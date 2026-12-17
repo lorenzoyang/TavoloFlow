@@ -30,9 +30,9 @@ const zh = {
   stepPermissions: "下面四项选 Write，其余保持 None：",
   stepPaste:
     "复制以 rk_live_ 开头的密钥（测试用 rk_test_），当场粘贴到这里，不要经聊天软件或邮件转发。",
-  keyField: "受限密钥",
+  keyField: "私密密钥",
   keyHint: "加密保存在服务器上，之后只显示末四位。",
-  keyInvalid: "请粘贴以 rk_live_ 或 rk_test_ 开头的受限密钥，不要用 sk_ 开头的密钥。",
+  keyInvalid: "请粘贴以 rk_live_ 或 rk_test_ 开头的私密密钥，不要用 sk_ 开头的密钥。",
   missing: (names: string) => `这个密钥缺少写权限：${names}。在 Stripe 后台补上后再试一次。`,
   checkContinue: "检查并继续",
   cancel: "取消",
@@ -108,10 +108,10 @@ export const stripeMessages: Record<Language, typeof zh> = {
     stepPermissions: "Imposta Write per queste quattro voci e lascia None per le altre:",
     stepPaste:
       "Copia la chiave che inizia con rk_live_ (rk_test_ per le prove) e incollala qui subito, senza passare da chat o email.",
-    keyField: "Chiave limitata",
+    keyField: "Chiave privata",
     keyHint: "Resta cifrata sul server; poi se ne vedono solo gli ultimi quattro caratteri.",
     keyInvalid:
-      "Incolla una chiave limitata che inizia con rk_live_ o rk_test_, non una chiave sk_.",
+      "Incolla una chiave privata che inizia con rk_live_ o rk_test_, non una chiave sk_.",
     missing: (names) =>
       `Alla chiave mancano permessi di scrittura: ${names}. Aggiungili nella dashboard di Stripe e riprova.`,
     checkContinue: "Controlla e continua",
@@ -175,9 +175,9 @@ export const stripeMessages: Record<Language, typeof zh> = {
     stepPermissions: "Set these four to Write and leave the rest at None:",
     stepPaste:
       "Copy the key starting with rk_live_ (rk_test_ for testing) and paste it here right away, never through chat or email.",
-    keyField: "Restricted key",
+    keyField: "Secret key",
     keyHint: "Stored encrypted on the server; afterwards only its last four characters show.",
-    keyInvalid: "Paste a restricted key starting with rk_live_ or rk_test_, not an sk_ key.",
+    keyInvalid: "Paste a secret key starting with rk_live_ or rk_test_, not an sk_ key.",
     missing: (names) =>
       `The key lacks write permissions: ${names}. Add them in the Stripe Dashboard and try again.`,
     checkContinue: "Check and continue",
