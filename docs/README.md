@@ -3,8 +3,7 @@
 Start with the [project README](../README.md) to run the local demo. The documentation has two layers:
 
 - **Guides** tell the story of the project: why it exists, how it is built, how to run and deploy it.
-  The development and operations guides use the Italian originals as their reference. The full-stack
-  learning course uses the Chinese edition as its source for the English and Italian translations.
+  The development and operations guides use the Italian originals as their reference.
 - **Reference** documents describe the product's intended behavior and the implementation contracts.
   They stay in English only, so that there is a single version to keep in sync with the code.
 
