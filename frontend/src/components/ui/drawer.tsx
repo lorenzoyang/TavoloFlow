@@ -5,8 +5,10 @@ import { cn } from "cn";
 // shadcn's base-nova drawer (Base UI Drawer), used for the guest bottom sheets, which close with a
 // swipe down. Changed from the registry: a darker backdrop without blur (it separates the sheet from
 // the menu, and blur is costly while dragging), a 20px handle strip with a short centred pill, the
-// sheets' 3xl radius, square content under the handle, and a keyboard-aware portal for the cart's
-// remark field.
+// sheets' 3xl radius, square content under the handle, a keyboard-aware portal for the cart's
+// remark field, and a backdrop that stays fixed on iOS too: the registry's iOS `absolute` pins it to
+// the top of the document, which a scrolled menu has left behind, so it dimmed only part of the
+// screen or none of it.
 
 type DrawerContextProps = {
   hasSnapPoints: boolean;
@@ -72,7 +74,7 @@ function DrawerOverlay({ className, ...props }: DrawerPrimitive.Backdrop.Props) 
     <DrawerPrimitive.Backdrop
       data-slot="drawer-overlay"
       className={cn(
-        "fixed inset-0 z-50 min-h-dvh bg-black/40 opacity-[max(var(--drawer-overlay-min-opacity,0),calc(1-var(--drawer-swipe-progress)))] transition-opacity duration-450 ease-[cubic-bezier(0.32,0.72,0,1)] select-none data-ending-style:pointer-events-none data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-snap-points:[--drawer-overlay-min-opacity:0.5] data-starting-style:opacity-0 data-swiping:duration-0 supports-[-webkit-touch-callout:none]:absolute",
+        "fixed inset-0 z-50 min-h-dvh bg-black/40 opacity-[max(var(--drawer-overlay-min-opacity,0),calc(1-var(--drawer-swipe-progress)))] transition-opacity duration-450 ease-[cubic-bezier(0.32,0.72,0,1)] select-none data-ending-style:pointer-events-none data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-snap-points:[--drawer-overlay-min-opacity:0.5] data-starting-style:opacity-0 data-swiping:duration-0",
         className,
       )}
       {...props}
