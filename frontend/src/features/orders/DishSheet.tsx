@@ -115,7 +115,8 @@ function DishContent({
       {/* Below the handle strip, outside the scrolling content, so it is always within reach: the way
           to close for anyone who does not swipe. Over a photo it is solid, with a shadow and a ring,
           so it stands out on a white plate as on a dark dish; no backdrop blur, which Chromium painted
-          in the wrong colour on the indigo theme. */}
+          in the wrong colour on the indigo theme. It then sits inside the photo's corner, 12px from
+          its top and right edges. */}
       <DrawerClose
         render={
           <Button
@@ -125,7 +126,7 @@ function DishContent({
             className={cn(
               "absolute top-8 right-3 z-10 rounded-full",
               photo.shown &&
-                "bg-background shadow-md ring-1 ring-foreground/10 hover:bg-background",
+                "right-7 bg-background shadow-md ring-1 ring-foreground/10 hover:bg-background",
             )}
           />
         }
@@ -133,15 +134,19 @@ function DishContent({
         <X />
       </DrawerClose>
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* Inside the sheet's side margins, with the card photos' rounded corners, so it never looks
+            wider than the rounded sheet above it. */}
         {photo.shown && (
-          <DishPhoto
-            imageId={photo.shown}
-            onError={photo.fail}
-            className={cn(
-              "aspect-4/3 max-h-[40dvh] w-full rounded-none",
-              reason === "SOLD_OUT" && "opacity-60 grayscale",
-            )}
-          />
+          <div className="px-4">
+            <DishPhoto
+              imageId={photo.shown}
+              onError={photo.fail}
+              className={cn(
+                "aspect-4/3 max-h-[40dvh] w-full",
+                reason === "SOLD_OUT" && "opacity-60 grayscale",
+              )}
+            />
+          </div>
         )}
         <div className="space-y-2 px-4 pt-5 pb-4">
           {/* Without a photo the first row leaves room for the close button. */}
