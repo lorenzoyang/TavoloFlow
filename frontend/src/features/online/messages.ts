@@ -104,10 +104,16 @@ const zh = {
   // The badge beside the title shows the saved state, whatever the switch below shows.
   deliveryStatusOn: "已开启",
   deliveryStatusOff: "未开启",
-  // The delivery card's summary while it is folded.
-  deliveryBand: (band: string, fee: string) => `${band} ${fee}`,
-  deliveryFreeFee: "免费",
-  deliveryMinSummary: (amount: string) => `起送 ${amount}`,
+  // The delivery card's band table while it is folded.
+  bandsTable: {
+    distance: "距离",
+    fee: "配送费",
+    minOrder: "起送",
+    freeFrom: "满额免配送",
+    free: "免费",
+    none: "无",
+    within: (distance: string) => `${distance} 以内`,
+  },
   editDelivery: "修改配送设置",
   setUpDelivery: "设置配送",
   deliveryHint:
@@ -120,7 +126,7 @@ const zh = {
   locationRequired: "开启配送前，要先请平台设置餐厅位置。",
   originCheck: "在 Google 地图中查看",
   tiersTitle: "配送档位",
-  tiersHint: "按路程从近到远，最多 5 档；最远一档就是最远配送距离。配送费填 0 表示免费。",
+  tiersHint: "按路程从近到远，最多 8 档；最远一档就是最远配送距离。配送费填 0 表示免费。",
   tierKm: "最远（公里）",
   tierFee: "配送费（€）",
   tierKmLabel: (index: number) => `第 ${index} 档：最远公里数`,
@@ -130,6 +136,7 @@ const zh = {
   tierKmInvalid: (index: number) => `第 ${index} 档：公里数要在 0.1–30 之间，最多一位小数。`,
   tierFeeInvalid: (index: number) => `第 ${index} 档：请填写配送费，例如 2 或 2.50；免费填 0。`,
   tierRepeated: (index: number) => `第 ${index} 档：和另一档的距离相同。`,
+  tierAmountsInvalid: (index: number) => `第 ${index} 档：免配送费门槛要高于起送金额。`,
   setupIncomplete: "开启配送前，请至少添加一档。",
   paymentDeliveryWarning:
     "顾客付款方式是「只线上」，而结账时算不出这家店的配送费，所以顾客无法下配送单。可以请平台修改付款方式。",
@@ -143,10 +150,31 @@ const zh = {
   noteLanguages: { zh: "中文", it: "意大利语", en: "英语" },
   deliveryPlaceholder: "例如：只送 Prato 市区；雨天可能晚一些。",
   deliveryTooLong: (language: string) => `${language}说明最多 500 个字符。`,
-  deliveryMinOrder: "起送金额（€，可选）",
-  deliveryMinOrderHint: "只对配送：扣掉优惠券后的菜品金额要达到它，不含配送费。留空表示不设。",
-  deliveryMinOrderInvalid: "起送金额要大于 0，例如 15 或 15.50；不设就留空。",
   saveDelivery: "保存配送设置",
+  // Set per band like the free-delivery thresholds, before them, because each threshold must be higher.
+  minOrder: {
+    title: "起送金额",
+    note: "没设起送金额的档位不限金额。",
+    add: "设置起送金额",
+    edit: (amount: string) => `编辑起送 ${amount}`,
+    editAction: "编辑",
+    minimum: "起送金额（€）",
+    hint: "按用券后的菜品小计判断，不含配送费。",
+    bands: "适用档位",
+    all: "全选现有档位",
+    within: (max: string) => `${max} 以内`,
+    range: (min: string, max: string) => `超过 ${min}，至 ${max}`,
+    current: (amount: string) => `当前起送 ${amount}`,
+    replace: (amount: string) => `将替换原起送金额 ${amount}`,
+    summary: (amount: string) => `起送 ${amount}`,
+    bandSeparator: "、",
+    bandSuffix: " 档",
+    done: "完成",
+    remove: "移除这组起送金额",
+    amountProblem: "请输入大于 0 的金额。",
+    bandsProblem: "请选择至少一个档位。",
+    limit: (amount: string) => `起送金额要低于所选档位的免配送费门槛 ${amount}。`,
+  },
   freeDelivery: {
     title: "满额免配送费",
     add: "设置免配送费",
@@ -168,6 +196,7 @@ const zh = {
     removalPending: "保存配送设置后，移除门槛的档位将按基础配送费计费。",
     amountProblem: "请输入大于 0 的金额。",
     bandsProblem: "请选择至少一个档位。",
+    limit: (amount: string) => `门槛要高于所选档位的起送金额 ${amount}。`,
   },
   // Coupons
   couponsTitle: "优惠券",
@@ -299,9 +328,15 @@ export const onlineMessages: Record<Language, typeof zh> = {
     deliveryTitle: "Consegna a domicilio",
     deliveryStatusOn: "Attiva",
     deliveryStatusOff: "Non attiva",
-    deliveryBand: (band, fee) => `${band}: ${fee}`,
-    deliveryFreeFee: "gratis",
-    deliveryMinSummary: (amount) => `Ordine minimo ${amount}`,
+    bandsTable: {
+      distance: "Distanza",
+      fee: "Costo",
+      minOrder: "Minimo",
+      freeFrom: "Gratis da",
+      free: "gratis",
+      none: "nessuno",
+      within: (distance) => `Entro ${distance}`,
+    },
     editDelivery: "Modifica consegna",
     setUpDelivery: "Imposta consegna",
     deliveryHint:
@@ -317,7 +352,7 @@ export const onlineMessages: Record<Language, typeof zh> = {
     originCheck: "Controlla su Google Maps",
     tiersTitle: "Fasce di consegna",
     tiersHint:
-      "Dalla più vicina, al massimo 5; l’ultima è la distanza massima di consegna. Costo 0 vuol dire consegna gratuita.",
+      "Dalla più vicina, al massimo 8; l’ultima è la distanza massima di consegna. Costo 0 vuol dire consegna gratuita.",
     tierKm: "Fino a (km)",
     tierFee: "Costo (€)",
     tierKmLabel: (index) => `Fascia ${index}: chilometri massimi`,
@@ -328,6 +363,8 @@ export const onlineMessages: Record<Language, typeof zh> = {
       `Fascia ${index}: i chilometri vanno da 0,1 a 30, con al massimo un decimale.`,
     tierFeeInvalid: (index) => `Fascia ${index}: inserisci il costo, ad es. 2 o 2,50; 0 se gratis.`,
     tierRepeated: (index) => `Fascia ${index}: stessa distanza di un’altra fascia.`,
+    tierAmountsInvalid: (index) =>
+      `Fascia ${index}: la soglia di consegna gratuita deve superare l’ordine minimo.`,
     setupIncomplete: "Prima di attivare la consegna aggiungi almeno una fascia.",
     paymentDeliveryWarning:
       "I clienti pagano «Solo online», ma il checkout non calcola il costo di consegna di questo ristorante: le consegne non si potranno ordinare. Puoi chiedere alla piattaforma di cambiare il pagamento.",
@@ -340,12 +377,31 @@ export const onlineMessages: Record<Language, typeof zh> = {
     noteLanguages: { zh: "cinese", it: "italiano", en: "inglese" },
     deliveryPlaceholder: "Es.: solo Prato centro; con la pioggia può tardare.",
     deliveryTooLong: (language) => `La nota in ${language} può avere al massimo 500 caratteri.`,
-    deliveryMinOrder: "Ordine minimo (€, facoltativo)",
-    deliveryMinOrderHint:
-      "Solo per la consegna: i piatti, tolto lo sconto, devono arrivare a questa cifra; la consegna non conta. Lascia vuoto per nessun minimo.",
-    deliveryMinOrderInvalid:
-      "L’ordine minimo deve essere maggiore di 0, ad es. 15 o 15,50; lascia vuoto per nessun minimo.",
     saveDelivery: "Salva consegna",
+    minOrder: {
+      title: "Ordine minimo",
+      note: "Le fasce senza ordine minimo accettano qualsiasi importo.",
+      add: "Imposta ordine minimo",
+      edit: (amount) => `Modifica l’ordine minimo di ${amount}`,
+      editAction: "Modifica",
+      minimum: "Ordine minimo (€)",
+      hint: "Conta il subtotale dei piatti dopo lo sconto; la consegna non conta.",
+      bands: "Fasce incluse",
+      all: "Seleziona tutte le fasce",
+      within: (max) => `Entro ${max}`,
+      range: (min, max) => `Oltre ${min}, fino a ${max}`,
+      current: (amount) => `Ora minimo ${amount}`,
+      replace: (amount) => `Sostituisce il minimo di ${amount}`,
+      summary: (amount) => `Minimo ${amount}`,
+      bandSeparator: ", ",
+      bandSuffix: "",
+      done: "Fine",
+      remove: "Rimuovi il minimo",
+      amountProblem: "Inserisci un importo maggiore di 0.",
+      bandsProblem: "Seleziona almeno una fascia.",
+      limit: (amount) =>
+        `Il minimo deve restare sotto la soglia di consegna gratuita di queste fasce (${amount}).`,
+    },
     freeDelivery: {
       title: "Consegna gratuita",
       add: "Imposta soglia",
@@ -368,6 +424,7 @@ export const onlineMessages: Record<Language, typeof zh> = {
         "Dopo il salvataggio, alle fasce da cui hai rimosso la soglia si applica la tariffa base.",
       amountProblem: "Inserisci un importo maggiore di 0.",
       bandsProblem: "Seleziona almeno una fascia.",
+      limit: (amount) => `La soglia deve superare l’ordine minimo di queste fasce (${amount}).`,
     },
     couponsTitle: "Codici sconto",
     couponsHint:
@@ -494,9 +551,15 @@ export const onlineMessages: Record<Language, typeof zh> = {
     deliveryTitle: "Delivery",
     deliveryStatusOn: "On",
     deliveryStatusOff: "Off",
-    deliveryBand: (band, fee) => `${band}: ${fee}`,
-    deliveryFreeFee: "free",
-    deliveryMinSummary: (amount) => `Minimum order ${amount}`,
+    bandsTable: {
+      distance: "Distance",
+      fee: "Fee",
+      minOrder: "Minimum",
+      freeFrom: "Free from",
+      free: "free",
+      none: "none",
+      within: (distance) => `Within ${distance}`,
+    },
     editDelivery: "Edit delivery",
     setUpDelivery: "Set up delivery",
     deliveryHint:
@@ -511,7 +574,7 @@ export const onlineMessages: Record<Language, typeof zh> = {
     originCheck: "Check on Google Maps",
     tiersTitle: "Delivery bands",
     tiersHint:
-      "Nearest first, at most 5; the last one is the farthest you deliver. A fee of 0 means free delivery.",
+      "Nearest first, at most 8; the last one is the farthest you deliver. A fee of 0 means free delivery.",
     tierKm: "Up to (km)",
     tierFee: "Fee (€)",
     tierKmLabel: (index) => `Band ${index}: maximum kilometres`,
@@ -521,6 +584,8 @@ export const onlineMessages: Record<Language, typeof zh> = {
     tierKmInvalid: (index) => `Band ${index}: kilometres from 0.1 to 30, with at most one decimal.`,
     tierFeeInvalid: (index) => `Band ${index}: enter the fee, e.g. 2 or 2.50; 0 if free.`,
     tierRepeated: (index) => `Band ${index}: same distance as another band.`,
+    tierAmountsInvalid: (index) =>
+      `Band ${index}: the free delivery threshold must be above the minimum order.`,
     setupIncomplete: "Before turning delivery on, add at least one band.",
     paymentDeliveryWarning:
       "Customers pay “Online only”, but checkout can’t work out this restaurant’s delivery fee, so delivery can’t be ordered. You can ask the platform to change how customers pay.",
@@ -533,12 +598,31 @@ export const onlineMessages: Record<Language, typeof zh> = {
     noteLanguages: { zh: "Chinese", it: "Italian", en: "English" },
     deliveryPlaceholder: "E.g. central Prato only; may run late when it rains.",
     deliveryTooLong: (language) => `The ${language} note takes at most 500 characters.`,
-    deliveryMinOrder: "Minimum order (€, optional)",
-    deliveryMinOrderHint:
-      "Delivery only: the dishes, after any coupon, must reach it; the delivery fee doesn’t count. Leave empty for none.",
-    deliveryMinOrderInvalid:
-      "The minimum order must be above 0, e.g. 15 or 15.50; leave empty for none.",
     saveDelivery: "Save delivery",
+    minOrder: {
+      title: "Minimum order",
+      note: "Bands without a minimum take any amount.",
+      add: "Set a minimum",
+      edit: (amount) => `Edit the ${amount} minimum`,
+      editAction: "Edit",
+      minimum: "Minimum order (€)",
+      hint: "Based on the food subtotal after any coupon; the delivery fee doesn’t count.",
+      bands: "Applies to",
+      all: "Select all current bands",
+      within: (max) => `Within ${max}`,
+      range: (min, max) => `Over ${min}, up to ${max}`,
+      current: (amount) => `Currently ${amount} minimum`,
+      replace: (amount) => `Replaces the ${amount} minimum`,
+      summary: (amount) => `Minimum ${amount}`,
+      bandSeparator: ", ",
+      bandSuffix: "",
+      done: "Done",
+      remove: "Remove minimum",
+      amountProblem: "Enter an amount above 0.",
+      bandsProblem: "Select at least one band.",
+      limit: (amount) =>
+        `The minimum must stay below these bands’ free delivery threshold (${amount}).`,
+    },
     freeDelivery: {
       title: "Free delivery",
       add: "Set a threshold",
@@ -560,6 +644,7 @@ export const onlineMessages: Record<Language, typeof zh> = {
       removalPending: "After you save, bands with a removed threshold will use their base fee.",
       amountProblem: "Enter an amount above 0.",
       bandsProblem: "Select at least one band.",
+      limit: (amount) => `The threshold must be above these bands’ minimum order (${amount}).`,
     },
     couponsTitle: "Coupons",
     couponsHint:
@@ -627,12 +712,15 @@ const ordersZh = {
   acceptDeliveryLabel: (number: number, minutes: number) =>
     `接单 #${number}，${minutes} 分钟内送达`,
   tierChoice: "配送档位（按路线的路程）",
-  tierDistance: (distance: string) => `${distance} 内`,
+  // A band cell is a quarter of a phone's width: "≤ 3 km" reads the same in every language.
+  tierDistance: (distance: string) => `≤ ${distance}`,
   free: "免费",
   noTiers: "餐厅没有配送档位，选不了配送费：请打电话和顾客商量，或拒单。",
   quotedFee: (fee: string, distance: string) => `配送费 ${fee} · 约 ${distance} · 已向顾客报价`,
   deliveryTotal: (subtotal: string, fee: string, total: string) =>
     `小计 ${subtotal} + 配送费 ${fee} = 合计 ${total}`,
+  belowBandMinimum: (minimum: string, short: string) =>
+    `低于这一档的起送金额 ${minimum}，差 ${short}。`,
   doorbell: (notes: string) => `门铃、楼层：${notes}`,
   toCollect: (amount: string) => `应收 ${amount}`,
   feeIncluded: (amount: string) => `含配送费 ${amount}`,
@@ -650,6 +738,7 @@ const ordersZh = {
     BUSY: "现在太忙",
     CLOSING: "即将打烊",
     OUT_OF_RANGE: "超出配送范围",
+    BELOW_MIN_ORDER: "未达起送金额",
   },
   noReason: "不说明原因",
   rejectConfirm: "确认拒单",
@@ -718,13 +807,15 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     acceptDeliveryLabel: (number, minutes) =>
       `Accetta #${number}, consegna entro ${minutes} minuti`,
     tierChoice: "Fascia di consegna (in base ai km del percorso)",
-    tierDistance: (distance) => `Entro ${distance}`,
+    tierDistance: (distance) => `≤ ${distance}`,
     free: "gratis",
     noTiers:
       "Il ristorante non ha fasce di consegna, quindi non c’è un costo da scegliere: chiama il cliente o rifiuta l’ordine.",
     quotedFee: (fee, distance) => `Consegna ${fee} · circa ${distance} · già indicata al cliente`,
     deliveryTotal: (subtotal, fee, total) =>
       `Subtotale ${subtotal} + consegna ${fee} = totale ${total}`,
+    belowBandMinimum: (minimum, short) =>
+      `Sotto l’ordine minimo di questa fascia (${minimum}): mancano ${short}.`,
     doorbell: (notes) => `Citofono, piano: ${notes}`,
     toCollect: (amount) => `Da incassare ${amount}`,
     feeIncluded: (amount) => `consegna inclusa ${amount}`,
@@ -743,6 +834,7 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
       BUSY: "Troppo lavoro",
       CLOSING: "Stiamo chiudendo",
       OUT_OF_RANGE: "Fuori zona di consegna",
+      BELOW_MIN_ORDER: "Sotto l’ordine minimo",
     },
     noReason: "Nessun motivo",
     rejectConfirm: "Rifiuta l’ordine",
@@ -807,7 +899,7 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
     acceptDeliveryLabel: (number, minutes) =>
       `Accept #${number}, delivered within ${minutes} minutes`,
     tierChoice: "Delivery band (by route distance)",
-    tierDistance: (distance) => `Within ${distance}`,
+    tierDistance: (distance) => `≤ ${distance}`,
     free: "free",
     noTiers:
       "The restaurant has no delivery bands, so there is no fee to pick: call the customer or reject the order.",
@@ -815,6 +907,8 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
       `Delivery fee ${fee} · about ${distance} · quoted to the customer`,
     deliveryTotal: (subtotal, fee, total) =>
       `Subtotal ${subtotal} + delivery ${fee} = total ${total}`,
+    belowBandMinimum: (minimum, short) =>
+      `Below this band’s minimum order of ${minimum}: ${short} short.`,
     doorbell: (notes) => `Doorbell, floor: ${notes}`,
     toCollect: (amount) => `To collect ${amount}`,
     feeIncluded: (amount) => `incl. delivery ${amount}`,
@@ -833,6 +927,7 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
       BUSY: "Too busy right now",
       CLOSING: "About to close",
       OUT_OF_RANGE: "Outside the delivery area",
+      BELOW_MIN_ORDER: "Below the minimum order",
     },
     noReason: "No reason",
     rejectConfirm: "Reject order",

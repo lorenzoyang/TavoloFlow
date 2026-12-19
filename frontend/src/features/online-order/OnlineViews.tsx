@@ -506,7 +506,7 @@ export function OnlineCartPanel({
   const verification = useVerification(model, data, language, callAction ?? null);
   const pending = model.cart.pending;
   const lines = model.cart.lines;
-  const minOrderCents = data.restaurant.deliveryMinOrderCents;
+  const minOrderCents = model.minOrderCents;
   // Results of the footer's actions show beside them; while a submission is unresolved they belong
   // with the lookup and retry actions in the body instead.
   const footer = lines.length > 0;

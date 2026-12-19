@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ExternalLink, Plus, X } from "lucide-react";
+import { DeliveryBandsTable } from "@/components/delivery-bands-table";
 import { Notice } from "@/components/notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,14 +10,13 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { reveal } from "@/features/menu/form-values";
-import { formatKm, formatMoney } from "@/lib/format";
 import { LANGUAGES } from "@/lib/language";
 import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
 import { saveDelivery } from "./api";
 import { onlineMessages } from "./messages";
-import { FreeDeliverySettings, type FreeDeliveryEdit } from "./FreeDeliverySettings";
+import { TierAmountSettings, type TierAmountEdit } from "./TierAmountSettings";
 import {
   deliveryAutoQuotes,
   deliveryDraft,
@@ -27,15 +27,19 @@ import {
   originMapsUrl,
   paymentDeliveryWarning,
   sameDelivery,
+  tierAmountIds,
   type DeliveryDraft,
+  type TierAmount,
   type TierDraft,
 } from "./state";
 import type { SettingsCardProps } from "./settings-card";
 import { useCardEditor } from "./useCardEditor";
 
-// OWNER: the switch, the fee bands, the minimum order and the note per language, saved together like
-// the week of hours. The restaurant's location, which the platform sets, shows read-only. Folded, the
-// card shows its bands; the form opens from the edit button and folds again after a save or Cancel. In
+// OWNER: the switch, the fee bands with their minimum orders and free-delivery thresholds, and the note
+// per language, saved together like the week of hours. The restaurant's location, which the platform
+// sets, shows read-only. Folded, the card shows its bands as a table; the form opens from the edit
+// button and folds again after a save or Cancel. The two band amounts are set in groups, minimums
+// first, because each band's threshold must be above its minimum. In
 // the form the switch turns the whole card on, so it comes first, and the badge beside the title shows
 // the saved state: a switch changed but not saved never reads as delivery being on. Turning it on
 // still needs the location and a band when saving.
@@ -51,13 +55,15 @@ export function DeliverySettingsCard({
   const { editing, headingRef, editRef, open, close } = useCardEditor(edited);
   // The local edit survives background refreshes until it is saved or discarded.
   const [draft, setDraft] = useState<DeliveryDraft | null>(null);
-  const [freeDeliveryEdit, setFreeDeliveryEdit] = useState<{
-    selection: NonNullable<FreeDeliveryEdit>;
+  // The open group editor, one at a time: which amount, which group, and the draft it started from.
+  const [amountEdit, setAmountEdit] = useState<{
+    kind: TierAmount;
+    selection: NonNullable<TierAmountEdit>;
     snapshot: DeliveryDraft;
   } | null>(null);
   const [validation, setValidation] = useState<{ message: string; field: string } | null>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
-  const value = draft ?? freeDeliveryEdit?.snapshot ?? deliveryDraft(settings);
+  const value = draft ?? amountEdit?.snapshot ?? deliveryDraft(settings);
   const hasOrigin = settings.deliveryOriginLat !== null;
   const parsed = deliveryInput(value, hasOrigin);
   const unchanged = draft === null || (parsed.ok && sameDelivery(parsed.input, settings));
@@ -101,7 +107,7 @@ export function DeliverySettingsCard({
     (problem.part === part || (part === "km" && problem.part === "repeated"));
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || freeDeliveryEdit !== null) return;
+    if (busy || amountEdit !== null) return;
     if (!parsed.ok) {
       const { problem } = parsed;
       const [message, field] =
@@ -114,8 +120,11 @@ export function DeliverySettingsCard({
                   (problem.part === "km" ? m.tierKmInvalid : m.tierRepeated)(problem.index + 1),
                   `delivery-tier-km-${problem.index}`,
                 ]
-            : problem.field === "minOrder"
-              ? [m.deliveryMinOrderInvalid, "delivery-min-order"]
+            : problem.field === "tierAmounts"
+              ? [
+                  m.tierAmountsInvalid(problem.index + 1),
+                  tierAmountIds("freeDeliveryMinCents").title,
+                ]
               : problem.field === "note"
                 ? [
                     m.deliveryTooLong(m.noteLanguages[problem.language]),
@@ -137,7 +146,7 @@ export function DeliverySettingsCard({
   function cancel() {
     setDraft(null);
     setValidation(null);
-    setFreeDeliveryEdit(null);
+    setAmountEdit(null);
     close();
   }
   const title = (
@@ -213,7 +222,7 @@ export function DeliverySettingsCard({
           <fieldset
             className="space-y-2"
             aria-describedby="delivery-tiers-hint"
-            disabled={freeDeliveryEdit !== null}
+            disabled={amountEdit !== null}
           >
             <legend className="text-sm font-medium">{m.tiersTitle}</legend>
             <p id="delivery-tiers-hint" className="text-sm leading-6 text-muted-foreground">
@@ -280,42 +289,25 @@ export function DeliverySettingsCard({
               {m.addTier}
             </Button>
           </fieldset>
-          <div className="space-y-2">
-            <Label htmlFor="delivery-min-order">{m.deliveryMinOrder}</Label>
-            <Input
-              id="delivery-min-order"
-              className="max-w-40"
-              inputMode="decimal"
-              autoComplete="off"
-              value={value.minOrder}
-              disabled={busy}
-              aria-invalid={problem?.field === "minOrder"}
-              aria-describedby="delivery-min-order-hint"
-              onChange={(event) => edit({ ...value, minOrder: event.target.value })}
+          {(["minOrderCents", "freeDeliveryMinCents"] as const).map((kind) => (
+            <TierAmountSettings
+              key={kind}
+              kind={kind}
+              tiers={value.tiers}
+              savedTiers={draft ? settings.deliveryTiers : undefined}
+              editing={amountEdit?.kind === kind ? amountEdit.selection : null}
+              locked={amountEdit !== null && amountEdit.kind !== kind}
+              busy={busy}
+              onEdit={(selection) =>
+                setAmountEdit(selection === null ? null : { kind, selection, snapshot: value })
+              }
+              onApply={(tiers) => {
+                if (tiers.some((tier, index) => tier[kind] !== value.tiers[index][kind]))
+                  edit({ ...value, tiers });
+                setAmountEdit(null);
+              }}
             />
-            <p id="delivery-min-order-hint" className="text-sm leading-6 text-muted-foreground">
-              {m.deliveryMinOrderHint}
-            </p>
-          </div>
-          <FreeDeliverySettings
-            tiers={value.tiers}
-            savedTiers={draft ? settings.deliveryTiers : undefined}
-            editing={freeDeliveryEdit?.selection ?? null}
-            busy={busy}
-            onEdit={(selection) =>
-              setFreeDeliveryEdit(selection === null ? null : { selection, snapshot: value })
-            }
-            onApply={(tiers) => {
-              if (
-                tiers.some(
-                  (tier, index) =>
-                    tier.freeDeliveryMinCents !== value.tiers[index].freeDeliveryMinCents,
-                )
-              )
-                edit({ ...value, tiers });
-              setFreeDeliveryEdit(null);
-            }}
-          />
+          ))}
           {LANGUAGES.map((language) => (
             <div key={language} className="space-y-2">
               <Label htmlFor={`delivery-note-${language}`}>
@@ -348,7 +340,7 @@ export function DeliverySettingsCard({
               <Button
                 type="submit"
                 className="px-3 md:px-4"
-                disabled={busy || unchanged || freeDeliveryEdit !== null}
+                disabled={busy || unchanged || amountEdit !== null}
               >
                 {m.saveDelivery}
               </Button>
@@ -369,7 +361,6 @@ export function DeliverySettingsCard({
   );
 }
 
-// The saved bands, nearest first, with their free-delivery thresholds and the minimum order.
 // The restaurant's point for delivery routes: only the platform sets it, so the owner sees whether it
 // is there and can check it on a map. A failed save check focuses it when delivery needs it.
 function DeliveryLocation({
@@ -412,33 +403,18 @@ function DeliveryLocation({
   );
 }
 
+// The saved bands, nearest first, with their minimum orders and free-delivery thresholds: the same
+// table customers see at checkout.
 function DeliverySummary({ settings }: { settings: SettingsCardProps["settings"] }) {
   const language = useStaffLanguage();
   const m = onlineMessages[language];
   if (!settings.deliveryEnabled)
     return <p className="text-sm text-muted-foreground">{m.deliveryOff}</p>;
-  const money = (cents: number) => formatMoney(cents, language);
   return (
-    <ul className="space-y-1 text-sm">
-      {[...settings.deliveryTiers]
-        .sort((a, b) => a.maxMeters - b.maxMeters)
-        .map((tier) => (
-          <li key={tier.maxMeters} className="wrap-break-word">
-            {m.deliveryBand(
-              m.freeDelivery.within(formatKm(tier.maxMeters, language)),
-              tier.feeCents ? money(tier.feeCents) : m.deliveryFreeFee,
-            )}
-            {tier.feeCents > 0 && tier.freeDeliveryMinCents != null && (
-              <span className="text-muted-foreground">
-                {" · "}
-                {m.freeDelivery.summary(money(tier.freeDeliveryMinCents))}
-              </span>
-            )}
-          </li>
-        ))}
-      {settings.deliveryMinOrderCents != null && (
-        <li>{m.deliveryMinSummary(money(settings.deliveryMinOrderCents))}</li>
-      )}
-    </ul>
+    <DeliveryBandsTable
+      tiers={[...settings.deliveryTiers].sort((a, b) => a.maxMeters - b.maxMeters)}
+      language={language}
+      labels={m.bandsTable}
+    />
   );
 }

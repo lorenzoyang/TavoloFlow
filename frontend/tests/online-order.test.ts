@@ -9,6 +9,8 @@ import {
   couponDiscountCents,
   createOnlineIntent,
   currentQuote,
+  deliveryMinimumLabel,
+  deliveryMinOrderCents,
   deliveryNote,
   deliveryShortfallCents,
   emptyOnlineCart,
@@ -648,6 +650,17 @@ test("the status page follows the phase, then the session and its dishes", () =>
       "rejectedOutOfRange",
       true,
     ],
+    [
+      {
+        phase: "REJECTED",
+        sessionStatus: null,
+        rejectReason: "BELOW_MIN_ORDER",
+        fulfillment: "DELIVERY",
+      },
+      "rejected",
+      "rejectedBelowMinOrder",
+      true,
+    ],
     [{ phase: "REJECTED", sessionStatus: null }, "rejected", "rejectedNoReason", true],
     [{ items: [line("NEW"), line("READY")] }, "preparing", "preparingPickup", false],
     [{ fulfillment: "DELIVERY" }, "preparing", "preparingDelivery", false],
@@ -896,6 +909,33 @@ test("the delivery minimum compares the total shown, which takes the coupon off 
   assert.equal(deliveryShortfallCents(shown(cart), 2161), 1);
 });
 
+test("a delivery must reach its band's minimum: the quoted band's, otherwise the lowest band's", () => {
+  const band = (maxMeters: number, minOrderCents: number | null) => ({
+    maxMeters,
+    feeCents: 200,
+    minOrderCents,
+    freeDeliveryMinCents: null,
+  });
+  const tiers = [band(3000, 1500), band(6000, 2500), band(9000, 3000)];
+  // Quoted: the band the address falls in, even when it has none.
+  assert.equal(deliveryMinOrderCents(tiers, tiers[1]), 2500);
+  assert.equal(deliveryMinOrderCents([band(3000, null)], band(3000, null)), null);
+  // Not quoted: the lowest any band asks, whatever their order; nothing when one band asks nothing,
+  // because the order may be for that band, and nothing without bands.
+  assert.equal(deliveryMinOrderCents([tiers[2], tiers[0], tiers[1]], null), 1500);
+  assert.equal(deliveryMinOrderCents([...tiers, band(12_000, null)], null), null);
+  assert.equal(deliveryMinOrderCents([], null), null);
+
+  // The delivery choice names the one minimum, or the lowest "from" when they differ.
+  assert.deepEqual(deliveryMinimumLabel(tiers), { cents: 1500, varies: true });
+  assert.deepEqual(deliveryMinimumLabel([band(3000, 1500), band(6000, 1500)]), {
+    cents: 1500,
+    varies: false,
+  });
+  assert.equal(deliveryMinimumLabel([band(3000, null), band(6000, 2500)]), null);
+  assert.equal(deliveryMinimumLabel([]), null);
+});
+
 test("an unknown submission keeps its saved coupon amount after reload, ahead of the form", () => {
   const cart = addItem(emptyOnlineCart(restaurant), { ...item, salePriceCents: 990 });
   const coupon = { code: "ESTATE15", percentOff: 15 };
@@ -1005,7 +1045,7 @@ test("a delivery quote counts only for the address it was asked about", () => {
 test("a quoted fee joins the total during checkout and stays with an unknown submission", () => {
   const cart = filled();
   const form = { ...delivery, quote: quoted };
-  const tier = { maxMeters: 3000, feeCents: 200, freeDeliveryMinCents: null };
+  const tier = { maxMeters: 3000, feeCents: 200, minOrderCents: null, freeDeliveryMinCents: null };
   const amounts = onlineCartAmounts(cart, cart, form, tier);
   assert.equal(amounts.deliveryFeeCents, 200);
   assert.equal(amounts.payableCents, amounts.totalCents + 200);
@@ -1032,9 +1072,9 @@ test("checkout reprices the matching band after a coupon and freezes the fee act
   const cart = filled();
   const form = { ...delivery, quote: quoted };
   const tiers = [
-    { maxMeters: 2000, feeCents: 100, freeDeliveryMinCents: 2400 },
-    { maxMeters: 4000, feeCents: 200, freeDeliveryMinCents: 2400 },
-    { maxMeters: 6000, feeCents: 400, freeDeliveryMinCents: 3000 },
+    { maxMeters: 2000, feeCents: 100, minOrderCents: null, freeDeliveryMinCents: 2400 },
+    { maxMeters: 4000, feeCents: 200, minOrderCents: null, freeDeliveryMinCents: 2400 },
+    { maxMeters: 6000, feeCents: 400, minOrderCents: null, freeDeliveryMinCents: 3000 },
   ];
   const band = quotedDeliveryTier(form, tiers);
   assert.equal(band, tiers[1]);
@@ -1115,8 +1155,8 @@ test("freeing an unpaid intent refills checkout as the order was sent, its quote
     quote: quoted,
   };
   const tiers = [
-    { maxMeters: 2000, feeCents: 100, freeDeliveryMinCents: null },
-    { maxMeters: 4000, feeCents: 300, freeDeliveryMinCents: 3000 },
+    { maxMeters: 2000, feeCents: 100, minOrderCents: null, freeDeliveryMinCents: null },
+    { maxMeters: 4000, feeCents: 300, minOrderCents: null, freeDeliveryMinCents: 3000 },
   ];
   // Two ramen less 10% stay below the band's free delivery.
   const fee = onlineCartAmounts(
@@ -1226,7 +1266,12 @@ test("a quoted delivery must fit before discounts, including during unknown-resu
   const cart = filled();
   const form = { ...delivery, quote: quoted, coupon: { code: "EAT10", percentOff: 10 } };
   const feeAtLimit = Number.MAX_SAFE_INTEGER - 2400;
-  const band = { maxMeters: 3000, feeCents: feeAtLimit, freeDeliveryMinCents: null };
+  const band = {
+    maxMeters: 3000,
+    feeCents: feeAtLimit,
+    minOrderCents: null,
+    freeDeliveryMinCents: null,
+  };
   const good = createOnlineIntent(cart, form, requestId, offline, feeAtLimit);
   assert.equal(
     onlineCartAmounts(cart, cart, form, band).payableCents,

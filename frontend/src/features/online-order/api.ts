@@ -26,9 +26,8 @@ export type OnlineMenu = {
     deliveryNoteZh: string | null;
     deliveryNoteIt: string | null;
     deliveryNoteEn: string | null;
-    // A delivery order's dishes, after the coupon, must reach it; null for no minimum.
-    deliveryMinOrderCents: number | null;
     // The fee bands by road distance, nearest first; the last is the farthest the restaurant delivers.
+    // A band's minimum order applies to a delivery order's dishes after the coupon (deliveryMinOrderCents).
     deliveryTiers: DeliveryTier[];
     // Whether checkout can price the address automatically (readDeliveryQuote).
     deliveryAutoQuote: boolean;
@@ -79,7 +78,7 @@ export type CouponPreview = { code: string; percentOff: number };
 export type CouponDiscount = CouponPreview & { discountCents: number };
 
 export type OnlinePhase = "AWAITING_PAYMENT" | "WAITING" | "EXPIRED" | "REJECTED" | "ACCEPTED";
-export type RejectReason = "SOLD_OUT" | "BUSY" | "CLOSING" | "OUT_OF_RANGE";
+export type RejectReason = "SOLD_OUT" | "BUSY" | "CLOSING" | "OUT_OF_RANGE" | "BELOW_MIN_ORDER";
 
 // The customer's status page. Before acceptance the lines are the submitted snapshot (status null);
 // afterwards they are the order items with the kitchen's progress.
