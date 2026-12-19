@@ -50,9 +50,9 @@ order, into the restaurant's own Stripe account. The app does not replace a fisc
   levels that can add to the price, and sale prices that every menu shows beside the struck-through
   regular price, and the tables, download QR codes and printable table cards, close the bill after
   payment and browse the bill history. For online ordering they set the public phone, weekly hours,
-  advance notice for scheduled pickup and delivery rules. Each distance band can waive its fee once
-  the food subtotal after coupons reaches its threshold. A separate optional minimum applies to all
-  deliveries. Owners create coupon codes, correct delivery fees
+  advance notice for scheduled pickup and delivery rules. Each distance band can have its own
+  minimum order and waive its fee once the food subtotal after coupons reaches its threshold.
+  Owners create coupon codes, correct delivery fees
   and close collected or delivered orders; anything to refund is refunded automatically. From Home, owners can read and acknowledge their restaurant's
   subscription notices.
 - **Platform administrators** create restaurants and their accounts, choose each restaurant's color

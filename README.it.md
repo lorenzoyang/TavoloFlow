@@ -53,9 +53,9 @@ ristorante stesso. L'app non sostituisce il registratore di cassa.
   piccantezza che possono avere un supplemento, e i prezzi scontati che ogni menu mostra accanto al
   prezzo pieno barrato, e i tavoli, scarica i QR e i segnatavolo da stampare, chiude il conto dopo
   l'incasso e consulta lo storico dei conti. Per gli ordini online imposta telefono, orari, preavviso
-  per il ritiro programmato e regole di consegna. Ogni fascia di distanza può avere una soglia per la
-  consegna gratuita, calcolata sui piatti dopo lo sconto. L'ordine minimo facoltativo vale per tutte
-  le consegne. Il titolare crea i codici sconto, corregge il costo di
+  per il ritiro programmato e regole di consegna. Ogni fascia di distanza può avere un proprio ordine
+  minimo e una soglia per la consegna gratuita, calcolati sui piatti dopo lo sconto. Il titolare
+  crea i codici sconto, corregge il costo di
   consegna e chiude gli ordini ritirati o consegnati; se c'è qualcosa da rimborsare, il
   rimborso parte da solo. Nella Home vede gli avvisi di abbonamento del
   proprio ristorante e può confermarne la lettura.

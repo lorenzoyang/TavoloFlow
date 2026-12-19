@@ -626,7 +626,7 @@ It asks for a username and password (6–128 characters; nothing shows while you
 2. Check that ordering is not paused and the current time is inside a saved slot: the page must say customers can order. Phone and hours are required; the “QR ordering” switch does not control online orders.
 3. Open the link on another phone, add dishes and go to order confirmation. With Turnstile enabled, check that the widget appears: submission must stay disabled until verification completes. Simply browsing the menu, opening the privacy page or checking order status must not load the widget.
 4. Submit a pickup order. Accept it with an estimated time on `/staff/online`, then check Kitchen, Pass (only with QR dine-in), owner bill closure and the customer status page `/o/{token}`. Healthy containers and successful deployment preflight do not replace this test on the real domain with real keys.
-5. If the restaurant delivers, set "Restaurant location (delivery)" on the restaurant's page: paste the coordinates from Google Maps and check them with the map link. Then the owner opens the "Delivery" card in "Online ordering settings", sets the bands and optional minimum, turns on "Offer delivery", and taps "Save delivery". Start a delivery order from a fresh customer page. If you use Geoapify, tap "Calculate delivery fee" and check the fee before submitting. Accept the order and verify it keeps the quoted fee. If the restaurant needs to confirm the fee, pick a band on acceptance and verify the fee on the customer’s page.
+5. If the restaurant delivers, set "Restaurant location (delivery)" on the restaurant's page: paste the coordinates from Google Maps and check them with the map link. Then the owner opens the "Delivery" card in "Online ordering settings", sets the bands with their optional minimum orders, turns on "Offer delivery", and taps "Save delivery". Start a delivery order from a fresh customer page. If you use Geoapify, tap "Calculate delivery fee" and check the fee before submitting. Accept the order and verify it keeps the quoted fee. If the restaurant needs to confirm the fee, pick a band on acceptance and verify the fee on the customer’s page.
 6. If the restaurant wants online payment, it needs its own Stripe account, opened with its own VAT number. With the owner at the Stripe Dashboard, open "Online payment" → "Connect" on the restaurant's page and follow the steps shown together: a secret key with Write on Checkout Sessions, Payment Intents, Charges and Refunds and Webhook Endpoints, pasted into the field right away, never through chat or email. Start with an `rk_test_` key from the restaurant's sandbox: the section must show "Connected · test mode" and, for the webhook, "Created in Stripe". Then, in the same section, choose in "Customer payment" the mode the owner wants. With Stripe's test cards (4242 4242 4242 4242; 4000 0025 0000 3155 for 3D Secure) try an order paid and accepted, one rejected (the hold is released within about a minute) and one closed after cancelling a dish (the refund goes out by itself). Once every test order has ended and 35 minutes have passed since the last submission, tap "Change key" and paste the `rk_live_` key: while payments are still to be settled the server accepts only a key from the same account, and the sandbox is a different account. Tell the owner that disputes (chargebacks) are handled in the Stripe Dashboard, where they can also turn on email receipts.
 
 Online-only restaurants skip the table and Floor steps. Platform administrators cannot close bills for owners. Test orders stay in history: use a clearly marked test restaurant and do not delete rows manually with SQL.
@@ -800,6 +800,14 @@ No new variables are needed. The production Compose passes `Stripe__PublicOrigin
 
 Before rolling back to an earlier version with `--schema-compatible`, disconnect Stripe ("Disconnect" on the restaurant's page) in every restaurant that connected it. The old version neither releases nor refunds, and it would show staff the requests still awaiting payment. Disconnecting succeeds only when no payment is left to settle, and puts the restaurant back to "In person only". So that no new ones arrive meanwhile, first choose "In person only" in "Customer payment"; an abandoned payment page blocks disconnecting until 35 minutes after submission.
 
+#### First upgrade with a minimum order per band
+
+The `upgrade.sh` summary shows the `DeliveryTierMinimum` migration. The delivery minimum order moves from the restaurant to the individual bands: the migration copies each restaurant's minimum into all of its bands, then **drops the restaurant column**. Restaurants can now have up to eight bands. A free-delivery threshold must now be above its band's minimum: if a band has a threshold equal to or below the restaurant's old minimum, the migration stops. In that case, raise the threshold or lower the minimum before installing. Download a backup before installing.
+
+No new variables are needed. After upgrading, reload staff pages on every device: an old page can no longer save delivery settings, rather than clearing the minimums. The owner finds the copied minimums under **Minimum order** in the "Delivery" card and can set a different one per band.
+
+Do not roll back to an earlier version with `--schema-compatible`: the old version looks for the dropped column. If you need to go back, restore the backup while the restaurant is closed, or fix and release a new version.
+
 #### Manual procedure
 
 These are the same steps that the two scripts of [Releasing with the scripts](releasing.md) run for you.
@@ -930,7 +938,7 @@ Then repeat the real order test above. This procedure is for installations alrea
 
 #### Rolling back to the previous version
 
-For a rollback across these migrations, follow the checks for [scheduled pickup and free delivery](#first-upgrade-with-scheduled-pickup-and-free-delivery) and for [online payment](#first-upgrade-with-online-payment). The [monthly subscriptions](#first-upgrade-with-monthly-subscriptions) migration does not allow going back to an earlier version.
+For a rollback across these migrations, follow the checks for [scheduled pickup and free delivery](#first-upgrade-with-scheduled-pickup-and-free-delivery) and for [online payment](#first-upgrade-with-online-payment). The [monthly subscriptions](#first-upgrade-with-monthly-subscriptions) and [minimum order per band](#first-upgrade-with-a-minimum-order-per-band) migrations do not allow going back to an earlier version.
 
 ```bash
 sudo cat /opt/tavoloflow/state/current
