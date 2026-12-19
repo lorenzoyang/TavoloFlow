@@ -1368,10 +1368,12 @@ delivery lists its bands with their free-delivery thresholds and the minimum ord
 its own saved or failed result beside the button that sent it; editing the card again clears a saved result (a failure stays until
 the next attempt), so "saved" never stands beside unsaved changes. The page top keeps only read
 errors.
-Time inputs cannot hold 24:00, so 00:00 as a closing time means midnight; the status card writes a
-slot or pause ending at midnight as 24:00 (`formatClosingTime`, `formatWeekdayClosingTime`). Each day
-with slots offers "Copy to other days": a dialog ticks every other day by default and replaces the
-ticked days' slots in the draft (`copyDay`), which the owner still saves. The query key is
+The hours editor picks each time from a menu of quarter hours in 24-hour form (`OPENING_MINUTES`,
+00:00–23:45, and `CLOSING_MINUTES`, 00:15–24:00), never a native time input, whose AM/PM display
+follows the device; the status card also writes a slot or pause ending at midnight as 24:00
+(`formatClosingTime`, `formatWeekdayClosingTime`). Each day with slots offers "Copy to other days":
+a dialog ticks every other day by default and replaces the ticked days' slots in the draft
+(`copyDay`), which the owner still saves. The query key is
 `["online-settings", restaurantId, userId]`; the visible page rereads it every 60 seconds because
 slots and pauses change with the clock. Local form edits survive background refreshes until saved or
 discarded.
@@ -1484,7 +1486,7 @@ discarded.
   (including expiry while waiting) and suspension, with both lock acquisition orders.
 - Abuse protection: `OnlineAbuseTests` covers independent rate budgets, invalid attempts, cookies,
   concurrent browser/IP slots, recovery, number rollback and slot release.
-- Frontend: `tests/online.test.ts` (phone, time inputs, week validation, banner, countdown on
+- Frontend: `tests/online.test.ts` (phone, hours choices, week validation, banner, countdown on
   the server's clock, progress, session labels), `tests/kitchen.test.ts` (shared freshness for writes
   and ringing), `tests/navigation.test.ts`,
   the `/r/{slug}` cases in `tests/public-menu.test.ts`, and `tests/online-order.test.ts` (cart key,

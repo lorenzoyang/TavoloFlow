@@ -12,17 +12,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
 import { saveOnlineHours } from "./api";
 import { onlineMessages } from "./messages";
 import {
+  CLOSING_MINUTES,
   copyDay,
   formatMinute,
   hourRuns,
+  OPENING_MINUTES,
   sameHours,
   WEEKDAYS,
   weekDraft,
@@ -125,16 +127,14 @@ export function HoursSettingsCard({ settings, busy, send, feedback, edited }: Se
                         >
                           {m.opens}
                         </Label>
-                        <Input
+                        <TimeSelect
                           id={`opens-${weekday}-${index}`}
-                          type="time"
+                          minutes={OPENING_MINUTES}
                           value={slot.opens}
-                          onChange={(event) =>
+                          onChange={(opens) =>
                             edit(
                               weekday,
-                              slots.map((s, i) =>
-                                i === index ? { ...s, opens: event.target.value } : s,
-                              ),
+                              slots.map((s, i) => (i === index ? { ...s, opens } : s)),
                             )
                           }
                         />
@@ -152,16 +152,14 @@ export function HoursSettingsCard({ settings, busy, send, feedback, edited }: Se
                         >
                           {m.closes}
                         </Label>
-                        <Input
+                        <TimeSelect
                           id={`closes-${weekday}-${index}`}
-                          type="time"
+                          minutes={CLOSING_MINUTES}
                           value={slot.closes}
-                          onChange={(event) =>
+                          onChange={(closes) =>
                             edit(
                               weekday,
-                              slots.map((s, i) =>
-                                i === index ? { ...s, closes: event.target.value } : s,
-                              ),
+                              slots.map((s, i) => (i === index ? { ...s, closes } : s)),
                             )
                           }
                         />
@@ -190,9 +188,10 @@ export function HoursSettingsCard({ settings, busy, send, feedback, edited }: Se
                         onClick={() =>
                           edit(weekday, [
                             ...slots,
+                            // 12:00–14:30, then 19:00–22:00.
                             slots.length === 0
-                              ? { opens: "12:00", closes: "14:30" }
-                              : { opens: "19:00", closes: "22:00" },
+                              ? { opens: 720, closes: 870 }
+                              : { opens: 1140, closes: 1320 },
                           ])
                         }
                       >
@@ -248,6 +247,34 @@ export function HoursSettingsCard({ settings, busy, send, feedback, edited }: Se
         )}
       </CardContent>
     </Card>
+  );
+}
+
+// A time of day as a menu of 24-hour quarter hours: a time input would show AM/PM on some devices.
+function TimeSelect({
+  id,
+  minutes,
+  value,
+  onChange,
+}: {
+  id: string;
+  minutes: readonly number[];
+  value: number;
+  onChange: (minute: number) => void;
+}) {
+  return (
+    <NativeSelect
+      id={id}
+      className="w-full"
+      value={value}
+      onChange={(event) => onChange(Number(event.target.value))}
+    >
+      {minutes.map((minute) => (
+        <NativeSelectOption key={minute} value={minute}>
+          {formatMinute(minute)}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
   );
 }
 

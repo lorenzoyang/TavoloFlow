@@ -21,18 +21,18 @@ export function formatMinute(minute: number): string {
   return `${String(hours).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }
 
-// The value for <input type="time">, which cannot hold 24:00: midnight as a closing time is 00:00.
-export const timeInputValue = (minute: number) => formatMinute(minute % MINUTES_PER_DAY);
+// The hours editor's choices, every quarter hour like the pickup times the server offers from them.
+// They are menus rather than time inputs, whose AM/PM display depends on the device, so every owner
+// reads 24-hour times; a slot can open from 00:00 to 23:45 and take its last order up to 24:00.
+const QUARTER_HOUR = 15;
+export const OPENING_MINUTES = Array.from(
+  { length: MINUTES_PER_DAY / QUARTER_HOUR },
+  (_, index) => index * QUARTER_HOUR,
+);
+export const CLOSING_MINUTES = OPENING_MINUTES.map((minute) => minute + QUARTER_HOUR);
 
-// Parses an <input type="time"> value. As a closing time, 00:00 means midnight at the end of the day.
-export function parseTime(value: string, closing: boolean): number | null {
-  const match = /^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(value);
-  if (!match) return null;
-  const minute = Number(match[1]) * 60 + Number(match[2]);
-  return closing && minute === 0 ? MINUTES_PER_DAY : minute;
-}
-
-export type SlotDraft = { opens: string; closes: string };
+// Minutes of the local day, as the server stores them.
+export type SlotDraft = { opens: number; closes: number };
 export type WeekDraft = Record<number, SlotDraft[]>;
 
 // One editable row list per weekday, from the saved hours.
@@ -42,10 +42,7 @@ export function weekDraft(hours: OnlineHour[]): WeekDraft {
     week[day] = hours
       .filter((hour) => hour.weekday === day)
       .sort((a, b) => a.opensMinute - b.opensMinute)
-      .map((hour) => ({
-        opens: timeInputValue(hour.opensMinute),
-        closes: timeInputValue(hour.closesMinute),
-      }));
+      .map((hour) => ({ opens: hour.opensMinute, closes: hour.closesMinute }));
   return week;
 }
 
@@ -80,7 +77,7 @@ export function hourRuns(hours: OnlineHour[]): HourRun[] {
   return runs;
 }
 
-export type WeekProblem = "time" | "order" | "overlap" | "tooMany";
+export type WeekProblem = "order" | "overlap" | "tooMany";
 export type WeekResult =
   { ok: true; hours: OnlineHour[] } | { ok: false; weekday: number; problem: WeekProblem };
 
@@ -92,13 +89,9 @@ export function weekHours(week: WeekDraft): WeekResult {
     const drafts = week[weekday] ?? [];
     if (drafts.length > 2) return { ok: false, weekday, problem: "tooMany" };
     const day: OnlineHour[] = [];
-    for (const draft of drafts) {
-      const opensMinute = parseTime(draft.opens, false);
-      const closesMinute = parseTime(draft.closes, true);
-      if (opensMinute === null || closesMinute === null)
-        return { ok: false, weekday, problem: "time" };
-      if (opensMinute >= closesMinute) return { ok: false, weekday, problem: "order" };
-      day.push({ weekday, opensMinute, closesMinute });
+    for (const { opens, closes } of drafts) {
+      if (opens >= closes) return { ok: false, weekday, problem: "order" };
+      day.push({ weekday, opensMinute: opens, closesMinute: closes });
     }
     day.sort((a, b) => a.opensMinute - b.opensMinute);
     if (day.length === 2 && day[1].opensMinute < day[0].closesMinute)

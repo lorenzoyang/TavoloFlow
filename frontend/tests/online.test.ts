@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   activeProgress,
+  CLOSING_MINUTES,
   applyFreeDeliveryMinimum,
   couponInput,
   DELIVERY_MINUTES,
@@ -21,17 +22,16 @@ import {
   MAX_WAITING_REQUESTS,
   normalizeCouponCode,
   normalizePhone,
+  OPENING_MINUTES,
   paymentDeliveryWarning,
   pendingBanner,
   PICKUP_MINUTES,
   rejectReasons,
   requestTimes,
   restoresBaseDeliveryFee,
-  parseTime,
   sameDelivery,
   copyDay,
   sameHours,
-  timeInputValue,
   typedDeliveryFee,
   weekDraft,
   weekHours,
@@ -60,17 +60,18 @@ test("phones keep an optional plus and 6-15 digits, like the server", () => {
     assert.equal(normalizePhone(invalid), null, invalid);
 });
 
-test("time inputs map 00:00 as a closing time to midnight at the end of the day", () => {
-  assert.equal(parseTime("12:30", false), 750);
-  assert.equal(parseTime("00:00", false), 0);
-  assert.equal(parseTime("00:00", true), 1440);
-  assert.equal(parseTime("23:59", true), 1439);
-  for (const invalid of ["24:00", "7:00", "12:60", "", "noon"])
-    assert.equal(parseTime(invalid, true), null, invalid);
-  assert.equal(formatMinute(1440), "24:00");
+test("the hours editor offers 24-hour quarter hours, ending up to 24:00", () => {
+  assert.equal(OPENING_MINUTES.length, 96);
+  assert.equal(CLOSING_MINUTES.length, 96);
+  assert.deepEqual(OPENING_MINUTES.slice(0, 3), [0, 15, 30]);
+  assert.equal(OPENING_MINUTES.at(-1), 1425);
+  assert.deepEqual(CLOSING_MINUTES.slice(0, 2), [15, 30]);
+  assert.equal(CLOSING_MINUTES.at(-1), 1440);
+  assert.ok(OPENING_MINUTES.every((minute, index) => CLOSING_MINUTES[index] === minute + 15));
+  assert.equal(formatMinute(0), "00:00");
   assert.equal(formatMinute(75), "01:15");
-  assert.equal(timeInputValue(1440), "00:00");
-  assert.equal(timeInputValue(1080), "18:00");
+  assert.equal(formatMinute(1425), "23:45");
+  assert.equal(formatMinute(1440), "24:00");
 });
 
 const empty = (): WeekDraft => weekDraft([]);
@@ -108,10 +109,10 @@ test("the hours summary joins consecutive days with the same slots", () => {
 test("a valid week becomes sorted hours and round-trips through the draft", () => {
   const week = empty();
   week[1] = [
-    { opens: "18:00", closes: "00:00" },
-    { opens: "12:00", closes: "15:00" },
+    { opens: 1080, closes: 1440 },
+    { opens: 720, closes: 900 },
   ];
-  week[7] = [{ opens: "11:00", closes: "14:30" }];
+  week[7] = [{ opens: 660, closes: 870 }];
   const result = weekHours(week);
   assert.deepEqual(result, {
     ok: true,
@@ -124,10 +125,12 @@ test("a valid week becomes sorted hours and round-trips through the draft", () =
   assert.ok(result.ok);
   const again = weekHours(weekDraft(result.hours));
   assert.ok(again.ok && sameHours(again.hours, result.hours));
+  // A slot ending at midnight stays 24:00 in the draft, the value the closing menu offers.
+  assert.deepEqual(weekDraft(result.hours)[1][1], { opens: 1080, closes: 1440 });
   // Adjacent slots are allowed.
   week[2] = [
-    { opens: "12:00", closes: "15:00" },
-    { opens: "15:00", closes: "16:00" },
+    { opens: 720, closes: 900 },
+    { opens: 900, closes: 960 },
   ];
   assert.equal(weekHours(week).ok, true);
 });
@@ -135,41 +138,40 @@ test("a valid week becomes sorted hours and round-trips through the draft", () =
 test("copying a day replaces the chosen days' slots with independent copies", () => {
   const week = empty();
   week[2] = [
-    { opens: "12:00", closes: "15:00" },
-    { opens: "19:00", closes: "00:00" },
+    { opens: 720, closes: 900 },
+    { opens: 1140, closes: 1440 },
   ];
-  week[3] = [{ opens: "11:00", closes: "14:00" }];
+  week[3] = [{ opens: 660, closes: 840 }];
   const copied = copyDay(week, 2, [2, 3, 4]);
   assert.deepEqual(copied[3], week[2]);
   assert.deepEqual(copied[4], week[2]);
   // The source day, the days not chosen and the original draft stay as they were.
   assert.equal(copied[2], week[2]);
   assert.deepEqual(copied[1], []);
-  assert.deepEqual(week[3], [{ opens: "11:00", closes: "14:00" }]);
+  assert.deepEqual(week[3], [{ opens: 660, closes: 840 }]);
   // Editing a copy never edits the source.
-  copied[3][0].opens = "10:00";
-  assert.equal(week[2][0].opens, "12:00");
+  copied[3][0].opens = 600;
+  assert.equal(week[2][0].opens, 720);
   // Copying a closed day closes the chosen days.
   assert.deepEqual(copyDay(week, 1, [3])[3], []);
 });
 
 test("invalid days name the weekday and the problem", () => {
   const cases: [WeekDraft[number], string][] = [
-    [[{ opens: "", closes: "15:00" }], "time"],
-    [[{ opens: "15:00", closes: "12:00" }], "order"],
-    [[{ opens: "12:00", closes: "12:00" }], "order"],
+    [[{ opens: 900, closes: 720 }], "order"],
+    [[{ opens: 720, closes: 720 }], "order"],
     [
       [
-        { opens: "12:00", closes: "15:00" },
-        { opens: "14:00", closes: "18:00" },
+        { opens: 720, closes: 900 },
+        { opens: 840, closes: 1080 },
       ],
       "overlap",
     ],
     [
       [
-        { opens: "08:00", closes: "09:00" },
-        { opens: "12:00", closes: "15:00" },
-        { opens: "18:00", closes: "22:00" },
+        { opens: 480, closes: 540 },
+        { opens: 720, closes: 900 },
+        { opens: 1080, closes: 1320 },
       ],
       "tooMany",
     ],

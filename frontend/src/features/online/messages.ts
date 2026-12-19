@@ -70,8 +70,7 @@ const zh = {
   savePhone: "保存电话",
   // Hours
   hoursTitle: "营业时间",
-  hoursHint:
-    "营业时间内自动接单。结束时间是最后接单时间，不是打烊时间；结束时间填 00:00 表示到午夜。",
+  hoursHint: "营业时间内自动接单。结束时间是最后接单时间，不是打烊时间。",
   weekdays: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
   closedDay: "不接单",
   // The hours card's summary while it is folded.
@@ -92,7 +91,6 @@ const zh = {
   weekProblem: (day: string, problem: WeekProblem) =>
     `${day}：${
       {
-        time: "请填写完整的时间。",
         order: "开始时间要早于结束时间。",
         overlap: "第二段不能早于第一段结束。",
         tooMany: "每天最多两段。",
@@ -266,7 +264,7 @@ export const onlineMessages: Record<Language, typeof zh> = {
     savePhone: "Salva telefono",
     hoursTitle: "Orari",
     hoursHint:
-      "Negli orari gli ordini online si aprono da soli. La fine è l’ultimo momento per ordinare, non la chiusura del locale; 00:00 come fine vuol dire mezzanotte.",
+      "Negli orari gli ordini online si aprono da soli. La fine è l’ultimo momento per ordinare, non la chiusura del locale.",
     weekdays: ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"],
     closedDay: "Chiuso",
     hoursEmpty: "Nessun orario impostato.",
@@ -287,7 +285,6 @@ export const onlineMessages: Record<Language, typeof zh> = {
     weekProblem: (day, problem) =>
       `${day}: ${
         {
-          time: "inserisci entrambi gli orari.",
           order: "l’inizio deve precedere la fine.",
           overlap: "la seconda fascia non può iniziare prima della fine della prima.",
           tooMany: "al massimo due fasce al giorno.",
@@ -459,7 +456,7 @@ export const onlineMessages: Record<Language, typeof zh> = {
     savePhone: "Save phone",
     hoursTitle: "Hours",
     hoursHint:
-      "Online ordering opens on its own during these hours. The end is the last time to order, not closing time; 00:00 as the end means midnight.",
+      "Online ordering opens on its own during these hours. The end is the last time to order, not closing time.",
     weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
     closedDay: "Closed",
     hoursEmpty: "No hours set yet.",
@@ -480,7 +477,6 @@ export const onlineMessages: Record<Language, typeof zh> = {
     weekProblem: (day, problem) =>
       `${day}: ${
         {
-          time: "fill in both times.",
           order: "the start must come before the end.",
           overlap: "the second slot can’t start before the first ends.",
           tooMany: "at most two slots a day.",
