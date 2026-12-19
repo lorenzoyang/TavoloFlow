@@ -12,6 +12,8 @@ import { onlineMessages } from "./messages";
 import type { SettingsCardProps } from "./settings-card";
 
 const pickupNoticeChoices = [30, 45, 60, 90, 120];
+// The last day open to new reservations, today being day 0, like the server's DaysAheadChoices.
+const pickupRangeChoices = [1, 3, 7] as const;
 
 export function PickupSettingsCard({ settings, busy, send, feedback, edited }: SettingsCardProps) {
   const language = useStaffLanguage();
@@ -84,10 +86,19 @@ export function PickupSettingsCard({ settings, busy, send, feedback, edited }: S
                   className="w-full"
                   value={value.days}
                   disabled={busy}
-                  onChange={(event) => edit({ ...value, days: event.target.value === "7" ? 7 : 1 })}
+                  onChange={(event) =>
+                    edit({
+                      ...value,
+                      days:
+                        pickupRangeChoices.find((days) => days === Number(event.target.value)) ?? 1,
+                    })
+                  }
                 >
-                  <NativeSelectOption value={1}>{m.tomorrow}</NativeSelectOption>
-                  <NativeSelectOption value={7}>{m.weekAhead}</NativeSelectOption>
+                  {pickupRangeChoices.map((days) => (
+                    <NativeSelectOption key={days} value={days}>
+                      {days === 1 ? m.tomorrow : m.daysAhead(days)}
+                    </NativeSelectOption>
+                  ))}
                 </NativeSelect>
               </div>
             </div>

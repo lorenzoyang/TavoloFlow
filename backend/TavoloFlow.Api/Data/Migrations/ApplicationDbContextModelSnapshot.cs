@@ -1502,7 +1502,7 @@ namespace TavoloFlow.Api.Data.Migrations
 
                             t.HasCheckConstraint("ck_restaurant_payment_mode", "payment_mode IN ('OFFLINE_ONLY', 'ONLINE_ONLY', 'EITHER')");
 
-                            t.HasCheckConstraint("ck_restaurant_pickup_days_ahead", "pickup_max_days_ahead IN (1, 7)");
+                            t.HasCheckConstraint("ck_restaurant_pickup_days_ahead", "pickup_max_days_ahead IN (1, 3, 7)");
 
                             t.HasCheckConstraint("ck_restaurant_pickup_notice", "pickup_min_notice_minutes IN (30, 45, 60, 90, 120)");
 

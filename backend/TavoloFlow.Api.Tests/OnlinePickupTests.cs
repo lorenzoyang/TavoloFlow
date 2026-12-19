@@ -32,9 +32,22 @@ public sealed class OnlinePickupTests(PostgreSqlFixture database) : IClassFixtur
             1,
             (await initial.Content.ReadFromJsonAsync<OnlineSettingsResponse>())!.PickupMaxDaysAhead
         );
-        Assert.Equal(HttpStatusCode.BadRequest, (await ConfigureAsync(owner, 60, 3)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ConfigureAsync(owner, 60, 2)).StatusCode);
         var original = (await customer.GetFromJsonAsync<OnlineMenuResponse>(path))!;
         Assert.DoesNotContain(daySeven, original.PickupTimes!);
+        var dayThree = Saturday.UtcDateTime.AddDays(3);
+        Assert.DoesNotContain(dayThree, original.PickupTimes!);
+
+        using var threeDays = await ConfigureAsync(owner, 60, 3);
+        Assert.Equal(
+            3,
+            (
+                await threeDays.Content.ReadFromJsonAsync<OnlineSettingsResponse>()
+            )!.PickupMaxDaysAhead
+        );
+        var middle = (await customer.GetFromJsonAsync<OnlineMenuResponse>(path))!;
+        Assert.Contains(dayThree, middle.PickupTimes!);
+        Assert.DoesNotContain(dayThree.AddDays(1), middle.PickupTimes!);
 
         Assert.Equal(HttpStatusCode.OK, (await ConfigureAsync(owner, 60, 7)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await ConfigureAsync(owner, null)).StatusCode);

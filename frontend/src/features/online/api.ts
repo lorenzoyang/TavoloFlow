@@ -25,7 +25,7 @@ export type OnlineSettings = {
   publicPhone: string | null;
   hours: OnlineHour[];
   pickupMinNoticeMinutes: number | null;
-  pickupMaxDaysAhead: 1 | 7;
+  pickupMaxDaysAhead: 1 | 3 | 7;
   // Null once the pause has lapsed.
   pausedUntil: string | null;
   status: OnlineStatus;

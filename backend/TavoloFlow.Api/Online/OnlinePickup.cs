@@ -12,6 +12,9 @@ public sealed record OnlinePickupCalendar(DateOnly Today, OnlinePickupDay[] Days
 public static class OnlinePickup
 {
     public static readonly int[] NoticeChoices = [30, 45, 60, 90, 120];
+
+    // The last local day open to new reservations, today being day 0: tomorrow, 3 or 7 days ahead.
+    public static readonly int[] DaysAheadChoices = [1, 3, 7];
     public static readonly int[] PreparationChoices = [10, 20, 30, 45];
     private const int Interval = 15;
 

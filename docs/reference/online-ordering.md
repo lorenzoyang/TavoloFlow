@@ -82,9 +82,9 @@ An OWNER can enable scheduled pickup under online ordering settings. `PUT /api/o
 takes `{ minNoticeMinutes, maxDaysAhead? }` and returns `pickupMinNoticeMinutes` and
 `pickupMaxDaysAhead` with the settings. Send a null minimum notice to switch off new reservations
 and keep the saved range. The editor starts at 60 minutes when first enabled. The available notice
-values are 30, 45, 60, 90 and 120 minutes. The range can end tomorrow (1, the default) or seven
-days ahead (7), inclusive, with today as day zero in the restaurant's time zone. Omitting the range
-keeps the saved value.
+values are 30, 45, 60, 90 and 120 minutes. The range can end tomorrow (1, the default), three
+days ahead (3) or seven days ahead (7), inclusive, with today as day zero in the restaurant's time
+zone. Omitting the range keeps the saved value.
 
 Bootstrap returns `pickupCalendar { today, days: [{ date, periods }] }`. Dates use the restaurant's
 calendar and each element in `periods` lists the available UTC instants in one online slot. Days

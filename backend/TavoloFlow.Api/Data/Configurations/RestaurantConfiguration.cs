@@ -52,7 +52,7 @@ internal sealed class RestaurantConfiguration : IEntityTypeConfiguration<Restaur
                 );
                 table.HasCheckConstraint(
                     "ck_restaurant_pickup_days_ahead",
-                    "pickup_max_days_ahead IN (1, 7)"
+                    "pickup_max_days_ahead IN (1, 3, 7)"
                 );
                 // InputRules.NormalizePhone stores only an optional + and 6-15 digits.
                 table.HasCheckConstraint(

@@ -75,7 +75,7 @@ public sealed class OnlineSettingsService(
                 "minNoticeMinutes",
                 "Invalid period."
             );
-        if (input.MaxDaysAhead is { } days && days is not (1 or 7))
+        if (input.MaxDaysAhead is { } days && !OnlinePickup.DaysAheadChoices.Contains(days))
             throw ApiException.Validation(
                 "Choose a listed last reservation day.",
                 "maxDaysAhead",
