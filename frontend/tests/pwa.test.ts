@@ -304,6 +304,36 @@ test("an order paid online says so in its title, with the same tag as any other 
   }
 });
 
+test("a booking names its pickup day and time in the restaurant's time zone", async () => {
+  // Saturday 12:30 in Rome.
+  const pickupAt = "2026-11-21T11:30:00Z";
+  const expected = {
+    zh: ["新预约 #12 · 周六 12:30 自取", "新预约 #12 · 周六 12:30 自取（已付款）"],
+    it: [
+      "Nuova prenotazione #12 · ritiro sab 12:30",
+      "Nuova prenotazione #12 · ritiro sab 12:30 (pagato)",
+    ],
+    en: ["New booking #12 · pickup Sat 12:30", "New booking #12 · pickup Sat 12:30 (paid)"],
+  };
+  for (const [language, [offline, paid]] of Object.entries(expected)) {
+    for (const [title, isPaid] of [
+      [offline, false],
+      [paid, true],
+    ] as const) {
+      const worker = pushWorker();
+      await worker.push(payload({ number: 12, language, paid: isPaid, pickupAt }));
+      assert.equal(worker.shown[0].title, title);
+      assert.equal(worker.shown[0].options.tag, "online-order-12");
+    }
+  }
+  // A missing or broken time reads as an ordinary order.
+  for (const broken of [null, 12, "tomorrow", ""]) {
+    const worker = pushWorker();
+    await worker.push(payload({ number: 12, language: "en", pickupAt: broken }));
+    assert.equal(worker.shown[0].title, "New online order #12");
+  }
+});
+
 test("a broken push payload still shows a notification, in English without a number", async () => {
   for (const data of [
     payload({ number: 0, language: "constructor" }),

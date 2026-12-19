@@ -855,6 +855,10 @@ namespace TavoloFlow.Api.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("uq_online_request_number");
 
+                    b.HasIndex(new[] { "RestaurantId", "ExpiresAt" }, "ix_online_requests_unaccepted")
+                        .HasDatabaseName("ix_online_requests_unaccepted")
+                        .HasFilter("accepted_at IS NULL");
+
                     b.HasIndex(new[] { "RestaurantId", "ExpiresAt" }, "ix_online_requests_unsettled")
                         .HasDatabaseName("ix_online_requests_unsettled")
                         .HasFilter("payment_method = 'ONLINE' AND accepted_at IS NULL AND payment_settled_at IS NULL");

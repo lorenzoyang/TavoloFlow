@@ -13,6 +13,7 @@ import {
   acceptOnlineRequest,
   cancelReservation,
   onlineActiveQuery,
+  onlineNotAcceptedQuery,
   onlinePendingQuery,
   rejectOnlineRequest,
   type OnlinePendingRequest,
@@ -23,8 +24,9 @@ import type { RejectReason, ReservationCancelReason } from "./state";
 
 type OrdersNotice = { tone: "success" | "warning" | "error"; text: string; requestId?: string };
 
-// The online orders page: the pending list (shared with the banner) and the accepted orders in progress,
-// both polled every 10 seconds while visible and online. Accept and reject persist no pending marker:
+// The online orders page: the pending list (shared with the banner), the accepted orders in progress and
+// the requests that ended without acceptance in the last day, all polled every 10 seconds while visible
+// and online. Accept and reject persist no pending marker:
 // each applies only to a request still waiting, so a repeat just gets ONLINE_REQUEST_CHANGED, and after
 // an unknown result the refreshed list shows whether the request is still waiting.
 export function useOnlineOrders(account: CurrentAccount) {
@@ -41,6 +43,8 @@ export function useOnlineOrders(account: CurrentAccount) {
   } as const;
   const pending = useQuery({ ...onlinePendingQuery(account), ...polling });
   const active = useQuery({ ...onlineActiveQuery(account), ...polling });
+  // Read only, so freshness never gates anything: it only follows the lists above.
+  const notAccepted = useQuery({ ...onlineNotAcceptedQuery(account), ...polling });
   const fresh = syncIsFresh(
     pending.data?.receivedAt ?? 0,
     view.now,
@@ -85,12 +89,14 @@ export function useOnlineOrders(account: CurrentAccount) {
     [ops, pickup.cancelUnknown],
   );
 
-  // A decision changes the pending and active lists, and an acceptance the kitchen, pass and bills.
+  // A decision changes the pending, active and not-accepted lists, and an acceptance the kitchen, pass
+  // and bills.
   const refresh = useCallback(
     () =>
       invalidateStoreViews(client, account, [
         "online-pending",
         "online-active",
+        "online-not-accepted",
         "kitchen",
         "pass",
         "billing",
@@ -160,6 +166,7 @@ export function useOnlineOrders(account: CurrentAccount) {
     view,
     pending,
     active,
+    notAccepted,
     fresh,
     activeFresh,
     stalled,

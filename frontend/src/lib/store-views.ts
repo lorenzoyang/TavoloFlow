@@ -12,7 +12,8 @@ export type StoreView =
   | "tables"
   | "online-settings"
   | "online-pending"
-  | "online-active";
+  | "online-active"
+  | "online-not-accepted";
 
 type Scope = { restaurantId: string; userId: string };
 

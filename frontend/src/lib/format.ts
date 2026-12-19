@@ -103,6 +103,20 @@ export function formatWeekdayTime(
   return `${weekday(value, language, timeZone)} ${formatTime(value, language, timeZone)}`;
 }
 
+// A moment within a week of now, as short as it reads clearly: "10:10" on the restaurant's current day,
+// otherwise "Mon 10:10".
+export function formatNearTime(
+  value: string | number,
+  language: Language = "zh",
+  now: number = Date.now(),
+  timeZone = RESTAURANT_TIME_ZONE,
+) {
+  const day = (at: string | number) => new Date(at).toLocaleDateString("en-CA", { timeZone });
+  return day(value) === day(now)
+    ? formatTime(value, language, timeZone)
+    : formatWeekdayTime(value, language, timeZone);
+}
+
 // A moment that ends something (a slot of opening hours, a pause): midnight is the end of the day
 // before, so it reads 24:00, as the hours editor writes it, never as a 00:00 already past.
 export function formatClosingTime(

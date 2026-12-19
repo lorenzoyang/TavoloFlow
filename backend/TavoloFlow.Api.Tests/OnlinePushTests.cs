@@ -162,6 +162,44 @@ public sealed class OnlinePushTests(PostgreSqlFixture database) : IClassFixture<
     }
 
     [Fact]
+    public async Task Submit_ReservationOverTheWeekend_NamesThePickupAndLivesAtMostADay()
+    {
+        using var host = new AccountTestHost(database, push: true);
+        // Friday 16:00 in Rome; with the weekend closed the next opening is Monday 11:00.
+        host.Clock.Set(new DateTimeOffset(2026, 11, 20, 15, 0, 0, TimeSpan.Zero));
+        var shop = await SeedShopAsync(database);
+        await using (var db = database.CreateContext())
+        {
+            await db
+                .OnlineHours.Where(h => h.RestaurantId == shop.RestaurantId && h.Weekday >= 6)
+                .ExecuteDeleteAsync();
+            await db
+                .Restaurants.Where(r => r.Id == shop.RestaurantId)
+                .ExecuteUpdateAsync(u =>
+                    u.SetProperty(r => r.PickupMinNoticeMinutes, 30)
+                        .SetProperty(r => r.PickupMaxDaysAhead, 3)
+                );
+        }
+        using var device = new TestDevice();
+        await RegisterAsync(host, shop.Staff, device, "it");
+        using var customer = host.Browser();
+        var pickup = new DateTime(2026, 11, 23, 10, 30, 0, DateTimeKind.Utc);
+
+        Assert.Equal(
+            HttpStatusCode.Created,
+            (await SubmitAsync(customer, shop, Guid.NewGuid(), pickup)).StatusCode
+        );
+        var push = Assert.Single(await host.PushService.WaitForAsync(1));
+        // It waits until Monday 11:10, but the notification lives at most a day: the pending list
+        // stays the reminder.
+        Assert.Equal("86400", push.Ttl);
+        Assert.Equal(
+            """{"number":1,"language":"it","pickupAt":"2026-11-23T10:30:00Z"}""",
+            device.Read(push).GetRawText()
+        );
+    }
+
+    [Fact]
     public async Task Send_ResetOrExpiredSignIn_SkipsAndDeletesTheDevice()
     {
         using var host = new AccountTestHost(database, push: true);
@@ -391,7 +429,8 @@ public sealed class OnlinePushTests(PostgreSqlFixture database) : IClassFixture<
     private static async Task<HttpResponseMessage> SubmitAsync(
         HttpClient client,
         OnlineShop shop,
-        Guid id
+        Guid id,
+        DateTime? requestedPickupAt = null
     )
     {
         var csrf = (await client.GetFromJsonAsync<JsonElement>("/api/public/csrf"))
@@ -412,6 +451,7 @@ public sealed class OnlinePushTests(PostgreSqlFixture database) : IClassFixture<
                 {
                     new OrderLineInput(shop.Dish.Id, 1, shop.Dish.PriceCents, null, []),
                 },
+                requestedPickupAt,
             },
             csrf
         );

@@ -67,6 +67,7 @@ function StatusCard({
     BUSY: m.busy,
     PAUSED: m.paused,
     CLOSED_HOURS: m.closedHours,
+    SCHEDULED_ONLY: m.scheduledOnly,
     NOT_OFFERED: m.notOffered,
     SUSPENDED: m.suspended,
   }[settings.status];
@@ -87,9 +88,11 @@ function StatusCard({
           ? m.pausedHint(formatWeekdayClosingTime(settings.pausedUntil, language))
           : settings.status === "CLOSED_HOURS" && settings.nextOpensAt
             ? m.closedHint(formatWeekdayTime(settings.nextOpensAt, language))
-            : settings.status === "NOT_OFFERED"
-              ? m.notOfferedHint
-              : m.suspendedHint;
+            : settings.status === "SCHEDULED_ONLY" && settings.nextOpensAt
+              ? m.scheduledOnlyHint(formatWeekdayTime(settings.nextOpensAt, language))
+              : settings.status === "NOT_OFFERED"
+                ? m.notOfferedHint
+                : m.suspendedHint;
   return (
     <Card>
       <CardContent className="space-y-4">

@@ -80,7 +80,9 @@ and ringing are unchanged. Server contracts, the VAPID key and the sending rules
   notifications may still arrive after sign-out.
 - **Notifications.** `sw.js` turns `{ number, language }` into "新线上订单 #12", "Nuovo ordine online
   #12" or "New online order #12" (with `paid: true`, for an order whose card hold is placed, followed by
-  "（已付款）", " (pagato)" or " (paid)") with a short body, tag `online-order-{number}` (one notification and
+  "（已付款）", " (pagato)" or " (paid)"; with `pickupAt`, for a scheduled pickup, "新预约 #12 · 周六 12:30
+  自取", "Nuova prenotazione #12 · ritiro sab 12:30" or "New booking #12 · pickup Sat 12:30", in
+  Europe/Rome, before any paid suffix; a broken time reads as an ordinary order) with a short body, tag `online-order-{number}` (one notification and
   one system sound per order; `renotify` for a repeated number) and the app icon. A malformed payload
   still shows a generic notification, because browsers require one per push and Safari revokes
   subscriptions that show none. A tap focuses an open `/staff` window and navigates it to

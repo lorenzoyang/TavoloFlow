@@ -218,6 +218,7 @@ Table online_requests {
     (restaurant_id, expires_at) [name: 'ix_online_requests_waiting', note: 'WHERE accepted_at IS NULL AND rejected_at IS NULL']
     (restaurant_id, submitted_at) [name: 'ix_online_requests_contact', note: 'WHERE customer_phone IS NOT NULL']
     (restaurant_id, expires_at) [name: 'ix_online_requests_unsettled', note: 'Partial: WHERE payment_method = ONLINE AND accepted_at IS NULL AND payment_settled_at IS NULL (settlement candidates)']
+    (restaurant_id, expires_at) [name: 'ix_online_requests_unaccepted', note: 'Partial: WHERE accepted_at IS NULL (staff list of requests not accepted in the last 24 hours)']
   }
   Checks {
     `(browser_key IS NULL AND ip_key IS NULL) OR (browser_key IS NOT NULL AND ip_key IS NOT NULL AND browser_key ~ '^[0-9a-f]{64}$' AND ip_key ~ '^[0-9a-f]{64}$')` [name: 'ck_online_request_source']

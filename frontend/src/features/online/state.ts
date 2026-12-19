@@ -457,6 +457,13 @@ export function requestTimes(
   };
 }
 
+// Every request is decided within ten minutes of reaching staff, except a reservation made outside the
+// hours, which waits for the opening: while more than this is left, its card shows by when to confirm
+// instead of a countdown.
+export const COUNTDOWN_SECONDS = 600;
+
+export const showsCountdown = (remainingSeconds: number) => remainingSeconds <= COUNTDOWN_SECONDS;
+
 // "7:05": minutes and seconds left before a request expires.
 export function formatCountdown(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;

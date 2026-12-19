@@ -39,6 +39,7 @@ import {
   rememberOnlineOrder,
   restoreOnlineCart,
   saveOrderToken,
+  scheduledOnlyForm,
   shownPickupTimes,
   statusCopy,
   submissionBody,
@@ -1274,6 +1275,30 @@ test("starting a reservation requires an explicit, currently offered pickup time
   assert.equal(pickupTimeIssue(selected, [time]), null);
   assert.equal(pickupTimeIssue(selected, []), "unavailable");
   assert.equal(pickupTimeIssue(selected, [time], time), "unavailable");
+});
+
+test("outside the hours the form schedules a pickup on the first day offered", () => {
+  const calendar = {
+    today: "2026-11-21",
+    days: [{ date: "2026-11-21", periods: [["2026-11-21T10:30:00Z", "2026-11-21T10:45:00Z"]] }],
+  };
+  // As soon as possible and delivery both give way to a pickup still waiting for its time.
+  const asap = scheduledOnlyForm(form, calendar);
+  assert.deepEqual(
+    [asap.fulfillment, asap.pickupDate, asap.pickupTime],
+    ["PICKUP", "2026-11-21", undefined],
+  );
+  assert.equal(pickupTimeIssue(asap, calendar.days[0].periods[0]), "missing");
+  const delivery = scheduledOnlyForm(
+    { ...form, fulfillment: "DELIVERY", address: "Via Roma 1" },
+    calendar,
+  );
+  assert.deepEqual([delivery.fulfillment, delivery.address], ["PICKUP", "Via Roma 1"]);
+  // A pickup already scheduled stays as it is, the same object, so a refresh changes nothing.
+  const chosen = { ...form, pickupDate: "2026-11-21", pickupTime: "2026-11-21T10:45:00Z" };
+  assert.equal(scheduledOnlyForm(chosen, calendar), chosen);
+  // Without a day to offer there is nothing to switch to.
+  assert.equal(scheduledOnlyForm(form, { today: "2026-11-21", days: [] }), form);
 });
 
 test("a rejected time is hidden while its refreshed calendar is loading", () => {

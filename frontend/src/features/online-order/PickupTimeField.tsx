@@ -19,6 +19,7 @@ export function PickupTimeField({
   language,
   fieldRef,
   onChange,
+  scheduledHint,
 }: {
   calendar: PickupCalendar | null;
   date?: string;
@@ -29,6 +30,9 @@ export function PickupTimeField({
   language: Language;
   fieldRef: RefObject<HTMLFieldSetElement | null>;
   onChange: (selection: { date?: string; time?: string }) => void;
+  // Set when only a scheduled pickup can be ordered: this hint (by when the restaurant confirms)
+  // replaces the choice of "as soon as possible" and the usual confirmation hint.
+  scheduledHint?: string;
 }) {
   const m = pickupMessages[language];
   const [editing, setEditing] = useState(false);
@@ -60,26 +64,30 @@ export function PickupTimeField({
       <legend id="online-pickup-time" className="mb-2 text-sm font-medium">
         {m.pickupTime}
       </legend>
-      <RadioGroup
-        aria-labelledby="online-pickup-time"
-        className="grid-cols-2"
-        value={scheduled ? "scheduled" : "asap"}
-        disabled={busy}
-        onValueChange={(value) => {
-          setEditing(false);
-          if (value === "asap") onChange({});
-          else if (day) onChange({ date: day.date });
-        }}
-      >
-        <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium has-data-checked:border-primary/40 has-data-checked:bg-accent">
-          <RadioGroupItem value="asap" />
-          {m.asap}
-        </label>
-        <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium has-data-checked:border-primary/40 has-data-checked:bg-accent has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50">
-          <RadioGroupItem value="scheduled" disabled={!day && !scheduled} />
-          {m.schedule}
-        </label>
-      </RadioGroup>
+      {scheduledHint ? (
+        <p className="text-sm text-muted-foreground">{scheduledHint}</p>
+      ) : (
+        <RadioGroup
+          aria-labelledby="online-pickup-time"
+          className="grid-cols-2"
+          value={scheduled ? "scheduled" : "asap"}
+          disabled={busy}
+          onValueChange={(value) => {
+            setEditing(false);
+            if (value === "asap") onChange({});
+            else if (day) onChange({ date: day.date });
+          }}
+        >
+          <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium has-data-checked:border-primary/40 has-data-checked:bg-accent">
+            <RadioGroupItem value="asap" />
+            {m.asap}
+          </label>
+          <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium has-data-checked:border-primary/40 has-data-checked:bg-accent has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50">
+            <RadioGroupItem value="scheduled" disabled={!day && !scheduled} />
+            {m.schedule}
+          </label>
+        </RadioGroup>
+      )}
       {scheduled && shownTime && !expanded && (
         <div className="rounded-lg border bg-card p-3">
           <div className="flex flex-wrap items-center justify-between gap-x-3">
@@ -100,7 +108,7 @@ export function PickupTimeField({
               {m.change}
             </Button>
           </div>
-          <p className="text-sm text-muted-foreground">{m.confirmationHint}</p>
+          {!scheduledHint && <p className="text-sm text-muted-foreground">{m.confirmationHint}</p>}
         </div>
       )}
       {stale && shownTime && <p className="text-sm text-muted-foreground">{shownTime}</p>}

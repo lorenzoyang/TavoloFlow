@@ -35,8 +35,10 @@ export type OnlineMenu = {
   };
   turnstile: { siteKey: string } | null;
   status: OnlineStatus;
-  // Only with CLOSED_HOURS, and null when the week has no slots.
+  // Only with CLOSED_HOURS (null when the week has no slots) and SCHEDULED_ONLY.
   nextOpensAt: string | null;
+  // Only with SCHEDULED_ONLY: the latest a booking sent now is confirmed, ten minutes after opening.
+  confirmBy: string | null;
   menu: PublicMenu["menu"];
   pickupTimes: string[] | null;
   pickupCalendar: PickupCalendar | null;

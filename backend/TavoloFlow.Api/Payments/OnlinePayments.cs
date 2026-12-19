@@ -203,11 +203,11 @@ public sealed class OnlinePayments(
             || request.PaymentSettledAt is not null
         )
             return;
-        var currency = await db
+        var restaurant = await db
             .Restaurants.Where(r => r.Id == restaurantId)
-            .Select(r => r.CurrencyCode)
+            .Select(r => new { r.CurrencyCode, r.TimeZone })
             .SingleAsync(ct);
-        if (Mismatch(request, checkout, currency.ToLowerInvariant()) is { } problem)
+        if (Mismatch(request, checkout, restaurant.CurrencyCode.ToLowerInvariant()) is { } problem)
         {
             logger.LogWarning(
                 "Stripe payment page for restaurant {RestaurantId} does not confirm a hold: {Problem}.",
@@ -223,7 +223,14 @@ public sealed class OnlinePayments(
             authorizedAt = request.SubmittedAt;
         if (authorizedAt > now)
             authorizedAt = now;
-        var expiresAt = authorizedAt + OnlineRequestService.WaitingTime;
+        // A reservation paid outside the hours waits for the opening, like an offline one.
+        var expiresAt = request.RequestedPickupAt is null
+            ? authorizedAt + OnlineRequestService.WaitingTime
+            : OnlinePickup.DecideBy(
+                await OnlineAvailability.HoursAsync(db, restaurantId, ct),
+                TimeZoneInfo.FindSystemTimeZoneById(restaurant.TimeZone),
+                authorizedAt
+            );
         await db
             .OnlineRequests.Where(r => r.Id == requestId && r.AuthorizedAt == null)
             .ExecuteUpdateAsync(
@@ -236,7 +243,15 @@ public sealed class OnlinePayments(
             );
         await transaction.CommitAsync(ct);
         // Only the write that records the hold announces it; PushSender skips it once expired.
-        push.Enqueue(new(restaurantId, request.Number, expiresAt, Paid: true));
+        push.Enqueue(
+            new(
+                restaurantId,
+                request.Number,
+                expiresAt,
+                Paid: true,
+                PickupAt: request.RequestedPickupAt
+            )
+        );
     }
 
     // Names the first check that fails, for the log; never amounts or IDs.

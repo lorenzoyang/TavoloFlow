@@ -118,7 +118,8 @@ public sealed class OnlineScheduleTests
     [Fact]
     public void PickupTimes_SpringGap_SkipsMissingTimesAndRequiresPreparationInTheSlot()
     {
-        OnlineSlot[] hours = [new(7, 120, 240)];
+        // Saturday 23:00-24:00 is open now, so the notice counts from now.
+        OnlineSlot[] hours = [new(7, 120, 240), new(6, 1380, 1440)];
         var now = new DateTimeOffset(Utc(2026, 3, 28, 22));
         var slots = OnlinePickup.Calendar(hours, Rome, now, 60, 1).Times().ToArray();
 
@@ -132,7 +133,8 @@ public sealed class OnlineScheduleTests
     [Fact]
     public void PickupTimes_RepeatedHour_OffersEachWallTimeOnce()
     {
-        OnlineSlot[] hours = [new(7, 120, 240)];
+        // Saturday 22:00-23:00 is open now, so the notice counts from now.
+        OnlineSlot[] hours = [new(7, 120, 240), new(6, 1320, 1380)];
         var now = new DateTimeOffset(Utc(2026, 10, 24, 20));
         var slots = OnlinePickup.Calendar(hours, Rome, now, 60, 1).Times().ToArray();
 
@@ -141,6 +143,102 @@ public sealed class OnlineScheduleTests
         Assert.Equal(
             slots.Length,
             slots.Select(t => OnlineSchedule.Local(Rome, t)).Distinct().Count()
+        );
+    }
+
+    [Fact]
+    public void PickupCalendar_OutsideTheHours_CountsTheNoticeFromTheOpening()
+    {
+        // Monday 16:00 in Rome, between the slots: dinner opens at 18:00.
+        var now = new DateTimeOffset(Utc(2026, 11, 16, 15));
+        var times = OnlinePickup.Calendar(Week, Rome, now, 30, 1).Times().ToArray();
+
+        Assert.Equal(Utc(2026, 11, 16, 17, 30), times[0]);
+    }
+
+    [Fact]
+    public void DecideBy_WaitsForTheNextOpening_AtMostSixDays()
+    {
+        // Monday 12:00 in Rome, open: ten minutes, as always.
+        Assert.Equal(
+            Utc(2026, 11, 16, 11, 10),
+            OnlinePickup.DecideBy(Week, Rome, Utc(2026, 11, 16, 11))
+        );
+        // Monday 16:00, between the slots: ten minutes after dinner opens at 18:00.
+        Assert.Equal(
+            Utc(2026, 11, 16, 17, 10),
+            OnlinePickup.DecideBy(Week, Rome, Utc(2026, 11, 16, 15))
+        );
+        // Tuesday 08:00: Wednesday's lunch.
+        Assert.Equal(
+            Utc(2026, 11, 18, 11, 10),
+            OnlinePickup.DecideBy(Week, Rome, Utc(2026, 11, 17, 7))
+        );
+        OnlineSlot[] mondays = [new(1, 720, 900)];
+        // Tuesday 13:00: next Monday's opening is under six days away.
+        Assert.Equal(
+            Utc(2026, 11, 23, 11),
+            OnlinePickup.DecisionOpensAt(mondays, Rome, Utc(2026, 11, 17, 12))
+        );
+        // Monday 16:00: next Monday is further than a card hold allows, so no reservations wait for it.
+        Assert.Null(OnlinePickup.DecisionOpensAt(mondays, Rome, Utc(2026, 11, 16, 15)));
+        Assert.Equal(
+            Utc(2026, 11, 16, 15, 10),
+            OnlinePickup.DecideBy(mondays, Rome, Utc(2026, 11, 16, 15))
+        );
+    }
+
+    [Fact]
+    public void Evaluate_OutsideTheHours_TakesOnlyReservations()
+    {
+        // Monday 16:00 in Rome, between the slots.
+        var mondayBreak = new DateTimeOffset(2026, 11, 16, 15, 0, 0, TimeSpan.Zero);
+        Restaurant Restaurant(int? notice, int daysAhead = 1) =>
+            new()
+            {
+                Name = "Online",
+                DefaultLanguage = "it",
+                ServiceStatus = RestaurantServiceStatus.Active,
+                OnlineEnabled = true,
+                Slug = "online",
+                PublicPhone = "+390212345678",
+                PickupMinNoticeMinutes = notice,
+                PickupMaxDaysAhead = daysAhead,
+            };
+        Assert.Equal(
+            new OnlineAvailabilityResult(OnlineStatus.ScheduledOnly, Utc(2026, 11, 16, 17)),
+            OnlineAvailability.Evaluate(Restaurant(30), Week, 0, mondayBreak)
+        );
+        Assert.Equal(
+            new OnlineAvailabilityResult(OnlineStatus.Busy, null),
+            OnlineAvailability.Evaluate(Restaurant(30), Week, 20, mondayBreak)
+        );
+        Assert.Equal(
+            new OnlineAvailabilityResult(OnlineStatus.ClosedHours, Utc(2026, 11, 16, 17)),
+            OnlineAvailability.Evaluate(Restaurant(null), Week, 0, mondayBreak)
+        );
+        // Thursday 08:00, reservations up to Friday: no slot until Monday.
+        Assert.Equal(
+            new OnlineAvailabilityResult(OnlineStatus.ClosedHours, Utc(2026, 11, 23, 11)),
+            OnlineAvailability.Evaluate(
+                Restaurant(30),
+                Week,
+                0,
+                new DateTimeOffset(2026, 11, 19, 7, 0, 0, TimeSpan.Zero)
+            )
+        );
+        // Next Monday has times in range, but staff could only decide after a card hold lapses.
+        Assert.Equal(
+            OnlineStatus.ClosedHours,
+            OnlineAvailability
+                .Evaluate(Restaurant(30, 7), [new(1, 720, 900)], 0, mondayBreak)
+                .Status
+        );
+        var paused = Restaurant(30);
+        paused.OnlinePausedUntil = mondayBreak.UtcDateTime.AddHours(9);
+        Assert.Equal(
+            OnlineStatus.Paused,
+            OnlineAvailability.Evaluate(paused, Week, 0, mondayBreak).Status
         );
     }
 

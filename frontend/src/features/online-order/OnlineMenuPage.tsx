@@ -5,7 +5,7 @@ import { RefreshCw, X } from "lucide-react";
 import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerClose, DrawerContent } from "@/components/ui/drawer";
-import { formatWeekdayTime } from "@/lib/format";
+import { formatNearTime, formatWeekdayTime } from "@/lib/format";
 import type { Language } from "@/lib/language";
 import { useDocumentTheme } from "@/lib/useDocumentTheme";
 import { useHistorySheet } from "@/lib/useHistorySheet";
@@ -34,6 +34,7 @@ function closedNotice(data: OnlineMenu, language: Language): string | null {
   const m = onlineOrderMessages[language];
   switch (data.status) {
     case "OPEN":
+    case "SCHEDULED_ONLY":
       return null;
     case "BUSY":
       return m.busy;
@@ -199,6 +200,13 @@ function MenuContent({
             {closed ? (
               // Text only: the header keeps the restaurant's phone right above it.
               <Notice tone="warning">{closed}</Notice>
+            ) : data.status === "SCHEDULED_ONLY" && data.nextOpensAt && data.confirmBy ? (
+              <Notice>
+                {m.scheduledOnly(
+                  formatNearTime(data.nextOpensAt, language),
+                  formatNearTime(data.confirmBy, language),
+                )}
+              </Notice>
             ) : (
               <p className="text-sm leading-6 text-muted-foreground">{m.open}</p>
             )}

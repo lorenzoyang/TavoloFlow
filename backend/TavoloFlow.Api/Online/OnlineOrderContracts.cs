@@ -7,9 +7,9 @@ using TavoloFlow.Api.Ordering;
 namespace TavoloFlow.Api.Online;
 
 // The anonymous online menu at /r/{slug}. PublicPhone is shown whenever it is set; Status comes from
-// OnlineAvailability and NextOpensAt only accompanies CLOSED_HOURS. With delivery on, checkout offers it
-// and shows the optional note in the customer's language and the fee bands, nearest first (never the
-// restaurant's coordinates); a delivery order's dishes, after the coupon, must reach
+// OnlineAvailability and NextOpensAt only accompanies CLOSED_HOURS and SCHEDULED_ONLY. With delivery on,
+// checkout offers it and shows the optional note in the customer's language and the fee bands, nearest
+// first (never the restaurant's coordinates); a delivery order's dishes, after the coupon, must reach
 // DeliveryMinOrderCents when it is set.
 public sealed record OnlineMenuRestaurantResponse(
     Guid Id,
@@ -35,7 +35,10 @@ public sealed record OnlineMenuResponse(
     TurnstilePublicConfiguration? Turnstile,
     DateTime[]? PickupTimes,
     OnlinePickupCalendar? PickupCalendar,
-    OnlineMenuPaymentResponse Payment
+    OnlineMenuPaymentResponse Payment,
+    // Only with SCHEDULED_ONLY: the latest a reservation placed now is confirmed, ten minutes after the
+    // opening.
+    DateTime? ConfirmBy
 );
 
 // How customers may pay (OnlinePaymentOptions): Mode is OFFLINE_ONLY, ONLINE_ONLY or EITHER, and

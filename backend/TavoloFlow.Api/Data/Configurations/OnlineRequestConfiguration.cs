@@ -316,6 +316,16 @@ internal sealed class OnlineRequestConfiguration : IEntityTypeConfiguration<Onli
                 "payment_method = 'ONLINE' AND accepted_at IS NULL AND payment_settled_at IS NULL"
             )
             .HasDatabaseName("ix_online_requests_unsettled");
+        // Requests never accepted, for the staff list of those that ended in the last 24 hours
+        // (OnlineRequestState.NotAccepted). A rejection comes before expiry, so a time range of expires_at
+        // covers rejected rows too. Named like the one above, for the same reason.
+        builder
+            .HasIndex(
+                request => new { request.RestaurantId, request.ExpiresAt },
+                "ix_online_requests_unaccepted"
+            )
+            .HasFilter("accepted_at IS NULL")
+            .HasDatabaseName("ix_online_requests_unaccepted");
         // Contact data still to clear after 30 days.
         builder
             .HasIndex(request => new { request.RestaurantId, request.SubmittedAt })

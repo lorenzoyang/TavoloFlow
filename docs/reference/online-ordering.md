@@ -43,7 +43,7 @@ null without a Stripe connection.
 Each band is `{ maxMeters, feeCents, freeDeliveryMinCents }`, nearest first, and each coupon is
 `{ id, code, percentOff, validUntil, expired }`, ordered by code.
 `hours` are ordered by weekday and opening time. `pausedUntil` is null once the pause has lapsed.
-`nextOpensAt` accompanies `CLOSED_HOURS` and is null when the week has no slots. `currentSlotEndsAt`
+`nextOpensAt` accompanies `CLOSED_HOURS` (null when the week has no slots) and `SCHEDULED_ONLY`. `currentSlotEndsAt`
 is set while a slot accepts orders. Times are UTC. Delivery never changes `status`: pickup stays
 possible whether or not the restaurant delivers. `deliveryAutoQuote` here only says whether the server
 has a Geoapify key (`IDeliveryRouting.Enabled`), so the delivery card can describe automatic or manual
@@ -90,9 +90,11 @@ Bootstrap returns `pickupCalendar { today, days: [{ date, periods }] }`. Dates u
 calendar and each element in `periods` lists the available UTC instants in one online slot. Days
 and periods with no available times are omitted. `pickupTimes` provides the same instants as a
 flat list for earlier pages. Both fields are null when scheduling is off. When scheduling is on but
-ordering is closed or no time qualifies, the lists are empty. Times fall on local quarter hours
-before each slot's exclusive end, meet the minimum notice and allow at least 10 minutes of
-preparation in the same slot. The calendar skips nonexistent wall times and uses the first
+the restaurant takes neither orders nor bookings (any status other than `OPEN` and `SCHEDULED_ONLY`)
+or no time qualifies, the lists are empty. Times fall on local quarter hours before each slot's
+exclusive end, meet the minimum notice and allow at least 10 minutes of preparation in the same slot.
+The notice counts from now while a slot is open, otherwise from the next opening
+(`OnlinePickup.DecisionOpensAt`), when someone is there to confirm. The calendar skips nonexistent wall times and uses the first
 occurrence of repeated times. Checkout's time selector shows a slot whole up to twelve times;
 a longer one shows its first eight and "More times (until 22:15)", which reveals the rest and moves
 the focus to the first time it revealed, and a slot whose chosen time lies further on stays whole
@@ -102,8 +104,25 @@ A pickup submission can set `requestedPickupAt` to one of these times. The serve
 against the current range, hours and notice after checking for a duplicate. A stale or disabled option returns
 `ONLINE_PICKUP_SLOT_CHANGED` and leaves the cart editable. If the selected time becomes
 unavailable, the checkout footer offers to return to the time selector. The original time is included in an
-appointment's receipt, recovery and ordering-context response. The ordinary ten-minute decision
-window, notification, order number and idempotency rules apply.
+appointment's receipt, recovery and ordering-context response. The order number and idempotency
+rules apply as usual.
+
+Outside the hours customers can still book a pickup: the status is `SCHEDULED_ONLY` (see
+[Availability](#availability)) while scheduling is on, the next opening is at most six days away (an
+online payment's card hold lasts seven) and the calendar offers a time. Only a scheduled pickup can be
+sent then; an immediate order or a delivery gets `ONLINE_CLOSED` with `nextOpensAt`. The decision
+window is `OnlinePickup.DecideBy`: ten minutes after the current or next opening, so a booking sent
+at night waits until ten past opening (an online payment's from its authorization, see
+[the hold](#online-payment)). Staff may accept it any time before; the lock-screen notification goes
+out at once and names the pickup (`pickupAt`). The bootstrap adds `confirmBy`, `DecideBy` of now, only
+with `SCHEDULED_ONLY`. A pause, a closed online service or the 20-request cap stop bookings as they stop
+orders. The customer pages say the restaurant confirms as soon as someone sees the booking, by that
+time at the latest: the menu notice (neutral, in place of the usual line), the checkout (no
+fulfillment choice and no "as soon as possible", with one line saying delivery opens with the hours),
+and the status page while it waits, which also asks the customer to come back before pickup and to
+copy the link, since nothing else tells them the result. Staff see the status `只接预约` (Bookings only)
+on the settings page, and the pickup card says bookings arrive outside the hours too and must be
+confirmed within ten minutes of opening.
 
 Staff see the customer's requested time and the feasible choices from 10, 20, 30 and 45 minutes.
 The acceptance endpoint still takes `estimatedMinutes`. For reservations this is how far ahead of
@@ -359,7 +378,7 @@ opens the payment page outside any transaction; the answer adds:
 | --------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `paymentStatus` | `AWAITING` (not paid), `AUTHORIZED` (hold placed: with staff, or ended) or `LAPSED` (page expired unpaid); omitted offline |
 | `paymentUrl`    | Stripe's payment page, only in a POST's answer while `AWAITING`                                                  |
-| `expiresAt`     | for an online request, ten minutes after the hold once it is placed                                              |
+| `expiresAt`     | for an online request, ten minutes after the hold once it is placed (a booking outside the hours: the next opening + 10 min) |
 
 Recovery by client request ID returns the same fields without `paymentUrl`. A page that cannot be
 created (Stripe unreachable, the key refused, the connection gone) is `ONLINE_PAYMENT_UNAVAILABLE` (503)
@@ -387,7 +406,9 @@ check. It reads the page back with `payment_intent.latest_charge` expanded and r
 the page total, intent amount and capturable amount all equal to `payment_amount_cents`, and the
 restaurant's currency. It then locks only the request row UPDATE, rechecks an online request neither
 decided nor authorized, and writes `authorized_at` (the charge's creation time, kept within
-`[submitted_at, now]`), `payment_intent_id`, the page ID and `expires_at` = authorization + 10 minutes.
+`[submitted_at, now]`), `payment_intent_id`, the page ID and `expires_at` = authorization + 10 minutes
+(a scheduled pickup: `OnlinePickup.DecideBy` from the authorization, so a booking paid at night waits
+for the opening + 10 minutes).
 It does not look at the payment window, pause, hours or the 20-request cap: the hold continues the
 submission. A hold learned more than ten minutes after its authorization is recorded already expired,
 so staff never see it. Only this write enqueues the push, with `paid: true`. A page that does not
@@ -515,11 +536,14 @@ which loads the hours and counts waiting requests in the caller's transaction). 
 | `SUSPENDED`    | The restaurant's service is not ACTIVE                |
 | `NOT_OFFERED`  | Online ordering is off or the public phone is missing |
 | `PAUSED`       | `online_paused_until` is in the future                |
+| `SCHEDULED_ONLY` | No slot contains the current local time, but scheduled pickup is on, the next opening is at most six days away and the calendar offers a time (`BUSY` instead at 20 waiting requests) |
 | `CLOSED_HOURS` | No slot contains the current local time               |
 | `BUSY`         | 20 requests are waiting for acceptance                |
 | `OPEN`         | Otherwise                                             |
 
-`BUSY` comes last, so closed hours or a pause explain themselves first. Only waiting requests count
+`BUSY` comes last, so closed hours or a pause explain themselves first. `IsOpen` means `OPEN` only, so
+delivery quotes stay off outside the hours; `AcceptsOrders` is `OPEN` or `SCHEDULED_ONLY`, which the
+pickup calendar and the submission use. Only waiting requests count
 (`OnlineRequestState.Waiting`); expired ones never fill the cap.
 
 ## Data model
@@ -532,13 +556,15 @@ as a status:
 | `ACCEPTED`         | `accepted_at` is set (with `estimated_at` and `session_id`)                               |
 | `REJECTED`         | `rejected_at` is set (`reject_reason` optional)                                           |
 | `AWAITING_PAYMENT` | neither, online and not yet authorized, and now is before `expires_at` (submission + 35 min) |
-| `WAITING`          | neither, offline or authorized, and now is before `expires_at` (submission, or the hold, + 10 min) |
+| `WAITING`          | neither, offline or authorized, and now is before `expires_at` (submission, or the hold, + 10 min; a booking outside the hours, the next opening + 10 min) |
 | `EXPIRED`          | neither, and now is at or after `expires_at`                                              |
 
 `Online/OnlineRequestState` holds the only copy of this rule: `Undecided`, `Waiting` and
 `AwaitingPayment` for queries (time ranges of the partial index `ix_online_requests_waiting`, never a
 history scan), `Unsettled` for the payment settlement (online payments that ended unaccepted and are
-not settled, through `ix_online_requests_unsettled`) and `Phase` in memory. Staff, the cap and the per-browser and per-IP slots use
+not settled, through `ix_online_requests_unsettled`), `NotAccepted` for the staff list of requests
+that ended unaccepted in the last 24 hours (through `ix_online_requests_unaccepted`) and `Phase` in
+memory. Staff, the cap and the per-browser and per-IP slots use
 `Waiting`, so a request awaiting payment reaches none of them. Now always comes from `TimeProvider` as a parameter, never SQL `now()`, so expired requests can
 neither fill the waiting cap nor block switching online ordering off. The platform services switch
 already uses it: turning online ordering off is refused while a request is undecided (waiting or
@@ -734,7 +760,8 @@ The bootstrap reads restaurant, hours, waiting count and `MenuReader` in one Rep
 transaction. It returns `restaurant { id, name, currencyCode, defaultLanguage, theme, publicPhone,
 deliveryEnabled, deliveryNoteZh, deliveryNoteIt, deliveryNoteEn, deliveryMinOrderCents, deliveryTiers,
 deliveryAutoQuote }` (the bands nearest first, never the coordinates), `status`, `nextOpensAt`,
-`turnstile`, `pickupCalendar`, `pickupTimes` and the same `menu` as the QR bootstrap. The menu is shown in every status.
+`confirmBy` (with `SCHEDULED_ONLY` only), `turnstile`, `pickupCalendar`, `pickupTimes` and the same
+`menu` as the QR bootstrap. The menu is shown in every status.
 An invalid or unknown slug is `ONLINE_LINK_NOT_FOUND` (404).
 
 The coupon check trims and uppercases the typed code and answers `{ code, percentOff }` when the
@@ -766,8 +793,9 @@ for this address and the final fee the customer saw, including any waiver. The s
    duplicate detection and the 20-request cap safe; other restaurants proceed independently.
 4. Returns the stored result of an existing `(restaurant, clientRequestId)` and rolls back, so a repeat
    skips every later gate and uses no number.
-5. Requires `OPEN`: `SERVICE_SUSPENDED`, `ONLINE_NOT_OFFERED`, `ONLINE_PAUSED`, `ONLINE_CLOSED` (with
-   `nextOpensAt` when the week has a slot) or `ONLINE_BUSY` (all 409). A requested pickup time must
+5. Requires `OPEN`, or `SCHEDULED_ONLY` for a scheduled pickup: `SERVICE_SUSPENDED`,
+   `ONLINE_NOT_OFFERED`, `ONLINE_PAUSED`, `ONLINE_CLOSED` (with `nextOpensAt` when the week has a slot;
+   also an immediate order or a delivery under `SCHEDULED_ONLY`) or `ONLINE_BUSY` (all 409). A requested pickup time must
    still be offered, otherwise `ONLINE_PICKUP_SLOT_CHANGED` (409). A delivery request also needs
    the restaurant's delivery switch, otherwise `DELIVERY_NOT_OFFERED` (409); pickup never depends on it.
    A delivery quote must unprotect for this restaurant, be for the same normalized address and the
@@ -786,7 +814,8 @@ for this address and the final fee the customer saw, including any waiver. The s
    after the duplicate check. The undiscounted dishes plus the final fee must fit in a JavaScript
    safe integer. An excess returns `DELIVERY_TOTAL_TOO_LARGE` (409) and the transaction rolls back.
 7. Inserts the request with a random 32-byte Base64URL status token, `expires_at` ten minutes after
-   submission, the coupon's code and percentage and a quote's fee and distance (`delivery_fee_cents`,
+   submission (a scheduled pickup: `OnlinePickup.DecideBy`, ten minutes after the current or next
+   opening), the coupon's code and percentage and a quote's fee and distance (`delivery_fee_cents`,
    `delivery_distance_meters`, both or neither, delivery only: `ck_online_request_delivery_quote`), and
    returns `{ statusToken, number, expiresAt, requestedPickupAt? }`, omitting the time for immediate
    orders. Acceptance uses the stored coupon and quoted fee.
@@ -1079,6 +1108,7 @@ transaction-scoped and release on commit or rollback.
 | --------------------------------------------- | ----------- | --------------------------------------------------------------------------------- |
 | `GET /api/staff/online/pending`               | STAFF/OWNER | `{ items, now, delivery }`: every waiting request, first to expire first, with contact and lines |
 | `GET /api/staff/online/active`                | STAFF/OWNER | `{ items }`: accepted orders whose session is ACTIVE, oldest acceptance first     |
+| `GET /api/staff/online/not-accepted`          | STAFF/OWNER | `{ items, now }`: requests staff saw that ended unaccepted in the last 24 hours, newest ended first |
 | `POST /api/staff/online/requests/{id}/accept` | STAFF/OWNER | `{ estimatedMinutes, deliveryFeeCents, deliveryTierMaxMeters }` → the active order (see below) |
 | `POST /api/staff/online/requests/{id}/reject` | STAFF/OWNER | `{ reason }`: null, `SOLD_OUT`, `BUSY`, `CLOSING` (`OUT_OF_RANGE` delivery) → 204 |
 | `POST /api/staff/online/sessions/{id}/cancel-reservation` | STAFF/OWNER | `{ reason? }` → 204 for cancellation before preparation |
@@ -1102,6 +1132,17 @@ estimated times, line counts (`itemCount`, `newItemCount`, `readyItemCount`), `c
 discount on the dishes still charged), `deliveryFeeCents` (delivery only), `totalAmountCents` (the
 amount to collect), `paidCents` (captured on acceptance, null offline), `requestedPickupAt`,
 `kitchenStartsAt` and `awaitingPreparation`.
+
+The not-accepted list reads `OnlineRequestState.NotAccepted`: offline or authorized requests (staff
+never saw one awaiting payment) without `accepted_at`, rejected in the last 24 hours or expired in
+them, through the partial index `ix_online_requests_unaccepted` (`restaurant_id, expires_at` where
+`accepted_at IS NULL`; a rejection always precedes the expiry, so the expiry bounds both). It is
+ordered by the end (the rejection, otherwise the expiry), newest first, then ID. Each item carries the
+number, fulfillment, `outcome` (`EXPIRED` or `REJECTED`, with `rejectReason`), name and phone,
+`submittedAt`, `endedAt`, `requestedPickupAt`, the default language, the submitted lines, `amountCents`
+(dishes less the coupon, plus a quoted fee) and `paid` (the hold was placed; the settlement releases
+it). It exists so a notification tapped late, or a request a colleague already decided, still leads
+somewhere: staff can call the customer.
 
 Acceptance locks restaurant SHARE, then the request row UPDATE (`RowLocks.OnlineRequestAsync`; global
 order restaurant → online request), and requires the request to be still waiting at the current time,
@@ -1180,8 +1221,10 @@ and the banner's line returns, because the online ringing cannot be muted.
 ### Online orders page
 
 `/staff/online` (the last tab, so without a back link) lists the pending requests. Each card starts
-with its number, fulfillment and paid badges, and the waited and remaining time on the server's clock
-(`requestTimes`, red under three minutes); then the name and phone as text, with a 44px call icon
+with its number, fulfillment and paid badges, and, in its last ten minutes (`showsCountdown`), the
+waited and remaining time on the server's clock (`requestTimes`, red under three minutes); before
+that, as for a booking waiting for the opening, when it was ordered and the time to confirm by
+("06:02 ordered · confirm by 11:10", `formatNearTime`: the weekday too when not today); then the name and phone as text, with a 44px call icon
 button beside them (`CallIcon`, outlined in the restaurant's primary colour, labelled "Call
 +39 …" for screen readers); a reservation's requested time; the lines with options and remarks, and
 the subtotal; with a coupon, its line and discount, and for pickup the amount to collect. A delivery
@@ -1203,7 +1246,8 @@ says to pick the band first. A paid request shows "X € held, charged on accept
 amount to collect, and a tap on its time opens `ConfirmDialog` ("Accept #12 and charge", naming the
 amount and the time) because it charges the card; offline requests keep one tap. A failed capture
 shows on its card, like a changed fee, with retry, reject or call as the ways on. Reject opens `ConfirmDialog` with an optional reason (a paid request's dialog adds that the hold
-on the customer's card is released automatically); "outside the delivery area" is
+on the customer's card is released automatically, and a reservation's asks staff to call the customer,
+who may not open the status page again); "outside the delivery area" is
 offered for delivery only (`rejectReasons`). Writes are blocked while
 the list is failed, stale or not refreshed since resume (`syncIsFresh`); every outcome rereads the
 pending, active, kitchen, pass and bills views, and an unknown result says to check the refreshed list.
@@ -1217,6 +1261,14 @@ phone and address, and what a rider collects, since the kitchen and pass never s
 no bills page. Before preparation, a reservation shows its kitchen start time. The card offers a
 full-width cancel button below the call button and the confirmation asks for an optional reason.
 These reservations appear after other active orders, in pickup-time order.
+
+Last, while it has any, a collapsed outline row "Not accepted in the last 24 hours · N" opens the
+not-accepted list (`aria-expanded`): a hint that staff can call the customer to ask whether they
+still want it, then muted cards with the number, fulfillment and outcome badges ("Timed out",
+"Rejected"), name, phone with the call icon (the only action), a reservation's time, a one-line dish
+summary, "06:02 ordered · 10:10 timed out" with any reason, the amount and, when paid, that the money
+returns to the customer by itself. It polls with the pending and active lists and is reread after
+every decision.
 
 ### Kitchen, pass, bills and history
 
@@ -1327,8 +1379,11 @@ expired requests and deletes the restaurant's lapsed devices through `PushTarget
 `WebPushDelivery` sends to the remaining devices in parallel through the `push` HttpClient (10-second
 timeout, no redirects) with `Lib.Net.Http.WebPush`: VAPID authentication (`Authorization: vapid t=…,
 k=…`), aes128gcm encryption for that device, `TTL` the seconds left until `expires_at` and
-`Urgency: high`. The encrypted payload is only `{ "number": 12, "language": "zh" }`, plus `"paid": true`
-for a hold (the staff worker then adds "(paid)" to the title, same tag): no name, phone, address or ID,
+`Urgency: high`; the TTL is capped at 24 hours (`PushSender.MaxTtl`), because a booking can wait days
+for the opening and the pending list stays the reminder. The encrypted payload is only
+`{ "number": 12, "language": "zh" }`, plus `"paid": true` for a hold (the staff worker then adds
+"(paid)" to the title, same tag) and `"pickupAt"` for a scheduled pickup (the title becomes "New booking
+#12 · pickup Sat 12:30", in the restaurant's time zone): no name, phone, address or ID,
 because notifications pass through the browser vendors' push servers.
 The [subscription reminder worker](restaurant-subscriptions.md#notices-and-follow-up) shares this
 delivery code.
@@ -1387,9 +1442,13 @@ discarded.
   the snapshot field correspondence and the `lines` JSON round trip; `ApiEnumTests`: multi-word enum
   text such as `DINE_IN`.
 - `OnlineScheduleTests`: slot boundaries, adjacent slots, `nextOpensAt`, DST gap and repeated hour,
-  end of day, pickup candidates and the availability order, including `BUSY` last.
+  end of day, pickup candidates and the availability order, including `BUSY` last; outside the hours
+  `SCHEDULED_ONLY` only with scheduled pickup on and a time to offer, the notice counted from the
+  opening, and `DecideBy` waiting for the next opening at most six days ahead.
 - `OnlinePickupTests`: accepted reservations hold outside the kitchen until preparation, the request
-  keeps its selected pickup time, and cancellation before preparation voids the bill at zero.
+  keeps its selected pickup time, and cancellation before preparation voids the bill at zero; outside
+  the hours the bootstrap's `SCHEDULED_ONLY` and `confirmBy`, an immediate order refused, a booking
+  waiting until ten past opening and accepted before it, and a pause closing bookings.
 - `OnlineOrderingTests`: bootstrap statuses and unknown links; numbers per local business date without
   gaps; repeats (also concurrent) returning the stored result; hour boundaries, summer time, a lapsing
   pause and every gate code; delivery only while its switch is on (address and notes stored, a repeat
@@ -1413,6 +1472,7 @@ discarded.
   `PAYMENT_METHOD_NOT_ALLOWED` after the duplicate check; the payment page's parameters (amount,
   line, locale, URLs, expiry, idempotency key) and no push on submission; the return check recording
   the hold once with one paid push and its TTL, repeats changing nothing, the pending order by expiry;
+  a booking's hold recorded outside the hours waiting for the opening, with `pickupAt` in its push;
   a hold learned too late and an unpaid page never reaching staff, lapsing to `LAPSED`; a page that
   cannot be created (503, kept for a retry that gets the same page) and `failed_at` set and cleared;
   awaiting payment taking no browser slot but keeping online ordering on.
@@ -1454,7 +1514,8 @@ discarded.
   online choices without a connection, mode and field validation, all three modes once connected and
   `ONLINE_NOT_OFFERED`; `StripeConnectionTests` covers disconnecting back to `OFFLINE_ONLY`.
 - `OnlineStaffTests`: the pending list (only waiting requests, oldest first, expiry at `expires_at`,
-  other restaurants hidden, server time), acceptance creating the session, order and items at the
+  other restaurants hidden, server time), the not-accepted list (expired and rejected requests of the
+  last 24 hours, newest first, without accepted, unpaid, older, waiting or other restaurants' ones), acceptance creating the session, order and items at the
   acceptance time with options and allergens, the kitchen ticket and watermark, the expiry boundary,
   invalid minutes, `SERVICE_SUSPENDED`, pause/hours/sold-out ignored, repeats
   and foreign IDs, rejection reasons, accept/reject races (exactly one wins), acceptance racing dish
@@ -1474,7 +1535,8 @@ discarded.
   `Urgency` and `aes128gcm`, with the payload decrypted per RFC 8291 independently of the library; OWNER
   reset, own password change (and registering again), an inactive account, a pending password change
   and an expired sign-in stopping devices and deleting their rows; 404/410 deleting only that device;
-  push off sending nothing; logout preventing later sends to that device; and logging at Trace
+  push off sending nothing; a booking's `pickupAt` and its TTL capped at a day; logout preventing later
+  sends to that device; and logging at Trace
   exposing no endpoint, keys or payload. `PushLogoutTests` covers scoped and repeated removal,
   compatibility, validation, first-password/online-off access and a database deletion failure that
   preserves the cookie for manual retry.
@@ -1487,10 +1549,12 @@ discarded.
 - Abuse protection: `OnlineAbuseTests` covers independent rate budgets, invalid attempts, cookies,
   concurrent browser/IP slots, recovery, number rollback and slot release.
 - Frontend: `tests/online.test.ts` (phone, hours choices, week validation, banner, countdown on
-  the server's clock, progress, session labels), `tests/kitchen.test.ts` (shared freshness for writes
+  the server's clock and when it shows, progress, session labels), `tests/pwa.test.ts` (the booking's
+  notification title), `tests/lib.test.ts` (`formatNearTime`), `tests/kitchen.test.ts` (shared freshness for writes
   and ringing), `tests/navigation.test.ts`,
   the `/r/{slug}` cases in `tests/public-menu.test.ts`, and `tests/online-order.test.ts` (cart key,
-  checkout rules, intent and restore, failure disposition including retries after an unknown result,
+  checkout rules, the form outside the hours (`scheduledOnlyForm`), intent and restore, failure
+  disposition including retries after an unknown result,
   remembered status link, every status-page state).
 - Manual: at 360px in zh, it and en, browse, choose options, check the form errors, place an order
   and follow it to the status page; open the privacy page; reopen the menu to see the order in

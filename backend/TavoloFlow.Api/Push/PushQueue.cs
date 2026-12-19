@@ -3,12 +3,14 @@ using System.Threading.Channels;
 namespace TavoloFlow.Api.Push;
 
 // A new online request to announce: an offline one at submission, an online payment's once its hold is
-// authorized (Paid). ExpiresAt bounds the notification's lifetime at push services.
+// authorized (Paid). ExpiresAt bounds the notification's lifetime at push services. PickupAt is a
+// reservation's pickup time, which the notification's title shows.
 public sealed record OnlineRequestPush(
     Guid RestaurantId,
     int Number,
     DateTime ExpiresAt,
-    bool Paid = false
+    bool Paid = false,
+    DateTime? PickupAt = null
 );
 
 // The in-process queue between a committed submission or authorization and PushSender. Notifications are reminders:

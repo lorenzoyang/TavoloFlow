@@ -4,11 +4,12 @@ import { Notice } from "@/components/notice";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { formatKm, formatMoney } from "@/lib/format";
+import { formatKm, formatMoney, formatNearTime } from "@/lib/format";
 import type { Language } from "@/lib/language";
 import { cn } from "@/lib/utils";
 import type { OnlineMenu } from "./api";
 import type { OnlineCheckoutContextValue } from "./checkout-context";
+import { pickupMessages } from "@/features/online/pickup-messages";
 import { onlineOrderMessages } from "./messages";
 import { PickupTimeField } from "./PickupTimeField";
 import {
@@ -38,9 +39,17 @@ export function FulfillmentFields({
   const m = onlineOrderMessages[language];
   const minOrderCents = data.restaurant.deliveryMinOrderCents;
   const delivery = form.fulfillment === "DELIVERY";
-  const offersDelivery = data.restaurant.deliveryEnabled || delivery;
+  // Outside the hours only a scheduled pickup can be ordered: no choice of fulfillment or of "as soon
+  // as possible", and the hint says by when the restaurant confirms.
+  const scheduledOnly = data.status === "SCHEDULED_ONLY" && !delivery;
+  const offersDelivery = (data.restaurant.deliveryEnabled && !scheduledOnly) || delivery;
   return (
     <>
+      {scheduledOnly && data.restaurant.deliveryEnabled && data.nextOpensAt && (
+        <p className="text-sm text-muted-foreground">
+          {m.deliveryInHours(formatNearTime(data.nextOpensAt, language))}
+        </p>
+      )}
       {offersDelivery && (
         <div className="space-y-2">
           <p id="online-fulfillment" className="text-sm font-medium">
@@ -87,6 +96,11 @@ export function FulfillmentFields({
           language={language}
           fieldRef={pickupTimeRef}
           onChange={model.editPickup}
+          scheduledHint={
+            scheduledOnly && data.confirmBy
+              ? pickupMessages[language].confirmBy(formatNearTime(data.confirmBy, language))
+              : undefined
+          }
         />
       )}
     </>

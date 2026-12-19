@@ -126,6 +126,19 @@ export function pickupTimeIssue(
   return form.pickupDate ? "missing" : null;
 }
 
+// Outside the hours only a scheduled pickup can be ordered (SCHEDULED_ONLY): delivery and "as soon as
+// possible" give way to the first day offered, where the customer still picks the time. A form that
+// already schedules a pickup comes back unchanged, so it can run on every refresh.
+export function scheduledOnlyForm(
+  form: CheckoutForm,
+  calendar: PickupCalendar | null,
+): CheckoutForm {
+  if (form.fulfillment === "PICKUP" && (form.pickupDate || form.pickupTime)) return form;
+  const date = calendar?.days[0]?.date;
+  if (!date) return form;
+  return { ...form, fulfillment: "PICKUP", pickupDate: date, pickupTime: undefined };
+}
+
 // A rejected time can still be in the menu snapshot while its replacement is loading.
 export function omitRefusedPickupTime(calendar: PickupCalendar | null, refusedTime?: string) {
   if (!calendar || !refusedTime) return calendar;

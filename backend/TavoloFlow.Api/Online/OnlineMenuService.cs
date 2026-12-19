@@ -29,10 +29,11 @@ public sealed class OnlineMenuService(
             ?? throw OnlineErrors.LinkNotFound();
         var now = clock.GetUtcNow();
         var (hours, availability) = await OnlineAvailability.ReadAsync(db, restaurant, now, ct);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(restaurant.TimeZone);
         var pickupCalendar = restaurant.PickupMinNoticeMinutes is { } notice
             ? OnlinePickup.Calendar(
-                availability.IsOpen ? hours : [],
-                TimeZoneInfo.FindSystemTimeZoneById(restaurant.TimeZone),
+                availability.AcceptsOrders ? hours : [],
+                zone,
                 now,
                 notice,
                 restaurant.PickupMaxDaysAhead
@@ -71,7 +72,10 @@ public sealed class OnlineMenuService(
             verification.Value.Public,
             pickupCalendar?.Times().ToArray(),
             pickupCalendar,
-            new(ApiEnum.Text(restaurant.PaymentMode), restaurant.PrepayScheduledPickup, testMode)
+            new(ApiEnum.Text(restaurant.PaymentMode), restaurant.PrepayScheduledPickup, testMode),
+            availability.Status == OnlineStatus.ScheduledOnly
+                ? OnlinePickup.DecideBy(hours, zone, now.UtcDateTime)
+                : null
         );
     }
 

@@ -154,6 +154,57 @@ public sealed record OnlineActiveOrderResponse(
 
 public sealed record OnlineActivePage(OnlineActiveOrderResponse[] Items);
 
+// A request staff saw that ended without acceptance in the last 24 hours, so a late notification tap still
+// finds it and staff can call the customer back. Read only. Outcome is EXPIRED or REJECTED; EndedAt is the
+// rejection time, otherwise the expiry. AmountCents is the dishes after the coupon plus any quoted fee.
+public sealed record OnlineNotAcceptedResponse(
+    Guid Id,
+    int Number,
+    string Fulfillment,
+    string Outcome,
+    string? RejectReason,
+    string? CustomerName,
+    string? CustomerPhone,
+    DateTime SubmittedAt,
+    DateTime EndedAt,
+    DateTime? RequestedPickupAt,
+    string DefaultLanguage,
+    OnlineOrderLineResponse[] Items,
+    long AmountCents,
+    bool Paid
+)
+{
+    public const string Expired = "EXPIRED";
+    public const string Rejected = "REJECTED";
+
+    public static OnlineNotAcceptedResponse From(OnlineRequest request)
+    {
+        var discount =
+            CouponDiscountResponse
+                .For(request.CouponCode, request.CouponPercentOff, request.ItemsTotalCents)
+                ?.DiscountCents
+            ?? 0;
+        return new(
+            request.Id,
+            request.Number,
+            ApiEnum.Text(request.Fulfillment),
+            request.RejectedAt is null ? Expired : Rejected,
+            request.RejectReason is { } reason ? ApiEnum.Text(reason) : null,
+            request.CustomerName,
+            request.CustomerPhone,
+            request.SubmittedAt,
+            request.RejectedAt ?? request.ExpiresAt,
+            request.RequestedPickupAt,
+            request.DefaultLanguageSnapshot,
+            OnlineOrderLineResponse.ForSnapshot(request.Lines),
+            request.ItemsTotalCents - discount + (request.DeliveryFeeCents ?? 0),
+            request.AuthorizedAt is not null
+        );
+    }
+}
+
+public sealed record OnlineNotAcceptedPage(OnlineNotAcceptedResponse[] Items, DateTime Now);
+
 // How kitchen and pass screens name an online order: never the phone or the address.
 public sealed record OnlineTicketResponse(
     int Number,

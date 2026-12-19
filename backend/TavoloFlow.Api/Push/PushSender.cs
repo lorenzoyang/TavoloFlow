@@ -5,12 +5,15 @@ using TavoloFlow.Api.Data;
 namespace TavoloFlow.Api.Push;
 
 // What a device receives, encrypted for it alone. The service worker turns it into "New online order
-// #12" in the device's language, with "(paid)" for a held online payment; it never carries a customer's
-// name, phone or address, because notifications pass through Apple's, Google's or Mozilla's servers.
+// #12" in the device's language, with "(paid)" for a held online payment, or "New booking #12 · Sat
+// 12:30 pickup" for a reservation (PickupAt); it never carries a customer's name, phone or address,
+// because notifications pass through Apple's, Google's or Mozilla's servers.
 public sealed record PushPayload(
     int Number,
     string Language,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Paid = false
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Paid = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        DateTime? PickupAt = null
 );
 
 // Sends each queued online request to the restaurant's devices, best effort: no retries, and a failed
@@ -25,6 +28,8 @@ public sealed class PushSender(
 ) : BackgroundService
 {
     public const string HttpClientName = WebPushDelivery.HttpClientName;
+
+    public static readonly TimeSpan MaxTtl = TimeSpan.FromDays(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -52,8 +57,10 @@ public sealed class PushSender(
     private async Task SendAsync(OnlineRequestPush item, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        // Once the request has expired, staff can no longer accept it.
-        var ttl = (int)(item.ExpiresAt - now).TotalSeconds;
+        // Once the request has expired, staff can no longer accept it. A reservation made outside the
+        // hours can wait days, and push services limit how long they keep a message, so a notification
+        // lives at most a day: the pending list, not the notification, is what staff decide from.
+        var ttl = (int)Math.Min((item.ExpiresAt - now).TotalSeconds, MaxTtl.TotalSeconds);
         if (ttl <= 0)
             return;
         await using var scope = scopes.CreateAsyncScope();
@@ -66,7 +73,7 @@ public sealed class PushSender(
             .ToArrayAsync(ct);
         var gone = await delivery.SendAsync(
             devices,
-            d => new PushPayload(item.Number, d.Language, item.Paid),
+            d => new PushPayload(item.Number, d.Language, item.Paid, item.PickupAt),
             ttl,
             ct
         );

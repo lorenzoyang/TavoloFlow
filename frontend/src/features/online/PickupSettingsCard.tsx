@@ -61,6 +61,7 @@ export function PickupSettingsCard({ settings, busy, send, feedback, edited }: S
               onCheckedChange={(enabled) => edit({ ...value, enabled })}
             />
           </Label>
+          {value.enabled && <p className="text-sm text-muted-foreground">{m.outsideHours}</p>}
           {value.enabled && (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="min-w-0 space-y-2">

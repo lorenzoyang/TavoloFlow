@@ -29,6 +29,9 @@ const zh = {
   paused: "餐厅暂停了线上接单。可以先看菜单，稍后再来，或致电餐厅。",
   closedHours: (when: string) => `现在不在线上接单时间内，${when} 开始接单。可以先看菜单。`,
   closedNoHours: "现在不在线上接单时间内。可以先看菜单。",
+  scheduledOnly: (opens: string, by: string) =>
+    `餐厅现在休息（${opens} 开门），可以先预约自取：餐厅看到后就会确认，最晚 ${by}。`,
+  deliveryInHours: (opens: string) => `配送只在营业时间内，${opens} 起可以下单。`,
   notOffered: "这家餐厅现在不接受线上点单，这里只显示菜单。",
   suspended: "这家餐厅的服务已暂停，暂时无法线上下单。",
   activeOrder: "你有一个进行中的订单。",
@@ -308,6 +311,10 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       `Ora siamo fuori dall’orario degli ordini online: riaprono ${when}. Intanto puoi guardare il menu.`,
     closedNoHours:
       "Ora siamo fuori dall’orario degli ordini online. Intanto puoi guardare il menu.",
+    scheduledOnly: (opens, by) =>
+      `Il ristorante ora è chiuso (apre ${opens}), ma puoi già prenotare un ritiro: il ristorante lo conferma appena lo vede, al più tardi entro ${by}.`,
+    deliveryInHours: (opens) =>
+      `Le consegne si possono ordinare solo durante l’orario (apre ${opens}).`,
     notOffered: "Questo ristorante ora non accetta ordini online: qui c’è solo il menu.",
     suspended: "Il servizio del ristorante è sospeso: per ora non si può ordinare online.",
     activeOrder: "Hai un ordine in corso.",
@@ -606,6 +613,10 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     closedHours: (when) =>
       `Online ordering is outside its hours right now and opens ${when}. You can still browse the menu.`,
     closedNoHours: "Online ordering is outside its hours right now. You can still browse the menu.",
+    scheduledOnly: (opens, by) =>
+      `The restaurant is closed now (opens ${opens}), but you can already book a pickup: they confirm it as soon as they see it, by ${by} at the latest.`,
+    deliveryInHours: (opens) =>
+      `Delivery can only be ordered during opening hours (opens ${opens}).`,
     notOffered: "This restaurant isn’t taking online orders right now; this is just the menu.",
     suspended: "This restaurant’s service is suspended, so online ordering isn’t available.",
     activeOrder: "You have an order in progress.",

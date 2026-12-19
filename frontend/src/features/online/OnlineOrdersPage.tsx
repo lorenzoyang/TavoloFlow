@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RefreshCw, ShoppingBag } from "lucide-react";
+import { ChevronDown, RefreshCw, ShoppingBag } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
@@ -15,14 +15,25 @@ import type { CurrentAccount } from "@/features/accounts/api";
 import { ServiceNotOffered } from "@/features/accounts/ServiceNotOffered";
 import { closeOrderNotifications } from "@/features/push/device";
 import { errorTranslations } from "@/lib/api-messages";
-import { formatKm, formatMoney, formatPickupDateTime, formatTime } from "@/lib/format";
+import {
+  formatKm,
+  formatMoney,
+  formatNearTime,
+  formatPickupDateTime,
+  formatTime,
+} from "@/lib/format";
 import { displayName, type Language } from "@/lib/language";
 import { optionSummary } from "@/lib/options";
 import { formatPhone } from "@/lib/phone";
 import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
-import type { OnlineActiveOrder, OnlinePendingPage, OnlinePendingRequest } from "./api";
+import type {
+  OnlineActiveOrder,
+  OnlineNotAcceptedRequest,
+  OnlinePendingPage,
+  OnlinePendingRequest,
+} from "./api";
 import { CallIcon, ContactActions, DeliveryAddress, RouteIcon } from "./DeliveryAddress";
 import { pickupMessages } from "./pickup-messages";
 import { onlineOrdersMessages } from "./messages";
@@ -36,6 +47,7 @@ import {
   rejectReasons,
   requestTimes,
   reservationCancelReasons,
+  showsCountdown,
   type DeliveryTier,
   type RejectReason,
   type ReservationCancelReason,
@@ -115,17 +127,29 @@ function PendingCard({
             <Badge variant="secondary">{m.fulfillment[request.fulfillment]}</Badge>
             {request.paid && <Badge variant="success">{m.paid}</Badge>}
           </h3>
-          <div className="shrink-0 text-right text-sm">
-            <p className="text-muted-foreground">{m.waited(times.waitedMinutes)}</p>
-            <p
-              className={cn(
-                "font-semibold tabular-nums",
-                times.remainingSeconds < URGENT_SECONDS && "text-destructive",
-              )}
-            >
-              {m.remaining(formatCountdown(times.remainingSeconds))}
-            </p>
-          </div>
+          {showsCountdown(times.remainingSeconds) ? (
+            <div className="shrink-0 text-right text-sm">
+              <p className="text-muted-foreground">{m.waited(times.waitedMinutes)}</p>
+              <p
+                className={cn(
+                  "font-semibold tabular-nums",
+                  times.remainingSeconds < URGENT_SECONDS && "text-destructive",
+                )}
+              >
+                {m.remaining(formatCountdown(times.remainingSeconds))}
+              </p>
+            </div>
+          ) : (
+            // A reservation made outside the hours waits for the opening: by when, not how long.
+            <div className="shrink-0 text-right text-sm tabular-nums">
+              <p className="text-muted-foreground">
+                {m.submittedAt(formatNearTime(request.submittedAt, language, serverNow))}
+              </p>
+              <p className="font-semibold">
+                {m.confirmBy(formatNearTime(request.expiresAt, language, serverNow))}
+              </p>
+            </div>
+          )}
         </div>
         {(request.customerName || request.customerPhone) && (
           <div className="flex items-center justify-between gap-3">
@@ -437,6 +461,90 @@ function ActiveCard({
   );
 }
 
+// Read only and muted: a request that ended without acceptance in the last day, so a late notification
+// tap still finds it and staff can call the customer back. Calling is the only action.
+function NotAcceptedCard({ request }: { request: OnlineNotAcceptedRequest }) {
+  const language = useStaffLanguage();
+  const m = onlineOrdersMessages[language];
+  const pickup = pickupMessages[language];
+  const dishes = request.items
+    .map(
+      (line) => `${line.quantity} × ${displayName(line, request.defaultLanguage, language).text}`,
+    )
+    .join(m.itemSeparator);
+  const ended = formatNearTime(request.endedAt, language);
+  return (
+    <article className="min-w-0 space-y-2 rounded-2xl border bg-muted/40 p-4 text-sm">
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h3 className="flex flex-wrap items-center gap-2 text-lg font-semibold">
+            <span className="tabular-nums">#{request.number}</span>
+            <Badge variant="secondary">{m.fulfillment[request.fulfillment]}</Badge>
+            <Badge variant="outline" className="whitespace-nowrap">
+              {m.outcome[request.outcome]}
+            </Badge>
+          </h3>
+          {request.customerName && (
+            <p className="font-medium wrap-break-word">{request.customerName}</p>
+          )}
+          {request.customerPhone && (
+            <p className="text-muted-foreground tabular-nums">
+              {formatPhone(request.customerPhone)}
+            </p>
+          )}
+        </div>
+        {request.customerPhone && <CallIcon phone={request.customerPhone} />}
+      </header>
+      {request.requestedPickupAt && (
+        <p className="font-medium tabular-nums">
+          {pickup.appointment(formatPickupDateTime(request.requestedPickupAt, language))}
+        </p>
+      )}
+      <p className="text-muted-foreground wrap-break-word">{dishes}</p>
+      <p className="text-muted-foreground tabular-nums">
+        {m.endedTimes(formatNearTime(request.submittedAt, language), ended, request.outcome)}
+        {request.rejectReason && ` · ${m.reasons[request.rejectReason]}`}
+      </p>
+      <p className="font-medium tabular-nums">{formatMoney(request.amountCents, language)}</p>
+      {request.paid && <p className="text-muted-foreground">{m.notAcceptedPaid}</p>}
+    </article>
+  );
+}
+
+// Collapsed by default below the orders that matter now; shown only while it has something.
+function NotAcceptedSection({ requests }: { requests: OnlineNotAcceptedRequest[] }) {
+  const m = onlineOrdersMessages[useStaffLanguage()];
+  const [open, setOpen] = useState(false);
+  if (requests.length === 0) return null;
+  return (
+    <section aria-label={m.notAcceptedTitle(requests.length)} className="mt-8 space-y-3">
+      <Button
+        variant="outline"
+        className="w-full justify-between text-muted-foreground"
+        aria-expanded={open}
+        aria-controls="online-not-accepted"
+        onClick={() => setOpen(!open)}
+      >
+        {m.notAcceptedTitle(requests.length)}
+        <ChevronDown
+          data-icon="inline-end"
+          className={cn("transition-transform", open && "rotate-180")}
+        />
+      </Button>
+      {open && (
+        <div id="online-not-accepted" className="space-y-3">
+          <p className="text-sm text-muted-foreground">{m.notAcceptedHint}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {requests.map((request) => (
+              <NotAcceptedCard key={request.id} request={request} />
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
   const language = useStaffLanguage();
   const m = onlineOrdersMessages[language];
@@ -495,7 +603,7 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
         {model.notice && !model.notice.requestId && (
           <Notice tone={model.notice.tone}>{model.notice.text}</Notice>
         )}
-        {(model.pending.isError || model.active.isError) && (
+        {(model.pending.isError || model.active.isError || model.notAccepted.isError) && (
           <Notice tone="error">{m.readError}</Notice>
         )}
         {model.stalled && !model.pending.isError && <Notice tone="warning">{m.stale}</Notice>}
@@ -549,6 +657,7 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
           ))}
         </div>
       </section>
+      <NotAcceptedSection requests={model.notAccepted.data?.items ?? []} />
       <ConfirmDialog
         open={!!cancelling}
         tone="destructive"
@@ -648,6 +757,10 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
           <p className="text-sm font-medium">
             {m.rejectRelease(formatMoney(rejecting.heldCents, language))}
           </p>
+        )}
+        {/* Whoever booked ahead may not look at the order page again before coming. */}
+        {rejecting?.requestedPickupAt && (
+          <p className="text-sm font-medium">{m.rejectReservationCall}</p>
         )}
       </ConfirmDialog>
     </div>

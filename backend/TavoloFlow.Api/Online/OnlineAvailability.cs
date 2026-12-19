@@ -10,14 +10,22 @@ public static class OnlineStatus
     public const string Busy = "BUSY";
     public const string Paused = "PAUSED";
     public const string ClosedHours = "CLOSED_HOURS";
+
+    // Outside the hours, with scheduled pickup on and a time to offer: only reservations, which wait for
+    // the opening.
+    public const string ScheduledOnly = "SCHEDULED_ONLY";
     public const string NotOffered = "NOT_OFFERED";
     public const string Suspended = "SUSPENDED";
 }
 
-// NextOpensAt only accompanies CLOSED_HOURS.
+// NextOpensAt only accompanies CLOSED_HOURS and SCHEDULED_ONLY.
 public sealed record OnlineAvailabilityResult(string Status, DateTime? NextOpensAt)
 {
+    // Every order: immediate pickup and delivery too.
     public bool IsOpen => Status == OnlineStatus.Open;
+
+    // Some order: SCHEDULED_ONLY takes scheduled pickups only.
+    public bool AcceptsOrders => IsOpen || Status == OnlineStatus.ScheduledOnly;
 }
 
 // Whether customers can order online right now. This is the only place that decides it: the settings
@@ -29,7 +37,7 @@ public static class OnlineAvailability
 
     public static OnlineAvailabilityResult Evaluate(
         Restaurant restaurant,
-        IReadOnlyCollection<OnlineSlot> hours,
+        OnlineSlot[] hours,
         int waitingRequests,
         DateTimeOffset now
     )
@@ -43,11 +51,32 @@ public static class OnlineAvailability
         var zone = TimeZoneInfo.FindSystemTimeZoneById(restaurant.TimeZone);
         var local = OnlineSchedule.Local(zone, now);
         if (OnlineSchedule.Current(hours, local) is null)
-            return new(OnlineStatus.ClosedHours, OnlineSchedule.NextOpensAt(hours, local, zone));
+        {
+            var next = OnlineSchedule.NextOpensAt(hours, local, zone);
+            if (!TakesReservations(restaurant, hours, zone, now))
+                return new(OnlineStatus.ClosedHours, next);
+            return waitingRequests >= MaxWaitingRequests
+                ? new(OnlineStatus.Busy, null)
+                : new(OnlineStatus.ScheduledOnly, next);
+        }
         if (waitingRequests >= MaxWaitingRequests)
             return new(OnlineStatus.Busy, null);
         return new(OnlineStatus.Open, null);
     }
+
+    // Outside the hours: scheduled pickup is on, staff can decide within six days and some time fits.
+    private static bool TakesReservations(
+        Restaurant restaurant,
+        OnlineSlot[] hours,
+        TimeZoneInfo zone,
+        DateTimeOffset now
+    ) =>
+        restaurant.PickupMinNoticeMinutes is { } notice
+        && OnlinePickup.DecisionOpensAt(hours, zone, now.UtcDateTime) is not null
+        && OnlinePickup
+            .Calendar(hours, zone, now, notice, restaurant.PickupMaxDaysAhead)
+            .Times()
+            .Any();
 
     // A pause lapses on its own once its time passes; nothing clears the column.
     public static bool IsPaused(Restaurant restaurant, DateTimeOffset now) =>

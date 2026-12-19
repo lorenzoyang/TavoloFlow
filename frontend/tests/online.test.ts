@@ -12,6 +12,7 @@ import {
   deliveryTierRanges,
   emptyTierDraft,
   formatCountdown,
+  showsCountdown,
   formatMinute,
   hourRuns,
   mapsUrl,
@@ -220,6 +221,13 @@ test("waiting and remaining time follow the server's clock, not the device's", (
   assert.equal(formatCountdown(390), "6:30");
   assert.equal(formatCountdown(65), "1:05");
   assert.equal(formatCountdown(0), "0:00");
+});
+
+test("only a request with more than ten minutes left shows by when to confirm", () => {
+  assert.equal(showsCountdown(600), true);
+  assert.equal(showsCountdown(0), true);
+  // A reservation made outside the hours, waiting for the opening.
+  assert.equal(showsCountdown(601), false);
 });
 
 test("an accepted order is cooking, ready or entirely cancelled", () => {

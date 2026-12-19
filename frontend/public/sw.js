@@ -156,15 +156,52 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-// Lock-screen push. The server sends only the order number, the device's interface language and, for
-// an order paid online, paid: true ({ number, language, paid? }); like the offline page, the text lives
-// here because a worker cannot load the app's messages.
+// Lock-screen push. The server sends only the order number, the device's interface language, for an
+// order paid online paid: true, and for a scheduled pickup its time ({ number, language, paid?,
+// pickupAt? }); like the offline page, the text lives here because a worker cannot load the app's
+// messages. A booking names its pickup day and time, since it may arrive hours or days before.
 const pushMessages = {
-  zh: { title: "新线上订单", paid: "（已付款）", body: "点按查看并接单" },
-  it: { title: "Nuovo ordine online", paid: " (pagato)", body: "Tocca per vederlo e accettarlo" },
-  en: { title: "New online order", paid: " (paid)", body: "Tap to review and accept" },
+  zh: {
+    title: "新线上订单",
+    booking: "新预约",
+    pickup: (when) => ` · ${when} 自取`,
+    paid: "（已付款）",
+    body: "点按查看并接单",
+  },
+  it: {
+    title: "Nuovo ordine online",
+    booking: "Nuova prenotazione",
+    pickup: (when) => ` · ritiro ${when}`,
+    paid: " (pagato)",
+    body: "Tocca per vederlo e accettarlo",
+  },
+  en: {
+    title: "New online order",
+    booking: "New booking",
+    pickup: (when) => ` · pickup ${when}`,
+    paid: " (paid)",
+    body: "Tap to review and accept",
+  },
 };
+const pushLocales = { zh: "zh-CN", it: "it-IT", en: "en-GB" };
 const onlineOrdersPage = "/staff/online";
+
+// "Sat 12:30" in the restaurant's time zone, as the app's formatWeekdayTime writes it; null for a
+// missing or broken time, which then reads as an ordinary order.
+function pickupTime(value, language) {
+  if (typeof value !== "string") return null;
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return null;
+  const options = { timeZone: "Europe/Rome" };
+  const day = at.toLocaleDateString(pushLocales[language], { ...options, weekday: "short" });
+  const time = at.toLocaleTimeString(pushLocales[language], {
+    ...options,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  return `${day} ${time}`;
+}
 
 self.addEventListener("push", (event) => {
   let payload = {};
@@ -174,8 +211,12 @@ self.addEventListener("push", (event) => {
   const language = Object.hasOwn(pushMessages, payload.language) ? payload.language : "en";
   const copy = pushMessages[language];
   const number = Number.isInteger(payload.number) && payload.number > 0 ? payload.number : null;
+  const pickup = pickupTime(payload.pickupAt, language);
+  const name = pickup ? copy.booking : copy.title;
   const title =
-    (number ? `${copy.title} #${number}` : copy.title) + (payload.paid === true ? copy.paid : "");
+    (number ? `${name} #${number}` : name) +
+    (pickup ? copy.pickup(pickup) : "") +
+    (payload.paid === true ? copy.paid : "");
   // Browsers require a visible notification for every push, so a broken payload still shows one.
   // Each order has its own tag and sound; opening the online orders page clears them.
   event.waitUntil(

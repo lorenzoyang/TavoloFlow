@@ -6,6 +6,7 @@ import {
   formatDateTime,
   formatKm,
   formatMoney,
+  formatNearTime,
   formatTime,
   formatWeekdayClosingTime,
   formatWeekdayTime,
@@ -89,6 +90,16 @@ test("moments within the week show the restaurant's weekday and 24-hour time", (
   assert.equal(formatWeekdayTime("2026-11-18T11:00:00Z", "zh"), "周三 12:00");
   assert.equal(formatWeekdayTime("2026-11-18T11:00:00Z", "it"), "mer 12:00");
   assert.equal(formatWeekdayTime("2026-11-18T11:00:00Z", "en"), "Wed 12:00");
+});
+
+test("a near moment shows only its time on the restaurant's current day, else the weekday too", () => {
+  // Wednesday 18 November 2026, 23:30 in Rome (UTC+1).
+  const now = Date.parse("2026-11-18T22:30:00Z");
+  assert.equal(formatNearTime("2026-11-18T09:10:00Z", "zh", now), "10:10");
+  // Thursday in Rome, though still Wednesday in UTC.
+  assert.equal(formatNearTime("2026-11-18T23:10:00Z", "zh", now), "周四 00:10");
+  assert.equal(formatNearTime("2026-11-20T09:10:00Z", "it", now), "ven 10:10");
+  assert.equal(formatNearTime("2026-11-17T20:00:00Z", "en", now), "Tue 21:00");
 });
 
 test("an end at midnight reads 24:00 of the day it ends", () => {

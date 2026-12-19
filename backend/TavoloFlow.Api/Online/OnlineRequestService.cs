@@ -94,7 +94,7 @@ public sealed class OnlineRequestService(
         var browserKey = OnlineSubmissionSource.Key(restaurantId, source.BrowserId);
         var ipKey = OnlineSubmissionSource.Key(restaurantId, source.IpAddress);
         await CheckWaitingLimitsAsync(restaurantId, browserKey, ipKey, now.UtcDateTime, ct);
-        await CheckFulfillmentAsync(restaurant, form, zone, now, ct);
+        var hours = await CheckFulfillmentAsync(restaurant, form, zone, now, ct);
         var quoted = await ResolveQuoteAsync(restaurant, form, now.UtcDateTime, ct);
         await VerifyCouponAsync(restaurantId, form.Coupon, businessDate, ct);
         var lines = await OrderLines.SnapshotAsync(db, restaurantId, form.Lines, ct);
@@ -155,8 +155,12 @@ public sealed class OnlineRequestService(
             DefaultLanguageSnapshot = restaurant.DefaultLanguage,
             RequestedPickupAt = form.RequestedPickupAt,
             SubmittedAt = submittedAt,
-            // Until the payment page lapses; the hold's authorization then gives staff ten minutes.
-            ExpiresAt = submittedAt + (online ? OnlinePayments.PaymentWindow : WaitingTime),
+            // Until the payment page lapses; the hold's authorization then gives staff ten minutes. A
+            // reservation made outside the hours waits for the opening instead (OnlinePickup.DecideBy).
+            ExpiresAt =
+                online ? submittedAt + OnlinePayments.PaymentWindow
+                : form.RequestedPickupAt is null ? submittedAt + WaitingTime
+                : OnlinePickup.DecideBy(hours, zone, submittedAt),
             PaymentMethod = form.PaymentMethod,
             // The bill at acceptance: the discounted dishes plus the quoted fee.
             PaymentAmountCents = online ? discountedItems + (deliveryFee ?? 0) : null,
@@ -173,7 +177,9 @@ public sealed class OnlineRequestService(
         // An online payment's request is announced once its hold is recorded instead.
         if (!online)
         {
-            push.Enqueue(new(restaurantId, number, request.ExpiresAt));
+            push.Enqueue(
+                new(restaurantId, number, request.ExpiresAt, PickupAt: form.RequestedPickupAt)
+            );
             return new(Response(saved!, now.UtcDateTime), true);
         }
         return new(await RespondAsync(restaurantId, saved!, ct), true);
@@ -268,7 +274,8 @@ public sealed class OnlineRequestService(
             throw OnlineErrors.IpWaitingLimit();
     }
 
-    private async Task CheckFulfillmentAsync(
+    // Returns the hours, which a reservation's deadline is computed from.
+    private async Task<OnlineSlot[]> CheckFulfillmentAsync(
         Restaurant restaurant,
         Form form,
         TimeZoneInfo zone,
@@ -277,8 +284,11 @@ public sealed class OnlineRequestService(
     )
     {
         var (hours, availability) = await OnlineAvailability.ReadAsync(db, restaurant, now, ct);
-        if (!availability.IsOpen)
+        if (!availability.AcceptsOrders)
             throw OnlineErrors.NotOpen(availability);
+        // Outside the hours only a scheduled pickup goes ahead; delivery is never scheduled.
+        if (availability.Status == OnlineStatus.ScheduledOnly && form.RequestedPickupAt is null)
+            throw OnlineErrors.Closed(availability.NextOpensAt);
         if (
             form.RequestedPickupAt is { } pickup
             && (
@@ -293,6 +303,7 @@ public sealed class OnlineRequestService(
         // Delivery is the OWNER's switch; it never closes pickup.
         if (form.Fulfillment == OnlineFulfillment.Delivery && !restaurant.DeliveryEnabled)
             throw OnlineErrors.DeliveryNotOffered();
+        return hours;
     }
 
     private async Task<ResolvedQuote?> ResolveQuoteAsync(

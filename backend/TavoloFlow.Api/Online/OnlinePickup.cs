@@ -18,6 +18,32 @@ public static class OnlinePickup
     public static readonly int[] PreparationChoices = [10, 20, 30, 45];
     private const int Interval = 15;
 
+    // A card hold lasts seven days, so a reservation never waits longer than this for the opening.
+    public static readonly TimeSpan MaxDecisionWait = TimeSpan.FromDays(6);
+
+    // When staff can next decide on a reservation made at `at`: then, while a slot is open; otherwise the
+    // next opening, if it is at most six days away; otherwise null, and the restaurant takes no
+    // reservations until then.
+    public static DateTime? DecisionOpensAt(OnlineSlot[] hours, TimeZoneInfo zone, DateTime at)
+    {
+        var local = OnlineSchedule.Local(
+            zone,
+            new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc))
+        );
+        if (OnlineSchedule.Current(hours, local) is not null)
+            return at;
+        return
+            OnlineSchedule.NextOpensAt(hours, local, zone) is { } opens
+            && opens - at <= MaxDecisionWait
+            ? opens
+            : null;
+    }
+
+    // A reservation's deadline: ten minutes after staff can next decide, so one made outside the hours
+    // waits for the opening. Staff may decide earlier.
+    public static DateTime DecideBy(OnlineSlot[] hours, TimeZoneInfo zone, DateTime at) =>
+        (DecisionOpensAt(hours, zone, at) ?? at) + OnlineRequestService.WaitingTime;
+
     public static OnlinePickupCalendar Calendar(
         OnlineSlot[] hours,
         TimeZoneInfo zone,
@@ -27,7 +53,10 @@ public static class OnlinePickup
     )
     {
         var today = OnlineSchedule.Local(zone, now).Date;
-        var earliest = now.UtcDateTime.AddMinutes(noticeMinutes);
+        // The notice counts from when staff can see the reservation: the opening, outside the hours.
+        var earliest = (
+            DecisionOpensAt(hours, zone, now.UtcDateTime) ?? now.UtcDateTime
+        ).AddMinutes(noticeMinutes);
         var days = new List<OnlinePickupDay>();
         var orderedHours = hours.OrderBy(slot => slot.OpensMinute).ToArray();
         for (var day = 0; day <= maxDaysAhead; day++)

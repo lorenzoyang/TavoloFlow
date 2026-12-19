@@ -54,6 +54,7 @@ import {
   quotedDeliveryTier,
   restoreOnlineCart,
   rememberOnlineOrder,
+  scheduledOnlyForm,
   submissionFailure,
   submissionOutcome,
   type CheckoutForm,
@@ -61,7 +62,10 @@ import {
 } from "./state";
 
 // Why the checkout cannot continue when the restaurant is not taking orders.
-const closedMessages: Record<Exclude<OnlineStatus, "OPEN">, OnlineOrderMessage> = {
+const closedMessages: Record<
+  Exclude<OnlineStatus, "OPEN" | "SCHEDULED_ONLY">,
+  OnlineOrderMessage
+> = {
   BUSY: "busy",
   PAUSED: "paused",
   CLOSED_HOURS: "closed",
@@ -138,6 +142,13 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
   const fee = addressFee === "QUOTED" && !tier ? "OUT_OF_RANGE" : addressFee;
   const payOptions = paymentOptions(data.payment, form, fee);
   const payment = paymentChoice(payOptions, form.payment);
+  // Outside the hours only a scheduled pickup can be ordered: entering the checkout, or the hours
+  // ending while it is open, switches the form to one (scheduledOnlyForm). A sent intent stays as is.
+  const scheduledOnly = data.status === "SCHEDULED_ONLY";
+  useEffect(() => {
+    if (scheduledOnly && review && !cart.pending)
+      setForm((value) => scheduledOnlyForm(value, live.current.pickupCalendar));
+  }, [scheduledOnly, review, cart.pending]);
   const waitingOrder = context.data?.pending;
   // Another unpaid order of this browser (another tab, or a cart since lost), which the menu offers to
   // finish paying (otherUnpaidOrder). Never while an order waits for the restaurant, so the device
@@ -338,7 +349,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
       const latest = await readOnlineMenu(slug, work.signal);
       if (!work.active()) return;
       client.setQueryData(onlineMenuKey(slug), latest);
-      if (latest.status !== "OPEN") {
+      if (latest.status !== "OPEN" && latest.status !== "SCHEDULED_ONLY") {
         setMessage(closedMessages[latest.status]);
         return;
       }

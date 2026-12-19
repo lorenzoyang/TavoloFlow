@@ -16,9 +16,11 @@ import type {
   ReservationCancelReason,
 } from "./state";
 
-// The server's single "can customers order online now" rule (OnlineAvailability).
+// The server's single "can customers order online now" rule (OnlineAvailability). SCHEDULED_ONLY is
+// outside the hours with scheduled pickup on: customers can only book a pickup, which waits for the
+// next opening.
 export type OnlineStatus =
-  "OPEN" | "BUSY" | "PAUSED" | "CLOSED_HOURS" | "NOT_OFFERED" | "SUSPENDED";
+  "OPEN" | "SCHEDULED_ONLY" | "BUSY" | "PAUSED" | "CLOSED_HOURS" | "NOT_OFFERED" | "SUSPENDED";
 
 export type OnlineSettings = {
   slug: string | null;
@@ -29,7 +31,7 @@ export type OnlineSettings = {
   // Null once the pause has lapsed.
   pausedUntil: string | null;
   status: OnlineStatus;
-  // Only with CLOSED_HOURS, and null when the week has no slots.
+  // Only with CLOSED_HOURS (null when the week has no slots) and SCHEDULED_ONLY.
   nextOpensAt: string | null;
   // Set while a slot accepts orders: "pause until the end of this slot" ends then.
   currentSlotEndsAt: string | null;
@@ -147,6 +149,26 @@ export type OnlineActiveOrder = {
   paidCents: number | null;
 };
 
+// A request staff saw that ended without acceptance in the last 24 hours, the latest to end first: a late
+// notification tap still finds it, and staff can call the customer back. Read only. endedAt is the
+// rejection time, otherwise the expiry; amountCents is the dishes after the coupon plus any quoted fee.
+export type OnlineNotAcceptedRequest = {
+  id: string;
+  number: number;
+  fulfillment: "PICKUP" | "DELIVERY";
+  outcome: "EXPIRED" | "REJECTED";
+  rejectReason: RejectReason | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  submittedAt: string;
+  endedAt: string;
+  requestedPickupAt: string | null;
+  defaultLanguage: Language;
+  items: OnlineOrder["items"];
+  amountCents: number;
+  paid: boolean;
+};
+
 export const onlinePendingKey = (account: AccountScope) => storeKey("online-pending", account);
 export const onlineActiveKey = (account: AccountScope) => storeKey("online-active", account);
 
@@ -166,6 +188,16 @@ export const onlineActiveQuery = (account: AccountScope) =>
     queryKey: onlineActiveKey(account),
     queryFn: ({ signal }) =>
       request<{ items: OnlineActiveOrder[] }>("/api/staff/online/active", { signal }),
+  });
+
+export const onlineNotAcceptedQuery = (account: AccountScope) =>
+  queryOptions({
+    queryKey: storeKey("online-not-accepted", account),
+    queryFn: ({ signal }) =>
+      request<{ items: OnlineNotAcceptedRequest[]; now: string }>(
+        "/api/staff/online/not-accepted",
+        { signal },
+      ),
   });
 
 // Both apply only to a request still waiting; a repeat or a lost race returns ONLINE_REQUEST_CHANGED.

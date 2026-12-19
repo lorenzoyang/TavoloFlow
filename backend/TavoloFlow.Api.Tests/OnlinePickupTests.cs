@@ -96,6 +96,71 @@ public sealed class OnlinePickupTests(PostgreSqlFixture database) : IClassFixtur
     }
 
     [Fact]
+    public async Task Reservation_OutsideTheHours_WaitsForTheOpeningAndCanBeAcceptedBefore()
+    {
+        using var host = new AccountTestHost(database);
+        // Saturday 07:00 in Rome; the shop opens at 11:00.
+        var early = new DateTimeOffset(2026, 11, 21, 6, 0, 0, TimeSpan.Zero);
+        var opens = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
+        host.Clock.Set(early);
+        var shop = await OnlineTestData.SeedShopAsync(database);
+        using var owner = await OnlineTestData.LoginAsync(host, shop.Owner);
+        using var staff = await OnlineTestData.LoginAsync(host, shop.Staff);
+        using var customer = host.Browser();
+        var path = $"/api/public/r/{shop.Slug}/bootstrap";
+
+        // Without scheduled pickup the shop is simply closed.
+        var closed = (await customer.GetFromJsonAsync<OnlineMenuResponse>(path))!;
+        Assert.Equal(
+            (OnlineStatus.ClosedHours, (DateTime?)opens, (DateTime?)null),
+            (closed.Status, closed.NextOpensAt, closed.ConfirmBy)
+        );
+        Assert.Null(closed.PickupCalendar);
+
+        Assert.Equal(HttpStatusCode.OK, (await ConfigureAsync(owner, 30)).StatusCode);
+        var menu = (await customer.GetFromJsonAsync<OnlineMenuResponse>(path))!;
+        Assert.Equal(
+            (OnlineStatus.ScheduledOnly, (DateTime?)opens, (DateTime?)opens.AddMinutes(10)),
+            (menu.Status, menu.NextOpensAt, menu.ConfirmBy)
+        );
+        // The notice counts from the opening, not from now.
+        Assert.Equal(opens.AddMinutes(30), menu.PickupTimes![0]);
+
+        // Only a scheduled pickup goes ahead outside the hours.
+        using var immediate = await SubmitAsync(customer, shop, null, Guid.NewGuid());
+        await AssertErrorAsync(immediate, HttpStatusCode.Conflict, "ONLINE_CLOSED");
+        using var submitted = await SubmitAsync(
+            customer,
+            shop,
+            menu.PickupTimes[0],
+            Guid.NewGuid()
+        );
+        Assert.Equal(HttpStatusCode.Created, submitted.StatusCode);
+        var response = (await submitted.Content.ReadFromJsonAsync<OnlineSubmissionResponse>())!;
+        Assert.Equal(opens.AddMinutes(10), response.ExpiresAt);
+
+        // Staff see it at once and may accept before the opening.
+        host.Clock.Set(new DateTimeOffset(opens.AddHours(-1)));
+        var pending = Assert.Single(
+            (await staff.GetFromJsonAsync<OnlinePendingPage>("/api/staff/online/pending"))!.Items
+        );
+        Assert.Equal(opens.AddMinutes(10), pending.ExpiresAt);
+        Assert.Equal(HttpStatusCode.OK, (await AcceptAsync(staff, pending.Id, 20)).StatusCode);
+
+        // Pausing for today closes reservations too.
+        using var pause = new HttpRequestMessage(HttpMethod.Put, "/api/staff/online/pause")
+        {
+            Content = JsonContent.Create(new { until = "TODAY" }),
+        };
+        pause.Headers.Add("X-CSRF-TOKEN", await CsrfAsync(staff));
+        Assert.Equal(HttpStatusCode.OK, (await staff.SendAsync(pause)).StatusCode);
+        var paused = (await customer.GetFromJsonAsync<OnlineMenuResponse>(path))!;
+        Assert.Equal((OnlineStatus.Paused, (DateTime?)null), (paused.Status, paused.ConfirmBy));
+        using var refused = await SubmitAsync(customer, shop, menu.PickupTimes[1], Guid.NewGuid());
+        await AssertErrorAsync(refused, HttpStatusCode.Conflict, "ONLINE_PAUSED");
+    }
+
+    [Fact]
     public async Task Reservation_ConfirmedForTomorrow_EntersKitchenAtSelectedPreparationTime()
     {
         using var host = new AccountTestHost(database);
@@ -340,7 +405,7 @@ public sealed class OnlinePickupTests(PostgreSqlFixture database) : IClassFixtur
     private static async Task<HttpResponseMessage> SubmitAsync(
         HttpClient client,
         OnlineShop shop,
-        DateTime pickup,
+        DateTime? pickup,
         Guid requestId
     )
     {

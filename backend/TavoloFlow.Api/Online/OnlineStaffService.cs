@@ -77,6 +77,23 @@ public sealed class OnlineStaffService(
         return new(items, now, delivery);
     }
 
+    // Requests that ended without acceptance in the last 24 hours, the latest to end first. Bounded by
+    // that window of ix_online_requests_unaccepted, so it needs no paging.
+    public async Task<OnlineNotAcceptedPage> NotAcceptedAsync(
+        Guid restaurantId,
+        CancellationToken ct
+    )
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var rows = await db
+            .OnlineRequests.AsNoTracking()
+            .NotAccepted(restaurantId, now)
+            .OrderByDescending(r => r.RejectedAt ?? r.ExpiresAt)
+            .ThenByDescending(r => r.Id)
+            .ToArrayAsync(ct);
+        return new(rows.Select(OnlineNotAcceptedResponse.From).ToArray(), now);
+    }
+
     // Accepted online orders until their session closes, oldest acceptance first. Reads only ACTIVE sessions
     // (ix_dining_sessions_active), so it never scans history.
     public async Task<OnlineActivePage> ActiveAsync(Guid restaurantId, CancellationToken ct) =>

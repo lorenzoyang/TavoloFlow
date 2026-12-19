@@ -66,6 +66,31 @@ public static class OnlineRequestState
             && (r.RejectedAt != null || r.ExpiresAt <= now)
         );
 
+    // How far back staff see requests that ended without acceptance.
+    public static readonly TimeSpan NotAcceptedWindow = TimeSpan.FromHours(24);
+
+    // Requests staff saw (offline, or with the online hold placed) that ended without acceptance in the
+    // last 24 hours: rejected, or expired by now. A rejection comes before expiry, so the expires_at range
+    // of ix_online_requests_unaccepted bounds both and the query never scans history.
+    public static IQueryable<OnlineRequest> NotAccepted(
+        this IQueryable<OnlineRequest> requests,
+        Guid restaurantId,
+        DateTime now
+    )
+    {
+        var since = now - NotAcceptedWindow;
+        return requests.Where(r =>
+            r.RestaurantId == restaurantId
+            && r.AcceptedAt == null
+            && r.ExpiresAt > since
+            && (r.PaymentMethod == OnlinePaymentMethod.Offline || r.AuthorizedAt != null)
+            && (
+                (r.RejectedAt != null && r.RejectedAt > since)
+                || (r.RejectedAt == null && r.ExpiresAt <= now)
+            )
+        );
+    }
+
     // When the customer's order ended: at expiry, at rejection, or when the accepted order's session
     // closed. Null while it goes on (awaiting payment, waiting, or accepted with the session still ACTIVE).
     public static DateTime? EndedAt(

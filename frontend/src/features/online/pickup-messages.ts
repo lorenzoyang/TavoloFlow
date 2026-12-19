@@ -24,6 +24,10 @@ const zh = {
   unavailable: "暂无可预约的时间。",
   chooseAgain: "这个取餐时间已不可用，请重新选择。",
   confirmationHint: "提交后由餐厅确认。",
+  // Outside the hours: the restaurant may confirm as soon as someone sees it, never later than this.
+  confirmBy: (time: string) => `餐厅看到后就会确认，最晚 ${time}。`,
+  checkBack: "取餐前请回来看一下这个页面，也可以复制链接保存。",
+  outsideHours: "营业时间外顾客也能预约，最晚在开门后 10 分钟内确认。",
   reselectTime: "重新选择取餐时间",
   entersKitchen: (time: string) => `${time} 进入厨房`,
   cancelUnavailable: "这笔预约已无法在备餐前取消。",
@@ -101,6 +105,11 @@ export const pickupMessages: Record<Language, typeof zh> = {
     unavailable: "Nessun orario disponibile.",
     chooseAgain: "Questo orario non è più disponibile. Scegline un altro.",
     confirmationHint: "La richiesta è soggetta a conferma del ristorante.",
+    confirmBy: (time) => `Il ristorante la conferma appena la vede, al più tardi entro ${time}.`,
+    checkBack:
+      "Prima del ritiro torna a controllare questa pagina: puoi copiarne il link per ritrovarla.",
+    outsideHours:
+      "Anche fuori orario i clienti possono prenotare: confermate entro 10 minuti dall’apertura.",
     reselectTime: "Scegli un altro orario",
     entersKitchen: (time) => `In cucina alle ${time}`,
     cancelUnavailable: "Il ritiro non può più essere annullato prima della preparazione.",
@@ -177,6 +186,11 @@ export const pickupMessages: Record<Language, typeof zh> = {
     unavailable: "No bookable times available.",
     chooseAgain: "This pickup time is no longer available. Choose another time.",
     confirmationHint: "The restaurant will review your request after you send it.",
+    confirmBy: (time) =>
+      `The restaurant confirms it as soon as they see it, by ${time} at the latest.`,
+    checkBack: "Check this page again before pickup; you can copy its link to find it later.",
+    outsideHours:
+      "Customers can book outside your hours too; confirm within 10 minutes of opening.",
     reselectTime: "Choose a new pickup time",
     entersKitchen: (time) => `Enters kitchen at ${time}`,
     cancelUnavailable: "This reservation can no longer be cancelled before preparation.",

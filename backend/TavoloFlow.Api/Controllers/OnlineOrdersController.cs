@@ -28,6 +28,10 @@ public sealed class OnlineOrdersController(
     public async Task<IActionResult> Active(CancellationToken ct) =>
         Ok(await service.ActiveAsync(RestaurantId, ct));
 
+    [HttpGet("api/staff/online/not-accepted")]
+    public async Task<IActionResult> NotAccepted(CancellationToken ct) =>
+        Ok(await service.NotAcceptedAsync(RestaurantId, ct));
+
     [HttpPost("api/staff/online/requests/{id:guid}/accept")]
     public async Task<IActionResult> Accept(
         Guid id,

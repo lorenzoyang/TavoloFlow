@@ -87,6 +87,104 @@ public sealed class OnlineStaffTests(PostgreSqlFixture database) : IClassFixture
     }
 
     [Fact]
+    public async Task NotAccepted_ListsRequestsStaffSawThatEndedInTheLastDay_LatestFirst()
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await OnlineTestData.SeedShopAsync(database);
+        var other = await OnlineTestData.SeedShopAsync(database);
+        await using (var db = database.CreateContext())
+        {
+            var expired = OnlineTestData.Request(shop.RestaurantId, Noon.AddMinutes(-30), 1);
+            var rejected = OnlineTestData.Request(shop.RestaurantId, Noon.AddMinutes(-3), 2);
+            rejected.RejectedAt = Noon.AddMinutes(-1);
+            rejected.RejectReason = OnlineRejectReason.SoldOut;
+            // Paid online: the hold was placed, so staff saw it before it expired.
+            var paid = OnlineTestData.Request(shop.RestaurantId, Noon.AddMinutes(-20), 3);
+            PayOnline(paid, authorized: true);
+            paid.ExpiresAt = Noon.AddMinutes(-5);
+            // Never paid: it never reached staff.
+            var unpaid = OnlineTestData.Request(shop.RestaurantId, Noon.AddMinutes(-50), 4);
+            PayOnline(unpaid, authorized: false);
+            unpaid.ExpiresAt = Noon.AddMinutes(-15);
+            var dayOld = OnlineTestData.Request(shop.RestaurantId, Noon.AddHours(-25), 5);
+            // Expires within the day, but was rejected more than a day ago.
+            var oldRejection = OnlineTestData.Request(
+                shop.RestaurantId,
+                Noon.AddHours(-24).AddMinutes(-5),
+                6
+            );
+            oldRejection.RejectedAt = Noon.AddHours(-24).AddMinutes(-2);
+            var waiting = OnlineTestData.Request(shop.RestaurantId, Noon.AddMinutes(-2), 7);
+            var accepted = OnlineTestData.Request(shop.RestaurantId, Noon.AddMinutes(-40), 8);
+            db.Add(OnlineTestData.Accept(accepted, Noon.AddMinutes(-35), menuItemExists: false));
+            db.AddRange(
+                expired,
+                rejected,
+                paid,
+                unpaid,
+                dayOld,
+                oldRejection,
+                waiting,
+                accepted,
+                OnlineTestData.Request(other.RestaurantId, Noon.AddMinutes(-30), 1)
+            );
+            await db.SaveChangesAsync();
+        }
+        using var staff = await OnlineTestData.LoginAsync(host, shop.Staff);
+
+        var page = await NotAcceptedAsync(staff);
+
+        Assert.Equal(Noon, page.Now);
+        Assert.Equal(new[] { 2, 3, 1 }, page.Items.Select(r => r.Number));
+        var first = page.Items[0];
+        Assert.Equal(
+            ("REJECTED", "SOLD_OUT", Noon.AddMinutes(-1), false),
+            (first.Outcome, first.RejectReason, first.EndedAt, first.Paid)
+        );
+        Assert.Equal(("Marco", "+393331234567"), (first.CustomerName, first.CustomerPhone));
+        Assert.Equal(
+            ("PICKUP", "it", 2400L),
+            (first.Fulfillment, first.DefaultLanguage, first.AmountCents)
+        );
+        Assert.Equal("Ramen", Assert.Single(first.Items).NameIt);
+        Assert.True(page.Items[1].Paid);
+        Assert.Equal(
+            ("EXPIRED", (string?)null, Noon.AddMinutes(-20)),
+            (page.Items[2].Outcome, page.Items[2].RejectReason, page.Items[2].EndedAt)
+        );
+
+        // A request leaves the list 24 hours after it ended; the one waiting before has expired since.
+        host.Clock.Set(MondayNoon.AddHours(24).AddMinutes(-19));
+        Assert.Equal(
+            new[] { 7, 2, 3 },
+            (await NotAcceptedAsync(staff)).Items.Select(r => r.Number)
+        );
+
+        using var anonymous = host.Browser();
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await anonymous.GetAsync("/api/staff/online/not-accepted")).StatusCode
+        );
+    }
+
+    private static async Task<OnlineNotAcceptedPage> NotAcceptedAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<OnlineNotAcceptedPage>("/api/staff/online/not-accepted"))!;
+
+    // Turns a request into an online payment, with its card hold placed or still awaited.
+    private static void PayOnline(OnlineRequest request, bool authorized)
+    {
+        request.PaymentMethod = OnlinePaymentMethod.Online;
+        request.PaymentAmountCents = request.ItemsTotalCents;
+        request.PaymentLanguage = "it";
+        request.CheckoutSessionId = $"cs_test_{request.Number}";
+        if (!authorized)
+            return;
+        request.AuthorizedAt = request.SubmittedAt.AddMinutes(1);
+        request.PaymentIntentId = $"pi_test_{request.Number}";
+    }
+
+    [Fact]
     public async Task Pending_WaitingDelivery_CarriesTheCurrentBandsAndStartingPoint()
     {
         using var host = new AccountTestHost(database);

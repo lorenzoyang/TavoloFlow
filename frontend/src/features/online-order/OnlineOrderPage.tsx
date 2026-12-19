@@ -9,7 +9,7 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import { Card, CardContent } from "@/components/ui/card";
 import { pickupMessages } from "@/features/online/pickup-messages";
 import { ApiError, withTimeout } from "@/lib/api";
-import { formatMoney, formatPickupDateTime, formatTime } from "@/lib/format";
+import { formatMoney, formatNearTime, formatPickupDateTime, formatTime } from "@/lib/format";
 import { displayName, type Language } from "@/lib/language";
 import { optionSummary } from "@/lib/options";
 import { useDocumentTheme } from "@/lib/useDocumentTheme";
@@ -322,9 +322,14 @@ function OrderContent({
             {view === "waiting" && (
               <p className="text-sm leading-6">
                 {/* Chinese sentences follow each other without a space. */}
-                {[m.waitingHint(formatTime(order.expiresAt, language)), m.updating].join(
-                  language === "zh" ? "" : " ",
-                )}
+                {/* A reservation may wait for the next opening, but the restaurant can confirm it
+                    any time before. */}
+                {[
+                  reservationTime
+                    ? pickup.confirmBy(formatNearTime(order.expiresAt, language))
+                    : m.waitingHint(formatTime(order.expiresAt, language)),
+                  m.updating,
+                ].join(language === "zh" ? "" : " ")}
               </p>
             )}
             {view === "awaitingPayment" && order.payment && (
@@ -347,6 +352,10 @@ function OrderContent({
             )}
             {reservationTime && (
               <>
+                {/* A customer who booked hours ahead may not keep this page open: say to come back. */}
+                {view === "waiting" && (
+                  <p className="text-sm leading-6 text-muted-foreground">{pickup.checkBack}</p>
+                )}
                 <Button variant="outline" onClick={() => void copyOrderLink()}>
                   {pickup.copy}
                 </Button>

@@ -339,6 +339,65 @@ public sealed class OnlinePaymentTests(PostgreSqlFixture database)
     }
 
     [Fact]
+    public async Task PaymentCheck_ReservationOutsideTheHours_WaitsForTheOpening()
+    {
+        using var host = new AccountTestHost(database, push: true);
+        // Saturday 07:00 in Rome; the shop opens at 11:00 (10:00 UTC).
+        var early = new DateTimeOffset(2026, 11, 21, 6, 0, 0, TimeSpan.Zero);
+        var opens = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
+        host.Clock.Set(early);
+        var shop = await SeedShopAsync(database);
+        await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
+        await using (var db = database.CreateContext())
+            await db
+                .Restaurants.Where(r => r.Id == shop.RestaurantId)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.PickupMinNoticeMinutes, 30));
+        using var device = new TestDevice();
+        using var staff = await LoginAsync(host, shop.Staff);
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (
+                await SendAsync(
+                    staff,
+                    HttpMethod.Put,
+                    "/api/staff/push/subscription",
+                    device.Body("en")
+                )
+            ).StatusCode
+        );
+        var pickup = opens.AddMinutes(30);
+
+        // Paying keeps its usual window; the hold then waits for the opening plus ten minutes.
+        using var paid = await PaidAsync(
+            database,
+            host,
+            shop,
+            id => Body(id, shop, requestedPickupAt: pickup)
+        );
+        Assert.Equal(early.UtcDateTime + OnlinePayments.PaymentWindow, paid.Submitted.ExpiresAt);
+        Assert.Equal(opens.AddMinutes(10), paid.Request.ExpiresAt);
+        var push = Assert.Single(await host.PushService.WaitForAsync(1));
+        Assert.Equal(
+            """{"number":1,"language":"en","paid":true,"pickupAt":"2026-11-21T10:30:00Z"}""",
+            device.Read(push).GetRawText()
+        );
+        Assert.Equal(
+            ((int)(opens.AddMinutes(10) - early.UtcDateTime).TotalSeconds).ToString(),
+            push.Ttl
+        );
+        Assert.Equal(
+            opens.AddMinutes(10),
+            Assert
+                .Single(
+                    (
+                        await staff.GetFromJsonAsync<OnlinePendingPage>("/api/staff/online/pending")
+                    )!.Items
+                )
+                .ExpiresAt
+        );
+    }
+
+    [Fact]
     public async Task PaymentCheck_LateHoldAndUnpaidPage_NeverReachStaff()
     {
         using var host = new AccountTestHost(database, push: true);
