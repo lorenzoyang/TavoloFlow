@@ -228,7 +228,8 @@ a stored location or a band fails the save check, which scrolls to the location 
 button. With `ONLINE_ONLY`, delivery on and no automatic quotes, the card warns that customers cannot
 place delivery orders and that the platform changes the payment mode (`paymentDeliveryWarning`).
 
-Owner editor screenshots are available in [English](../images/free-delivery-settings-en.webp),
+Owner editor screenshots (the minimum order editor open for one group, free delivery below) are
+available in [English](../images/free-delivery-settings-en.webp),
 [Italian](../images/free-delivery-settings-it.webp) and [Chinese](../images/free-delivery-settings-zh.webp).
 
 Turning delivery off keeps the notes, the coordinates and the bands with their amounts and only
