@@ -54,7 +54,6 @@ Table restaurants {
   delivery_note_zh varchar(500) [note: 'Optional delivery area and fee rules shown at checkout, per language']
   delivery_note_it varchar(500)
   delivery_note_en varchar(500)
-  delivery_min_order_cents bigint [note: 'OWNER minimum for delivery orders: dishes after the coupon, never the fee; null for none, otherwise above 0']
   delivery_origin_lat numeric(8,6) [note: 'Platform-pasted restaurant coordinates for delivery routes; both or neither, required while delivery is on']
   delivery_origin_lng numeric(9,6)
   payment_mode varchar(16) [not null, default: 'OFFLINE_ONLY', note: 'Platform choice for online orders: OFFLINE_ONLY, ONLINE_ONLY or EITHER; online choices need a stripe_accounts row, and disconnecting resets it']
@@ -83,7 +82,6 @@ Table restaurants {
     `NOT online_enabled OR slug IS NOT NULL` [name: 'ck_restaurant_online_slug']
     `slug IS NULL OR slug ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'` [name: 'ck_restaurant_slug']
     `public_phone IS NULL OR public_phone ~ '^\+?[0-9]{6,15}$'` [name: 'ck_restaurant_public_phone']
-    `delivery_min_order_cents IS NULL OR delivery_min_order_cents BETWEEN 1 AND 9007199254740991` [name: 'ck_restaurant_delivery_min_order']
     `(delivery_origin_lat IS NULL AND delivery_origin_lng IS NULL) OR (delivery_origin_lat IS NOT NULL AND delivery_origin_lng IS NOT NULL AND delivery_origin_lat BETWEEN -90 AND 90 AND delivery_origin_lng BETWEEN -180 AND 180)` [name: 'ck_restaurant_delivery_origin']
     `NOT delivery_enabled OR delivery_origin_lat IS NOT NULL` [name: 'ck_restaurant_delivery_ready']
     `payment_mode IN ('OFFLINE_ONLY', 'ONLINE_ONLY', 'EITHER')` [name: 'ck_restaurant_payment_mode']
@@ -110,7 +108,8 @@ Table delivery_tiers {
   restaurant_id uuid [not null]
   max_meters int [not null, note: 'Road distance from the restaurant this band covers, 1 to 30000; the farthest band is the delivery limit']
   fee_cents bigint [not null, note: 'Base delivery fee for the band; 0 is free']
-  free_delivery_min_cents bigint [note: 'Optional discounted food subtotal at or above which this band is free']
+  min_order_cents bigint [note: 'Optional minimum discounted food subtotal for a delivery in this band, never the fee; the DeliveryTierMinimum migration copied the former restaurant-wide minimum here']
+  free_delivery_min_cents bigint [note: 'Optional discounted food subtotal at or above which this band is free; above min_order_cents']
 
   Indexes {
     (restaurant_id, max_meters) [pk]
@@ -118,9 +117,11 @@ Table delivery_tiers {
   Checks {
     `max_meters BETWEEN 1 AND 30000` [name: 'ck_delivery_tier_distance']
     `fee_cents BETWEEN 0 AND 9007199254740991` [name: 'ck_delivery_tier_fee']
+    `min_order_cents BETWEEN 1 AND 9007199254740991` [name: 'ck_delivery_tier_min_order']
     `free_delivery_min_cents BETWEEN 1 AND 9007199254740991` [name: 'ck_delivery_tier_free_delivery_min']
+    `free_delivery_min_cents IS NULL OR min_order_cents IS NULL OR free_delivery_min_cents > min_order_cents` [name: 'ck_delivery_tier_free_above_min']
   }
-  Note: 'OWNER fee bands by road distance, at most five, replaced together with the delivery settings'
+  Note: 'OWNER fee bands by road distance, at most eight, replaced together with the delivery settings'
 }
 
 Table online_hours {
@@ -200,7 +201,7 @@ Table online_requests {
   requested_pickup_at timestamptz [note: 'Customer-selected time for a scheduled pickup; acceptance keeps it as estimated_at']
   session_id uuid
   rejected_at timestamptz
-  reject_reason varchar(12) [note: 'SOLD_OUT, BUSY, CLOSING or OUT_OF_RANGE (delivery only)']
+  reject_reason varchar(20) [note: 'SOLD_OUT, BUSY, CLOSING, or OUT_OF_RANGE and BELOW_MIN_ORDER (delivery only)']
   payment_method varchar(7) [not null, default: 'OFFLINE', note: 'OFFLINE or ONLINE (a Stripe card hold); earlier requests are OFFLINE']
   payment_amount_cents bigint [note: 'Online only: dishes after the coupon plus the quoted fee, the amount held and charged on acceptance']
   payment_language varchar(2) [note: 'Online only: language of the payment page, so its parameters never change']
@@ -236,7 +237,7 @@ Table online_requests {
     `(coupon_code IS NULL AND coupon_percent_off IS NULL) OR (coupon_code IS NOT NULL AND coupon_percent_off IS NOT NULL AND coupon_percent_off BETWEEN 1 AND 50)` [name: 'ck_online_request_coupon']
     `(accepted_at IS NULL OR rejected_at IS NULL) AND (accepted_at IS NULL OR accepted_at < expires_at) AND (rejected_at IS NULL OR rejected_at < expires_at)` [name: 'ck_online_request_decision']
     `(accepted_at IS NULL AND estimated_at IS NULL AND session_id IS NULL) OR (accepted_at IS NOT NULL AND estimated_at IS NOT NULL AND estimated_at >= accepted_at AND session_id IS NOT NULL)` [name: 'ck_online_request_accepted']
-    `reject_reason IS NULL OR (rejected_at IS NOT NULL AND (reject_reason IN ('SOLD_OUT', 'BUSY', 'CLOSING') OR (reject_reason = 'OUT_OF_RANGE' AND fulfillment = 'DELIVERY')))` [name: 'ck_online_request_reject_reason']
+    `reject_reason IS NULL OR (rejected_at IS NOT NULL AND (reject_reason IN ('SOLD_OUT', 'BUSY', 'CLOSING') OR (reject_reason IN ('OUT_OF_RANGE', 'BELOW_MIN_ORDER') AND fulfillment = 'DELIVERY')))` [name: 'ck_online_request_reject_reason']
   }
   Note: '''
     One online submission, with no status column: accepted (accepted_at),

@@ -113,19 +113,25 @@ export function sameHours(a: OnlineHour[], b: OnlineHour[]): boolean {
   );
 }
 
-// Delivery settings, saved together: the restaurant's coordinates, the fee bands, an optional minimum
-// order, an optional note per language and the switch, which needs the coordinates and a band.
-// Blank notes are stored as null, like the server; each note takes at most 500 characters once
-// trimmed. The minimum is a positive decimal amount, blank for none.
+// Delivery settings, saved together: the restaurant's coordinates, the fee bands (each with an optional
+// minimum order and free-delivery threshold), an optional note per language and the switch, which needs
+// the coordinates and a band. Blank notes are stored as null, like the server; each note takes at most
+// 500 characters once trimmed.
 export const MAX_DELIVERY_NOTE_LENGTH = 500;
-export const MAX_DELIVERY_TIERS = 5;
+// Eight bands fit the staff band choice in two rows of four on a phone: one per kilometre up to 8 km.
+export const MAX_DELIVERY_TIERS = 8;
 export const MAX_DELIVERY_METERS = 30_000;
-// One fee band by road distance from the restaurant, nearest first; 0 cents is free delivery.
+// One fee band by road distance from the restaurant, nearest first; 0 cents is free delivery. Both
+// optional amounts compare the dishes after the coupon, never the fee: the least a delivery in this
+// band may come to, and from what it is free, which is always above the minimum.
 export type DeliveryTier = {
   maxMeters: number;
   feeCents: number;
+  minOrderCents: number | null;
   freeDeliveryMinCents: number | null;
 };
+// The two amounts a band may have, each set for a group of bands at once.
+export type TierAmount = "minOrderCents" | "freeDeliveryMinCents";
 export const deliveryFeeForTier = (tier: DeliveryTier, discountedItemsCents: number) =>
   tier.freeDeliveryMinCents != null && discountedItemsCents >= tier.freeDeliveryMinCents
     ? 0
@@ -135,12 +141,23 @@ export const freeDeliveryShortfall = (tier: DeliveryTier, discountedItemsCents: 
   tier.feeCents > 0 && tier.freeDeliveryMinCents != null
     ? Math.max(0, tier.freeDeliveryMinCents - discountedItemsCents)
     : 0;
+
+// What the dishes after the coupon still lack to reach a band's minimum order: 0 when they reach it or
+// the band has none. Shown on a delivery without a quote, whose band is picked on acceptance.
+export const bandMinOrderShortfall = (
+  tier: Pick<DeliveryTier, "minOrderCents">,
+  discountedItemsCents: number,
+) => (tier.minOrderCents == null ? 0 : Math.max(0, tier.minOrderCents - discountedItemsCents));
 export type Coordinates = { lat: number; lng: number };
 export type DeliveryNotes = { zh: string; it: string; en: string };
-export type TierDraft = { km: string; fee: string; freeDeliveryMinCents: number | null };
+export type TierDraft = {
+  km: string;
+  fee: string;
+  minOrderCents: number | null;
+  freeDeliveryMinCents: number | null;
+};
 export type DeliveryDraft = {
   tiers: TierDraft[];
-  minOrder: string;
   notes: DeliveryNotes;
   enabled: boolean;
 };
@@ -149,7 +166,6 @@ export type DeliverySettings = {
   deliveryNoteZh: string | null;
   deliveryNoteIt: string | null;
   deliveryNoteEn: string | null;
-  deliveryMinOrderCents: number | null;
   deliveryOriginLat: number | null;
   deliveryOriginLng: number | null;
   deliveryTiers: DeliveryTier[];
@@ -190,15 +206,15 @@ export type DeliveryInput = {
   noteZh: string | null;
   noteIt: string | null;
   noteEn: string | null;
-  minOrderCents: number | null;
   tiers: DeliveryTier[];
 };
 // The first field to fix, in the form's order. With the switch on, "location" is the restaurant's
-// point, which only the platform sets, and "setup" a missing band.
+// point, which only the platform sets, and "setup" a missing band. "tierAmounts" is a band whose
+// free-delivery threshold is not above its minimum order.
 export type DeliveryProblem =
   | { field: "location" }
   | { field: "tier"; index: number; part: "km" | "fee" | "repeated" }
-  | { field: "minOrder" }
+  | { field: "tierAmounts"; index: number }
   | { field: "note"; language: keyof DeliveryNotes }
   | { field: "setup" };
 
@@ -226,7 +242,12 @@ function parseKm(value: string): number | null {
   return meters >= 100 && meters <= MAX_DELIVERY_METERS ? meters : null;
 }
 
-export const emptyTierDraft: TierDraft = { km: "", fee: "", freeDeliveryMinCents: null };
+export const emptyTierDraft: TierDraft = {
+  km: "",
+  fee: "",
+  minOrderCents: null,
+  freeDeliveryMinCents: null,
+};
 
 export function deliveryTierRanges(tiers: TierDraft[]) {
   const ordered = tiers
@@ -240,21 +261,64 @@ export function deliveryTierRanges(tiers: TierDraft[]) {
   }));
 }
 
-export function applyFreeDeliveryMinimum(
+// A group's edit: the selected bands take the amount (null removes it), and bands that had the group's
+// original amount but are no longer selected lose it. The other bands keep theirs.
+export function applyTierAmount(
   tiers: TierDraft[],
+  kind: TierAmount,
   original: number | null,
   selected: number[],
-  minimum: number | null,
-) {
+  amount: number | null,
+): TierDraft[] {
   return tiers.map((tier, index) => ({
     ...tier,
-    freeDeliveryMinCents: selected.includes(index)
-      ? minimum
-      : tier.freeDeliveryMinCents === original
-        ? null
-        : tier.freeDeliveryMinCents,
+    [kind]: selected.includes(index) ? amount : tier[kind] === original ? null : tier[kind],
   }));
 }
+
+// The first band whose free-delivery threshold is not above its minimum order, or null. Such a band
+// would always be free, so its fee should be 0 instead (the server's ck_delivery_tier_free_above_min).
+export function tierAmountConflict(
+  tiers: readonly Pick<TierDraft, "minOrderCents" | "freeDeliveryMinCents">[],
+): number | null {
+  const index = tiers.findIndex(
+    (tier) =>
+      tier.minOrderCents != null &&
+      tier.freeDeliveryMinCents != null &&
+      tier.freeDeliveryMinCents <= tier.minOrderCents,
+  );
+  return index < 0 ? null : index;
+}
+
+// The amount a group's new amount must clear on the bands it selects, or null when it does: a
+// free-delivery threshold must be above the highest minimum order among them, a minimum order below
+// the lowest threshold.
+export function tierAmountLimit(
+  tiers: readonly TierDraft[],
+  kind: TierAmount,
+  selected: readonly number[],
+  amount: number,
+): number | null {
+  const others = selected.flatMap((index) => {
+    const value =
+      kind === "minOrderCents" ? tiers[index].freeDeliveryMinCents : tiers[index].minOrderCents;
+    return value == null ? [] : [value];
+  });
+  if (!others.length) return null;
+  if (kind === "freeDeliveryMinCents") {
+    const highest = Math.max(...others);
+    return amount <= highest ? highest : null;
+  }
+  const lowest = Math.min(...others);
+  return amount >= lowest ? lowest : null;
+}
+
+// The group editors' element ids per amount; the delivery card focuses the free-delivery title after
+// a failed save.
+export const tierAmountIds = (kind: TierAmount) => {
+  const prefix = kind === "minOrderCents" ? "min-order" : "free-delivery";
+  return { title: `${prefix}-title`, amount: `${prefix}-amount`, hint: `${prefix}-hint` };
+};
 
 export function restoresBaseDeliveryFee(tiers: TierDraft[], savedTiers: DeliveryTier[]) {
   const waivedDistances = new Set(
@@ -273,10 +337,9 @@ export function deliveryDraft(settings: DeliverySettings): DeliveryDraft {
     tiers: settings.deliveryTiers.map((tier) => ({
       km: String(tier.maxMeters / 1000),
       fee: formatCents(tier.feeCents),
+      minOrderCents: tier.minOrderCents ?? null,
       freeDeliveryMinCents: tier.freeDeliveryMinCents ?? null,
     })),
-    minOrder:
-      settings.deliveryMinOrderCents === null ? "" : formatCents(settings.deliveryMinOrderCents),
     notes: {
       zh: settings.deliveryNoteZh ?? "",
       it: settings.deliveryNoteIt ?? "",
@@ -288,8 +351,9 @@ export function deliveryDraft(settings: DeliverySettings): DeliveryDraft {
 
 const note = (value: string) => value.trim() || null;
 
-// The server's rules: up to five bands at distinct distances (any order, saved nearest first) with a
-// fee of 0 or more; delivery on needs the restaurant's stored coordinates (hasOrigin) and a band.
+// The server's rules: up to eight bands at distinct distances (any order, saved nearest first) with a
+// fee of 0 or more and a free-delivery threshold above the minimum order; delivery on needs the
+// restaurant's stored coordinates (hasOrigin) and a band.
 export function deliveryInput(
   draft: DeliveryDraft,
   hasOrigin: boolean,
@@ -302,12 +366,15 @@ export function deliveryInput(
       return { ok: false, problem: { field: "tier", index, part: "repeated" } };
     const feeCents = parsePrice(tier.fee, true);
     if (feeCents === null) return { ok: false, problem: { field: "tier", index, part: "fee" } };
-    tiers.push({ maxMeters, feeCents, freeDeliveryMinCents: tier.freeDeliveryMinCents ?? null });
+    tiers.push({
+      maxMeters,
+      feeCents,
+      minOrderCents: tier.minOrderCents ?? null,
+      freeDeliveryMinCents: tier.freeDeliveryMinCents ?? null,
+    });
   }
-  const minOrder = draft.minOrder.trim();
-  const minOrderCents = minOrder === "" ? null : parsePrice(minOrder);
-  if (minOrder !== "" && minOrderCents === null)
-    return { ok: false, problem: { field: "minOrder" } };
+  const conflict = tierAmountConflict(draft.tiers);
+  if (conflict !== null) return { ok: false, problem: { field: "tierAmounts", index: conflict } };
   for (const language of ["zh", "it", "en"] as const)
     if ((note(draft.notes[language])?.length ?? 0) > MAX_DELIVERY_NOTE_LENGTH)
       return { ok: false, problem: { field: "note", language } };
@@ -320,7 +387,6 @@ export function deliveryInput(
       noteZh: note(draft.notes.zh),
       noteIt: note(draft.notes.it),
       noteEn: note(draft.notes.en),
-      minOrderCents,
       tiers: tiers.sort((a, b) => a.maxMeters - b.maxMeters),
     },
   };
@@ -331,12 +397,12 @@ export const sameDelivery = (input: DeliveryInput, settings: DeliverySettings) =
   input.noteZh === settings.deliveryNoteZh &&
   input.noteIt === settings.deliveryNoteIt &&
   input.noteEn === settings.deliveryNoteEn &&
-  input.minOrderCents === settings.deliveryMinOrderCents &&
   input.tiers.length === settings.deliveryTiers.length &&
   input.tiers.every(
     (tier, index) =>
       tier.maxMeters === settings.deliveryTiers[index].maxMeters &&
       tier.feeCents === settings.deliveryTiers[index].feeCents &&
+      tier.minOrderCents === (settings.deliveryTiers[index].minOrderCents ?? null) &&
       tier.freeDeliveryMinCents === (settings.deliveryTiers[index].freeDeliveryMinCents ?? null),
   );
 
@@ -393,8 +459,8 @@ export const MAX_WAITING_REQUESTS = 20;
 export const PICKUP_MINUTES = [10, 20, 30, 45] as const;
 export const DELIVERY_MINUTES = [30, 45, 60, 90] as const;
 
-// Optional reasons staff give for rejecting; OUT_OF_RANGE is for delivery only.
-export type RejectReason = "SOLD_OUT" | "BUSY" | "CLOSING" | "OUT_OF_RANGE";
+// Optional reasons staff give for rejecting; OUT_OF_RANGE and BELOW_MIN_ORDER are for delivery only.
+export type RejectReason = "SOLD_OUT" | "BUSY" | "CLOSING" | "OUT_OF_RANGE" | "BELOW_MIN_ORDER";
 
 export const reservationCancelReasons = [
   "SOLD_OUT",
@@ -405,7 +471,7 @@ export type ReservationCancelReason = (typeof reservationCancelReasons)[number];
 
 export const rejectReasons = (fulfillment: "PICKUP" | "DELIVERY"): RejectReason[] =>
   fulfillment === "DELIVERY"
-    ? ["SOLD_OUT", "BUSY", "CLOSING", "OUT_OF_RANGE"]
+    ? ["SOLD_OUT", "BUSY", "CLOSING", "OUT_OF_RANGE", "BELOW_MIN_ORDER"]
     : ["SOLD_OUT", "BUSY", "CLOSING"];
 
 // The bill must also fit before a coupon is deducted, as on the server.

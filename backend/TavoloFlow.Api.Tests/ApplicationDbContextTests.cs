@@ -416,6 +416,7 @@ public sealed class ApplicationDbContextTests(PostgreSqlFixture database)
     [InlineData("accepted_without_estimate", "ck_online_request_accepted")]
     [InlineData("reason_without_rejection", "ck_online_request_reject_reason")]
     [InlineData("out_of_range_pickup", "ck_online_request_reject_reason")]
+    [InlineData("below_min_order_pickup", "ck_online_request_reject_reason")]
     [InlineData("pickup_address", "ck_online_request_pickup_address")]
     [InlineData("invalid_phone", "ck_online_request_phone")]
     [InlineData("lines_not_array", "ck_online_request_lines")]
@@ -448,6 +449,8 @@ public sealed class ApplicationDbContextTests(PostgreSqlFixture database)
                 $"UPDATE online_requests SET reject_reason = 'BUSY' WHERE id = {request.Id}",
             "out_of_range_pickup" =>
                 $"UPDATE online_requests SET rejected_at = submitted_at, reject_reason = 'OUT_OF_RANGE' WHERE id = {request.Id}",
+            "below_min_order_pickup" =>
+                $"UPDATE online_requests SET rejected_at = submitted_at, reject_reason = 'BELOW_MIN_ORDER' WHERE id = {request.Id}",
             "pickup_address" =>
                 $"UPDATE online_requests SET delivery_address = 'Via Roma 1' WHERE id = {request.Id}",
             "invalid_phone" =>

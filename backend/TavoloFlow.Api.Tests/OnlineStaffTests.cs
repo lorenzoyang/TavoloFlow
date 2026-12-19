@@ -168,6 +168,49 @@ public sealed class OnlineStaffTests(PostgreSqlFixture database) : IClassFixture
         );
     }
 
+    [Fact]
+    public async Task Reject_BelowMinOrder_DeliveryOnlyAndShownToCustomerAndStaff()
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await OnlineTestData.SeedShopAsync(database);
+        var delivery = Delivery(shop, Noon, 1);
+        var pickup = OnlineTestData.Request(shop.RestaurantId, Noon, 2);
+        await using (var db = database.CreateContext())
+        {
+            db.AddRange(delivery, pickup);
+            await db.SaveChangesAsync();
+        }
+        using var staff = await OnlineTestData.LoginAsync(host, shop.Staff);
+        using var customer = host.Browser();
+
+        await AssertErrorAsync(
+            await RejectAsync(staff, pickup.Id, "BELOW_MIN_ORDER"),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await RejectAsync(staff, delivery.Id, "BELOW_MIN_ORDER")).StatusCode
+        );
+
+        var status = (
+            await customer.GetFromJsonAsync<OnlineOrderStatusResponse>(
+                $"/api/public/online-orders/{delivery.StatusToken}"
+            )
+        )!;
+        Assert.Equal(("REJECTED", "BELOW_MIN_ORDER"), (status.Phase, status.RejectReason));
+        Assert.Equal(
+            "BELOW_MIN_ORDER",
+            Assert.Single((await NotAcceptedAsync(staff)).Items).RejectReason
+        );
+        await using var check = database.CreateContext();
+        Assert.Equal(
+            OnlineRejectReason.BelowMinOrder,
+            (await check.OnlineRequests.SingleAsync(r => r.Id == delivery.Id)).RejectReason
+        );
+    }
+
     private static async Task<OnlineNotAcceptedPage> NotAcceptedAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<OnlineNotAcceptedPage>("/api/staff/online/not-accepted"))!;
 
@@ -211,6 +254,7 @@ public sealed class OnlineStaffTests(PostgreSqlFixture database) : IClassFixture
                     RestaurantId = shop.RestaurantId,
                     MaxMeters = 6000,
                     FeeCents = 400,
+                    MinOrderCents = 2500,
                 },
                 new DeliveryTier
                 {
@@ -230,7 +274,8 @@ public sealed class OnlineStaffTests(PostgreSqlFixture database) : IClassFixture
         var delivery = (await PendingAsync(staff)).Delivery!;
         Assert.Equal((43.880153m, 11.096122m), (delivery.OriginLat, delivery.OriginLng));
         Assert.Equal(
-            [new DeliveryTierResponse(3000, 0), new DeliveryTierResponse(6000, 400)],
+            // Each band's minimum order comes too, so the page can say when the band picked is short.
+            [new DeliveryTierResponse(3000, 0), new DeliveryTierResponse(6000, 400, 2500)],
             delivery.Tiers
         );
     }
@@ -428,7 +473,7 @@ public sealed class OnlineStaffTests(PostgreSqlFixture database) : IClassFixture
         using var staff = await OnlineTestData.LoginAsync(host, shop.Staff);
         using var customer = host.Browser();
 
-        foreach (var reason in new[] { "OUT_OF_RANGE", "LATE", "busy" })
+        foreach (var reason in new[] { "OUT_OF_RANGE", "BELOW_MIN_ORDER", "LATE", "busy" })
             await AssertErrorAsync(
                 await RejectAsync(staff, busy.Id, reason),
                 HttpStatusCode.BadRequest,

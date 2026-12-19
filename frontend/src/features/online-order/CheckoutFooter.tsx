@@ -23,10 +23,10 @@ export function CheckoutFooter({
   next: () => void;
   reselectPickup: () => void;
 }) {
-  const { cart: model, data, language, leave } = checkout;
+  const { cart: model, language, leave } = checkout;
   const m = onlineOrderMessages[language];
   const pickupCopy = pickupMessages[language];
-  const minOrderCents = data.restaurant.deliveryMinOrderCents;
+  const minOrderCents = model.minOrderCents;
   const pending = model.cart.pending;
   const stalePickup = model.pickupIssue === "unavailable";
   const block = checkoutBlock({

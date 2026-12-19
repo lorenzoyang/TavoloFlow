@@ -97,10 +97,12 @@ code at checkout and see the discounted total; the bill keeps the discount in pr
 are cancelled, and staff repeat it on the till that issues the receipt (see
 [online ordering](online-ordering.md#coupons)).
 
-Delivery fees go by road distance. OWNER sets the restaurant's location, up to five fee bands (the
-farthest is the delivery limit) and an optional minimum order, compared with the dishes after the
-coupon. OWNER can set an optional free-delivery threshold per band and apply an amount to several
-bands at once. The discounted food subtotal also determines free delivery. With a deployment
+Delivery fees go by road distance. The platform sets the restaurant's location; OWNER sets up to
+eight fee bands (the farthest is the delivery limit), each with an optional minimum order and an
+optional free-delivery threshold above it, both compared with the dishes after the coupon. OWNER
+applies either amount to several bands at once. A quoted order must reach its band's minimum; an
+order without a quote must reach the lowest band's, and whoever accepts it sees a warning when it is
+below the picked band's minimum, and may reject it as below the minimum order. With a deployment
 Geoapify key, customers can ask for the fee at checkout. A successful
 quote shows the fee before ordering and keeps it on acceptance. If the calculated road distance
 exceeds the farthest band, checkout blocks the delivery request. With no key or when no quote or

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   activeProgress,
+  applyTierAmount,
+  bandMinOrderShortfall,
   CLOSING_MINUTES,
-  applyFreeDeliveryMinimum,
   couponInput,
   DELIVERY_MINUTES,
   deliveryAutoQuotes,
@@ -31,6 +32,8 @@ import {
   requestTimes,
   restoresBaseDeliveryFee,
   sameDelivery,
+  tierAmountConflict,
+  tierAmountLimit,
   copyDay,
   sameHours,
   typedDeliveryFee,
@@ -274,14 +277,13 @@ const noDelivery = {
   deliveryNoteZh: null,
   deliveryNoteIt: null,
   deliveryNoteEn: null,
-  deliveryMinOrderCents: null,
   deliveryOriginLat: null,
   deliveryOriginLng: null,
   deliveryTiers: [],
   deliveryAutoQuote: false,
 };
 const noNotes = { zh: "", it: "", en: "" };
-const blankDraft = { tiers: [], minOrder: "", notes: noNotes, enabled: false };
+const blankDraft = { tiers: [], notes: noNotes, enabled: false };
 
 test("delivery settings trim notes, store blanks as null and reject notes over 500 characters", () => {
   const saved = { ...noDelivery, deliveryNoteIt: "Solo Prato centro" };
@@ -304,7 +306,6 @@ test("delivery settings trim notes, store blanks as null and reject notes over 5
       noteZh: null,
       noteIt: "Solo Prato centro",
       noteEn: "a".repeat(500),
-      minOrderCents: null,
       tiers: [],
     },
   });
@@ -316,27 +317,68 @@ test("delivery settings trim notes, store blanks as null and reject notes over 5
   );
 });
 
-test("the delivery minimum is a positive decimal amount, blank for none", () => {
-  const saved = { ...noDelivery, deliveryMinOrderCents: 1550 };
-  assert.equal(deliveryDraft(saved).minOrder, "15.50");
-  const same = deliveryInput(deliveryDraft(saved), false);
+test("each band keeps its minimum order, and its free threshold must be above it", () => {
+  const saved = {
+    ...noDelivery,
+    deliveryTiers: [
+      { maxMeters: 3000, feeCents: 200, minOrderCents: 1500, freeDeliveryMinCents: 3000 },
+      { maxMeters: 6000, feeCents: 400, minOrderCents: 2500, freeDeliveryMinCents: null },
+    ],
+  };
+  const draft = deliveryDraft(saved);
+  assert.deepEqual(
+    draft.tiers.map((tier) => [tier.minOrderCents, tier.freeDeliveryMinCents]),
+    [
+      [1500, 3000],
+      [2500, null],
+    ],
+  );
+  const same = deliveryInput(draft, false);
   assert.ok(same.ok && sameDelivery(same.input, saved));
-  for (const [text, cents] of [
-    ["15", 1500],
-    [" 15,5 ", 1550],
-    ["0.01", 1],
-    ["  ", null],
-  ] as const) {
-    const parsed = deliveryInput({ ...blankDraft, minOrder: text }, false);
-    assert.ok(parsed.ok, text);
-    assert.equal(parsed.input.minOrderCents, cents, text);
-  }
-  for (const text of ["0", "0.00", "-5", "15.555", "15 €"])
-    assert.deepEqual(
-      deliveryInput({ ...blankDraft, minOrder: text }, false),
-      { ok: false, problem: { field: "minOrder" } },
-      text,
+  // A changed minimum is a change to save.
+  const raised = deliveryInput(
+    { ...draft, tiers: applyTierAmount(draft.tiers, "minOrderCents", 2500, [1], 2600) },
+    false,
+  );
+  assert.ok(raised.ok && !sameDelivery(raised.input, saved));
+  // A threshold equal to or below the band's minimum would always be free: refused, naming the band.
+  for (const threshold of [1500, 1000]) {
+    const tiers = draft.tiers.map((tier, index) =>
+      index === 0 ? { ...tier, freeDeliveryMinCents: threshold } : tier,
     );
+    assert.deepEqual(tierAmountConflict(tiers), 0);
+    assert.deepEqual(deliveryInput({ ...draft, tiers }, false), {
+      ok: false,
+      problem: { field: "tierAmounts", index: 0 },
+    });
+  }
+  assert.equal(tierAmountConflict(draft.tiers), null);
+});
+
+test("a group's amount must clear the other amount of every band it selects", () => {
+  const tiers = [
+    { ...emptyTierDraft, km: "2", fee: "2", minOrderCents: 1500, freeDeliveryMinCents: 3000 },
+    { ...emptyTierDraft, km: "4", fee: "3", minOrderCents: 2000, freeDeliveryMinCents: 4000 },
+    { ...emptyTierDraft, km: "6", fee: "4", minOrderCents: null, freeDeliveryMinCents: null },
+  ];
+  // A threshold must be above the highest minimum it covers, which is the amount reported.
+  assert.equal(tierAmountLimit(tiers, "freeDeliveryMinCents", [0, 1], 2000), 2000);
+  assert.equal(tierAmountLimit(tiers, "freeDeliveryMinCents", [0, 1], 2001), null);
+  assert.equal(tierAmountLimit(tiers, "freeDeliveryMinCents", [0], 1500), 1500);
+  // A minimum must be below the lowest threshold it covers.
+  assert.equal(tierAmountLimit(tiers, "minOrderCents", [0, 1], 3000), 3000);
+  assert.equal(tierAmountLimit(tiers, "minOrderCents", [0, 1], 2999), null);
+  assert.equal(tierAmountLimit(tiers, "minOrderCents", [1], 3500), null);
+  // A band without the other amount sets no limit.
+  assert.equal(tierAmountLimit(tiers, "minOrderCents", [2], 99_999), null);
+  assert.equal(tierAmountLimit(tiers, "freeDeliveryMinCents", [2], 1), null);
+});
+
+test("staff see how much a picked band's minimum is still missing", () => {
+  assert.equal(bandMinOrderShortfall({ minOrderCents: 2500 }, 2000), 500);
+  assert.equal(bandMinOrderShortfall({ minOrderCents: 2500 }, 2500), 0);
+  assert.equal(bandMinOrderShortfall({ minOrderCents: 2500 }, 3000), 0);
+  assert.equal(bandMinOrderShortfall({ minOrderCents: null }, 0), 0);
 });
 
 test("coordinates are pasted as Google Maps copies them, latitude first, rounded to six decimals", () => {
@@ -373,8 +415,8 @@ test("fee bands take kilometres and a fee, save nearest first and round-trip unc
     deliveryOriginLat: 43.88015,
     deliveryOriginLng: 11.09612,
     deliveryTiers: [
-      { maxMeters: 2500, feeCents: 0, freeDeliveryMinCents: null },
-      { maxMeters: 6000, feeCents: 400, freeDeliveryMinCents: 3000 },
+      { maxMeters: 2500, feeCents: 0, minOrderCents: null, freeDeliveryMinCents: null },
+      { maxMeters: 6000, feeCents: 400, minOrderCents: 1500, freeDeliveryMinCents: 3000 },
     ],
   };
   const draft = deliveryDraft(saved);
@@ -382,8 +424,8 @@ test("fee bands take kilometres and a fee, save nearest first and round-trip unc
     ...blankDraft,
     enabled: true,
     tiers: [
-      { km: "2.5", fee: "0.00", freeDeliveryMinCents: null },
-      { km: "6", fee: "4.00", freeDeliveryMinCents: 3000 },
+      { km: "2.5", fee: "0.00", minOrderCents: null, freeDeliveryMinCents: null },
+      { km: "6", fee: "4.00", minOrderCents: 1500, freeDeliveryMinCents: 3000 },
     ],
   });
   const same = deliveryInput(draft, true);
@@ -403,9 +445,9 @@ test("fee bands take kilometres and a fee, save nearest first and round-trip unc
   );
   assert.ok(typed.ok);
   assert.deepEqual(typed.input.tiers, [
-    { maxMeters: 500, feeCents: 0, freeDeliveryMinCents: null },
-    { maxMeters: 10_000, feeCents: 600, freeDeliveryMinCents: null },
-    { maxMeters: 30_000, feeCents: 1250, freeDeliveryMinCents: null },
+    { maxMeters: 500, feeCents: 0, minOrderCents: null, freeDeliveryMinCents: null },
+    { maxMeters: 10_000, feeCents: 600, minOrderCents: null, freeDeliveryMinCents: null },
+    { maxMeters: 30_000, feeCents: 1250, minOrderCents: null, freeDeliveryMinCents: null },
   ]);
   assert.ok(!sameDelivery(typed.input, saved));
 
@@ -430,10 +472,11 @@ test("fee bands take kilometres and a fee, save nearest first and round-trip unc
       ),
       { ok: false, problem },
     );
-  assert.equal(MAX_DELIVERY_TIERS, 5);
+  // Eight bands: one per kilometre up to 8 km, and they still fit two rows of the staff picker.
+  assert.equal(MAX_DELIVERY_TIERS, 8);
 });
 
-test("free delivery applies one threshold to selected bands, and editing can move or clear it", () => {
+test("a band amount applies to selected bands, and editing can move or clear it", () => {
   const tiers = ["6", "2", "4"].map((km) => ({ ...emptyTierDraft, km, fee: "4" }));
   assert.deepEqual(deliveryTierRanges(tiers), [
     { index: 1, minMeters: 0, maxMeters: 2000 },
@@ -441,36 +484,54 @@ test("free delivery applies one threshold to selected bands, and editing can mov
     { index: 0, minMeters: 4000, maxMeters: 6000 },
   ]);
   const amounts = (rows: typeof tiers) => rows.map((tier) => tier.freeDeliveryMinCents);
-  const withNear = applyFreeDeliveryMinimum(tiers, null, [1, 2], 2500);
-  const withFar = applyFreeDeliveryMinimum(withNear, null, [0], 3000);
+  const withNear = applyTierAmount(tiers, "freeDeliveryMinCents", null, [1, 2], 2500);
+  const withFar = applyTierAmount(withNear, "freeDeliveryMinCents", null, [0], 3000);
   assert.deepEqual(amounts(withFar), [3000, 2500, 2500]);
-  const replaced = applyFreeDeliveryMinimum(withFar, 2500, [0, 1], 2800);
+  const replaced = applyTierAmount(withFar, "freeDeliveryMinCents", 2500, [0, 1], 2800);
   assert.deepEqual(amounts(replaced), [2800, 2800, null]);
-  assert.deepEqual(amounts(applyFreeDeliveryMinimum(replaced, 2800, [], null)), [null, null, null]);
+  assert.deepEqual(amounts(applyTierAmount(replaced, "freeDeliveryMinCents", 2800, [], null)), [
+    null,
+    null,
+    null,
+  ]);
+  // Minimum orders group the same way and never touch the thresholds.
+  const minimums = applyTierAmount(withFar, "minOrderCents", null, [1, 2], 1500);
+  assert.deepEqual(
+    minimums.map((tier) => tier.minOrderCents),
+    [null, 1500, 1500],
+  );
+  assert.deepEqual(amounts(minimums), [3000, 2500, 2500]);
+  assert.deepEqual(
+    applyTierAmount(minimums, "minOrderCents", 1500, [2], 2000).map((tier) => tier.minOrderCents),
+    [null, null, 2000],
+  );
 });
 
 test("the base fee returns only when a retained band loses its free delivery threshold", () => {
   const saved = [
-    { maxMeters: 2000, feeCents: 200, freeDeliveryMinCents: 2500 },
-    { maxMeters: 4000, feeCents: 300, freeDeliveryMinCents: 2500 },
-    { maxMeters: 6000, feeCents: 450, freeDeliveryMinCents: 3000 },
+    { maxMeters: 2000, feeCents: 200, minOrderCents: null, freeDeliveryMinCents: 2500 },
+    { maxMeters: 4000, feeCents: 300, minOrderCents: null, freeDeliveryMinCents: 2500 },
+    { maxMeters: 6000, feeCents: 450, minOrderCents: null, freeDeliveryMinCents: 3000 },
   ];
   const draft = [
-    { km: "6", fee: "4.50", freeDeliveryMinCents: 3000 },
-    { km: "2,0", fee: "2.00", freeDeliveryMinCents: 2500 },
-    { km: "4", fee: "3.00", freeDeliveryMinCents: 2500 },
+    { km: "6", fee: "4.50", minOrderCents: null, freeDeliveryMinCents: 3000 },
+    { km: "2,0", fee: "2.00", minOrderCents: null, freeDeliveryMinCents: 2500 },
+    { km: "4", fee: "3.00", minOrderCents: null, freeDeliveryMinCents: 2500 },
   ];
   assert.equal(restoresBaseDeliveryFee(draft, saved), false);
   assert.equal(
-    restoresBaseDeliveryFee(applyFreeDeliveryMinimum(draft, 2500, [1, 2], 2800), saved),
+    restoresBaseDeliveryFee(
+      applyTierAmount(draft, "freeDeliveryMinCents", 2500, [1, 2], 2800),
+      saved,
+    ),
     false,
   );
   assert.equal(
-    restoresBaseDeliveryFee(applyFreeDeliveryMinimum(draft, 2500, [1], 2500), saved),
+    restoresBaseDeliveryFee(applyTierAmount(draft, "freeDeliveryMinCents", 2500, [1], 2500), saved),
     true,
   );
   assert.equal(
-    restoresBaseDeliveryFee(applyFreeDeliveryMinimum(draft, 2500, [], null), saved),
+    restoresBaseDeliveryFee(applyTierAmount(draft, "freeDeliveryMinCents", 2500, [], null), saved),
     true,
   );
   assert.equal(restoresBaseDeliveryFee(draft.slice(0, 1), saved), false);
@@ -492,7 +553,7 @@ test("delivery turns on only with the platform's location and a band, and off ne
   const off = deliveryInput({ ...blankDraft, tiers }, false);
   assert.ok(off.ok);
   assert.deepEqual(off.input.tiers, [
-    { maxMeters: 3000, feeCents: 200, freeDeliveryMinCents: null },
+    { maxMeters: 3000, feeCents: 200, minOrderCents: null, freeDeliveryMinCents: null },
   ]);
   // The owner's write never carries the coordinates.
   assert.ok(!("originLat" in off.input));
@@ -510,11 +571,17 @@ test("a typed delivery fee is a decimal amount, 0 when free, within the safe tot
   assert.equal(typedDeliveryFee("0.02", max - 1), null);
 });
 
-test("delivery has its own times and the out-of-range reason", () => {
+test("delivery has its own times and its own reasons: out of range and below the minimum", () => {
   assert.deepEqual([...PICKUP_MINUTES], [10, 20, 30, 45]);
   assert.deepEqual([...DELIVERY_MINUTES], [30, 45, 60, 90]);
   assert.deepEqual(rejectReasons("PICKUP"), ["SOLD_OUT", "BUSY", "CLOSING"]);
-  assert.deepEqual(rejectReasons("DELIVERY"), ["SOLD_OUT", "BUSY", "CLOSING", "OUT_OF_RANGE"]);
+  assert.deepEqual(rejectReasons("DELIVERY"), [
+    "SOLD_OUT",
+    "BUSY",
+    "CLOSING",
+    "OUT_OF_RANGE",
+    "BELOW_MIN_ORDER",
+  ]);
 });
 
 test("a delivery address opens a plain maps search with the address encoded", () => {
@@ -576,10 +643,11 @@ test("online payment only warns that delivery cannot be ordered without automati
     deliveryNoteZh: null,
     deliveryNoteIt: null,
     deliveryNoteEn: null,
-    deliveryMinOrderCents: null,
     deliveryOriginLat: 43.880153,
     deliveryOriginLng: 11.096122,
-    deliveryTiers: [{ maxMeters: 3000, feeCents: 200, freeDeliveryMinCents: null }],
+    deliveryTiers: [
+      { maxMeters: 3000, feeCents: 200, minOrderCents: null, freeDeliveryMinCents: null },
+    ],
     deliveryAutoQuote: true,
   };
   // Automatic quotes need the server's key, the restaurant's point and a band.

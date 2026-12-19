@@ -36,6 +36,7 @@ import {
   clearOrderToken,
   createOnlineIntent,
   currentQuote,
+  deliveryMinOrderCents,
   deliveryShortfallCents,
   feeStatus,
   forgetReservations,
@@ -131,12 +132,16 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
   useEffect(() => () => window.clearTimeout(settleTimer.current), []);
   const tier = quotedDeliveryTier(form, data.restaurant.deliveryTiers);
   const amounts = onlineCartAmounts(cart, review, form, tier);
-  // Delivery only: what the amount shown still lacks to reach the minimum. A new delivery order
-  // cannot be sent while it is positive; the server checks again.
-  const minOrderShortfall =
-    form.fulfillment === "DELIVERY" && !cart.pending
-      ? deliveryShortfallCents(amounts.totalCents, data.restaurant.deliveryMinOrderCents)
-      : 0;
+  // Delivery only: the minimum this order must reach (the quoted band's, otherwise the lowest band's)
+  // and what the amount shown still lacks. A new delivery order cannot be sent while it lacks
+  // anything; the server checks again.
+  const minOrderCents =
+    form.fulfillment === "DELIVERY"
+      ? deliveryMinOrderCents(data.restaurant.deliveryTiers, tier)
+      : null;
+  const minOrderShortfall = cart.pending
+    ? 0
+    : deliveryShortfallCents(amounts.totalCents, minOrderCents);
   // What checkout says about the delivery fee for the address now typed.
   const addressFee = feeStatus(form, data.restaurant.deliveryAutoQuote);
   const fee = addressFee === "QUOTED" && !tier ? "OUT_OF_RANGE" : addressFee;
@@ -577,6 +582,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
     contextReady,
     checkoutBlocked,
     settling,
+    minOrderCents,
     minOrderShortfall,
     freeDeliveryShortfall:
       tier && !cart.pending ? freeDeliveryShortfall(tier, amounts.totalCents) : 0,

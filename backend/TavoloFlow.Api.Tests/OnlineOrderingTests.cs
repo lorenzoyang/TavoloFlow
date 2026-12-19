@@ -180,8 +180,10 @@ public sealed class OnlineOrderingTests(PostgreSqlFixture database)
         );
     }
 
+    // Without a quote nobody knows the band before acceptance: the lowest minimum applies, and a band
+    // without one means no minimum.
     [Fact]
-    public async Task Submit_DeliveryMinimum_ComparesTheDishesAfterTheCouponAfterTheDuplicateCheck()
+    public async Task Submit_DeliveryMinimumWithoutQuote_ComparesTheLowestBandAfterTheCouponAfterTheDuplicateCheck()
     {
         using var host = new AccountTestHost(database);
         host.Clock.Set(MondayNoon);
@@ -189,7 +191,7 @@ public sealed class OnlineOrderingTests(PostgreSqlFixture database)
         using var client = host.Browser();
         // Two 12 € ramen come to 24 €, and 21.60 € after 10% off: exactly the minimum.
         await EnableDeliveryAsync(shop);
-        await UpdateRestaurantAsync(shop, u => u.SetProperty(r => r.DeliveryMinOrderCents, 2160L));
+        await SetMinimumsAsync(shop, near: 2160, far: 2160);
         await using (var db = database.CreateContext())
         {
             db.OnlineCoupons.Add(
@@ -203,7 +205,12 @@ public sealed class OnlineOrderingTests(PostgreSqlFixture database)
             );
             await db.SaveChangesAsync();
         }
-        Assert.Equal(2160, (await MenuAsync(client, shop.Slug)).Restaurant.DeliveryMinOrderCents);
+        Assert.Equal(
+            [2160L, 2160L],
+            (await MenuAsync(client, shop.Slug)).Restaurant.DeliveryTiers.Select(t =>
+                t.MinOrderCents
+            )
+        );
         var coupon = new { code = "ESTATE10", percentOff = 10 };
         object Delivery(Guid id, object? withCoupon) =>
             Body(id, shop.Dish, fulfillment: "DELIVERY", address: "Via Roma 1", coupon: withCoupon);
@@ -214,8 +221,9 @@ public sealed class OnlineOrderingTests(PostgreSqlFixture database)
         var response = (await created.Content.ReadFromJsonAsync<OnlineSubmissionResponse>())!;
         Assert.Equal(1, response.Number);
 
-        // One cent more and the coupon takes the dishes below it; the fee never counts.
-        await UpdateRestaurantAsync(shop, u => u.SetProperty(r => r.DeliveryMinOrderCents, 2161L));
+        // One cent more on the nearest band and the coupon takes the dishes below it; the fee never
+        // counts, and the farther band's higher minimum doesn't apply without a quote.
+        await SetMinimumsAsync(shop, near: 2161, far: 5000);
         await AssertErrorAsync(
             await SubmitNewCustomerAsync(host, shop, Delivery(Guid.NewGuid(), coupon)),
             HttpStatusCode.Conflict,
@@ -234,6 +242,13 @@ public sealed class OnlineOrderingTests(PostgreSqlFixture database)
                 (Body(Guid.NewGuid(), shop.Dish, coupon: coupon), 3),
             }
         )
+            await SubmittedAsync(body, number);
+
+        // A band without a minimum: no minimum before a quote.
+        await SetMinimumsAsync(shop, near: null, far: 5000);
+        await SubmittedAsync(Delivery(Guid.NewGuid(), coupon), 4);
+
+        async Task SubmittedAsync(object body, int number)
         {
             var accepted = await SubmitNewCustomerAsync(host, shop, body);
             Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
@@ -1236,6 +1251,16 @@ public sealed class OnlineOrderingTests(PostgreSqlFixture database)
     {
         await using var db = database.CreateContext();
         await db.Restaurants.Where(r => r.Id == shop.RestaurantId).ExecuteUpdateAsync(update);
+    }
+
+    private async Task SetMinimumsAsync(Shop shop, long? near, long? far)
+    {
+        await using var db = database.CreateContext();
+        await db
+            .DeliveryTiers.Where(t => t.RestaurantId == shop.RestaurantId)
+            .ExecuteUpdateAsync(u =>
+                u.SetProperty(t => t.MinOrderCents, t => t.MaxMeters == 3000 ? near : far)
+            );
     }
 
     // Delivery needs the restaurant's coordinates and its fee bands: 2 € within 3 km, 4 € within 6 km.

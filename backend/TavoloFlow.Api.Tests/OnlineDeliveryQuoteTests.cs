@@ -333,6 +333,52 @@ public sealed class OnlineDeliveryQuoteTests(PostgreSqlFixture database)
     }
 
     [Fact]
+    public async Task Submit_QuotedDelivery_ComparesItsOwnBandsMinimum()
+    {
+        using var host = Host();
+        var shop = await SeedAsync();
+        // Two 12 € ramen come to 24 €: enough within 3 km, not within 6 km. The 10 km band has none.
+        await using (var db = database.CreateContext())
+            await db
+                .DeliveryTiers.Where(t => t.RestaurantId == shop.RestaurantId)
+                .ExecuteUpdateAsync(u =>
+                    u.SetProperty(
+                        t => t.MinOrderCents,
+                        t =>
+                            t.MaxMeters == 3000 ? 2000L
+                            : t.MaxMeters == 6000 ? 3000L
+                            : null
+                    )
+                );
+        using var customer = host.Browser();
+        var tiers = (await MenuAsync(customer, shop)).Restaurant.DeliveryTiers;
+        Assert.Equal([2000L, 3000L, null], tiers.Select(t => t.MinOrderCents));
+
+        var middle = await QuoteAsync(customer, shop, "Via Media 2");
+        Assert.Equal(6000, middle.DistanceMeters);
+        await AssertErrorAsync(
+            await SubmitAsync(
+                customer,
+                shop,
+                Body(Guid.NewGuid(), shop, "Via Media 2", Quoted(middle))
+            ),
+            HttpStatusCode.Conflict,
+            "DELIVERY_MIN_ORDER"
+        );
+        var near = await QuoteAsync(customer, shop, "Via Vicina 1");
+        Assert.Equal(
+            HttpStatusCode.Created,
+            (
+                await SubmitAsync(
+                    customer,
+                    shop,
+                    Body(Guid.NewGuid(), shop, "Via Vicina 1", Quoted(near))
+                )
+            ).StatusCode
+        );
+    }
+
+    [Fact]
     public async Task Submit_FreeDelivery_UsesTheDiscountedTotalAndLocksTheFinalFee()
     {
         using var host = Host();
@@ -363,7 +409,10 @@ public sealed class OnlineDeliveryQuoteTests(PostgreSqlFixture database)
         }
         using var customer = host.Browser();
         var menu = await MenuAsync(customer, shop);
-        Assert.Equal(new DeliveryTierResponse(3000, 200, 2400), menu.Restaurant.DeliveryTiers[0]);
+        Assert.Equal(
+            new DeliveryTierResponse(3000, 200, FreeDeliveryMinCents: 2400),
+            menu.Restaurant.DeliveryTiers[0]
+        );
         var near = await QuoteAsync(customer, shop, "Via Vicina 1");
         Assert.Equal(200, near.FeeCents);
         var waived = new { quote = near.Quote, feeCents = 0 };
@@ -377,7 +426,12 @@ public sealed class OnlineDeliveryQuoteTests(PostgreSqlFixture database)
             HttpStatusCode.Conflict,
             "DELIVERY_FEE_CHANGED"
         );
-        await UpdateRestaurantAsync(shop, u => u.SetProperty(r => r.DeliveryMinOrderCents, 2300L));
+        await using (var db = database.CreateContext())
+            await db
+                .DeliveryTiers.Where(t =>
+                    t.RestaurantId == shop.RestaurantId && t.MaxMeters == 3000
+                )
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.MinOrderCents, 2300L));
         await AssertErrorAsync(
             await SubmitAsync(
                 customer,

@@ -9,8 +9,9 @@ namespace TavoloFlow.Api.Online;
 // the staff pending list.
 public static class OnlineDelivery
 {
-    // Fee bands by road distance from the restaurant: at most five, up to 30 km.
-    public const int MaxTiers = 5;
+    // Fee bands by road distance from the restaurant: at most eight, up to 30 km. Eight keeps the staff
+    // band choice to two rows of four on a phone and allows one band per kilometre up to 8 km.
+    public const int MaxTiers = 8;
     public const int MaxMeters = 30_000;
 
     // Coordinates pasted from Google Maps keep six decimals, about ten centimetres.
@@ -61,9 +62,22 @@ public static class OnlineDelivery
         int meters
     ) => tiers.OrderBy(t => t.MaxMeters).FirstOrDefault(t => meters <= t.MaxMeters);
 
-    // Repeated by ck_restaurant_delivery_min_order.
+    // A band's optional minimum order or free-delivery threshold, repeated by ck_delivery_tier_min_order
+    // and ck_delivery_tier_free_delivery_min.
     public static bool ValidMinOrder(long? cents) =>
         cents is null or (>= 1 and <= InputRules.MaxSafeCents);
+
+    // The least a delivery order's dishes, after the coupon, must come to; null for no minimum. A quoted
+    // order is in a known band. Without a quote nobody knows the band before acceptance, so the lowest
+    // minimum applies (none when some band has none): a nearby customer is never refused, and whoever
+    // accepts sees whether the band picked is short.
+    public static long? MinOrderCents(
+        IReadOnlyCollection<DeliveryTierResponse> tiers,
+        DeliveryTierResponse? quoted
+    ) =>
+        quoted is not null ? quoted.MinOrderCents
+        : tiers.Count == 0 || tiers.Any(t => t.MinOrderCents is null) ? null
+        : tiers.Min(t => t.MinOrderCents);
 
     // Both delivery thresholds use the dishes after the coupon, excluding the delivery fee.
     public static long DiscountedItemsCents(long itemsCents, int? couponPercentOff) =>
@@ -92,8 +106,9 @@ public static class OnlineDelivery
             : null;
     }
 
-    // Up to five bands, each 1 m to 30 km with a fee from 0 (free) within the safe-integer range, at
-    // distinct distances; returned nearest first. Null when invalid.
+    // Up to eight bands, each 1 m to 30 km with a fee from 0 (free) within the safe-integer range, at
+    // distinct distances, with an optional minimum order and an optional free-delivery threshold above
+    // it (ck_delivery_tier_free_above_min); returned nearest first. Null when invalid.
     public static DeliveryTierResponse[]? Tiers(DeliveryTierInput?[]? input)
     {
         if (input is null || input.Length > MaxTiers || input.Any(t => t is null))
@@ -102,6 +117,7 @@ public static class OnlineDelivery
             .Select(t => new DeliveryTierResponse(
                 t!.MaxMeters ?? 0,
                 t.FeeCents ?? -1,
+                t.MinOrderCents,
                 t.FreeDeliveryMinCents
             ))
             .OrderBy(t => t.MaxMeters)
@@ -110,7 +126,9 @@ public static class OnlineDelivery
             tiers.All(t =>
                 t.MaxMeters is >= 1 and <= MaxMeters
                 && t.FeeCents is >= 0 and <= InputRules.MaxSafeCents
+                && ValidMinOrder(t.MinOrderCents)
                 && ValidMinOrder(t.FreeDeliveryMinCents)
+                && !(t.FreeDeliveryMinCents <= t.MinOrderCents)
             )
             && tiers.Select(t => t.MaxMeters).Distinct().Count() == tiers.Length
             ? tiers
@@ -126,6 +144,11 @@ public static class OnlineDelivery
             .DeliveryTiers.AsNoTracking()
             .Where(t => t.RestaurantId == restaurantId)
             .OrderBy(t => t.MaxMeters)
-            .Select(t => new DeliveryTierResponse(t.MaxMeters, t.FeeCents, t.FreeDeliveryMinCents))
+            .Select(t => new DeliveryTierResponse(
+                t.MaxMeters,
+                t.FeeCents,
+                t.MinOrderCents,
+                t.FreeDeliveryMinCents
+            ))
             .ToArrayAsync(ct);
 }

@@ -10,6 +10,7 @@ public sealed class ApiEnumTests
     [InlineData(SessionChannel.Pickup, "PICKUP")]
     [InlineData(SessionCloseReason.NoShow, "NO_SHOW")]
     [InlineData(OnlineRejectReason.OutOfRange, "OUT_OF_RANGE")]
+    [InlineData(OnlineRejectReason.BelowMinOrder, "BELOW_MIN_ORDER")]
     [InlineData(OrderItemStatus.Cancelled, "CANCELLED")]
     public void Text_MultiWordNames_UseUppercaseWithUnderscores(Enum value, string text)
     {

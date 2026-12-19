@@ -31,12 +31,12 @@ render a "service not offered" state.
 | `PUT /api/owner/online/hours`    | OWNER        | `{ slots: [{ weekday, opensMinute, closesMinute }] }` → settings |
 | `PATCH /api/owner/online/phone`  | OWNER        | `{ publicPhone }`, blank clears → settings                       |
 | `PUT /api/owner/online/pickup`   | OWNER        | `{ minNoticeMinutes, maxDaysAhead? }` → settings |
-| `PUT /api/owner/online/delivery` | OWNER        | `{ enabled, noteZh, noteIt, noteEn, minOrderCents, tiers: [{ maxMeters, feeCents, freeDeliveryMinCents? }] }` → settings |
+| `PUT /api/owner/online/delivery` | OWNER        | `{ enabled, noteZh, noteIt, noteEn, tiers: [{ maxMeters, feeCents, minOrderCents, freeDeliveryMinCents }] }` → settings |
 | `POST /api/owner/online/coupons` | OWNER        | `{ code, percentOff, validUntil }` → settings                    |
 | `DELETE /api/owner/online/coupons/{id}` | OWNER | → settings (also when already gone)                              |
 
 Settings are `{ slug, publicPhone, hours, pausedUntil, status, nextOpensAt, currentSlotEndsAt,
-deliveryEnabled, deliveryNoteZh, deliveryNoteIt, deliveryNoteEn, deliveryMinOrderCents,
+deliveryEnabled, deliveryNoteZh, deliveryNoteIt, deliveryNoteEn,
 deliveryOriginLat, deliveryOriginLng, deliveryTiers, deliveryAutoQuote, coupons, pickupMinNoticeMinutes,
 pickupMaxDaysAhead, paymentMode, prepayScheduledPickup, stripe }`, where `stripe` is `{ testMode }` or
 null without a Stripe connection.
@@ -162,14 +162,12 @@ customers can call with questions and the phone button appears in the shared hea
 
 Restaurant-run delivery is an OWNER setting on `restaurants`: `delivery_enabled` (default false) and an
 optional note per language (`delivery_note_zh`, `delivery_note_it`, `delivery_note_en`, up to 500
-characters each once trimmed; blank is stored as NULL) with the delivery area and fee rules, and an
-optional minimum order (`delivery_min_order_cents`, whole cents above 0 within the safe-integer range,
-`ck_restaurant_delivery_min_order`). The write replaces the switch, the three notes and the minimum
-together, under restaurant UPDATE like the other settings; `enabled` is required, a missing or null
-`minOrderCents` means no minimum, and longer notes or a minimum of 0 or less return
-`VALIDATION_FAILED`. Notes are optional: without one, checkout only says that the restaurant confirms
-the fee. The minimum applies to delivery only and compares what the restaurant receives for the
-dishes: their total after the coupon, excluding the fee (`OnlineDelivery.DiscountedItemsCents`).
+characters each once trimmed; blank is stored as NULL) with the delivery area and fee rules. The
+write replaces the switch, the three notes and every band together, under restaurant UPDATE like the
+other settings; `enabled` is required and longer notes return `VALIDATION_FAILED`. Notes are optional:
+without one, checkout only says that the restaurant confirms the fee. Minimum orders belong to the
+bands (below): they apply to delivery only and compare what the restaurant receives for the dishes,
+their total after the coupon, excluding the fee (`OnlineDelivery.DiscountedItemsCents`).
 
 Fees go by road distance from the restaurant. The platform administrator pastes the restaurant's
 coordinates on the restaurant page (`PATCH /api/platform/restaurants/{id}/delivery-origin`, see
@@ -183,36 +181,58 @@ delivery card link to that point to check the pin (`parseOrigin`, `originMapsUrl
 (`numeric(8,6)`/`numeric(9,6)`, rounded to six decimals, both or neither, in range:
 `ck_restaurant_delivery_origin`) and never leave staff and platform pages. The fee bands live in `delivery_tiers`
 (`(restaurant_id, max_meters)` key, `max_meters` 1–30,000, `fee_cents` from 0 for free,
-`free_delivery_min_cents` optional with the same positive whole-cent range as the minimum order,
-`ON DELETE CASCADE`): at most five at distinct distances, sent in any order and returned nearest
-first; the farthest is the delivery limit. The page edits them in kilometres with one decimal.
-The owner's write sends `tiers` (required, empty for none) and replaces the bands whole like the week
-of hours; it never changes the coordinates. Turning delivery on needs stored coordinates, checked
+`min_order_cents` and `free_delivery_min_cents` each optional, whole cents above 0 within the
+safe-integer range (`ck_delivery_tier_min_order`, `ck_delivery_tier_free_delivery_min`), and a
+threshold strictly above the same band's minimum (`ck_delivery_tier_free_above_min`: a threshold at
+or below the minimum would make the band always free, so its fee should be 0 instead),
+`ON DELETE CASCADE`): at most eight at distinct distances (one per kilometre up to 8 km fits), sent
+in any order and returned nearest first; the farthest is the delivery limit. The page edits them in
+kilometres with one decimal. The owner's write sends `tiers` (required, empty for none) and replaces
+the bands whole like the week of hours; every band must send both `minOrderCents` and
+`freeDeliveryMinCents` (null for none, `[JsonRequired]`, so a page from before per-band minimums
+fails instead of clearing them), a top-level `minOrderCents` is an unknown field, and an amount of 0
+or less or a threshold not above its band's minimum returns `VALIDATION_FAILED`. The write never
+changes the coordinates. Turning delivery on needs stored coordinates, checked
 under the restaurant UPDATE lock, and at least one band, otherwise `VALIDATION_FAILED`;
 `ck_restaurant_delivery_ready` keeps the coordinates in the database while delivery is on (bands, in
 another table, are the write's check), so the platform cannot clear them while delivery is on. The `DeliveryTiers` migration turned delivery off for every
-restaurant, none of which had coordinates or bands. The switch turns the whole card on, so it comes
+restaurant, none of which had coordinates or bands. The `DeliveryTierMinimum` migration (2026-12-19)
+replaced the restaurant-wide `delivery_min_order_cents` with the per-band column: it copied each
+restaurant's minimum into all of its bands, then dropped the restaurant column, and widened
+`reject_reason` for `BELOW_MIN_ORDER`. The switch turns the whole card on, so it comes
 first, under the title, whose badge shows the saved state (on or off) whatever the unsaved switch
 says; below the switch, a changed but unsaved value says it applies once saved. Then come the
-location line (the stored point with a link to check it, or a request to contact the platform), bands, minimum, free-delivery thresholds and notes. Each band can waive its base fee when
-the food subtotal after coupons reaches its `freeDeliveryMinCents`. Checkout still requires the
-restaurant-wide delivery minimum. The owner can apply a threshold to several bands in one edit or
-set different thresholds for different bands. Matching thresholds appear together with an Edit
-action. Done closes the editor and keeps changes in the card. Unchecking a band clears its threshold
-once saved. Remove threshold clears the whole group, as does choosing Done with every band unchecked.
-The card states when removed thresholds will restore the base fee. Save delivery applies the
+location line (the stored point with a link to check it, or a request to contact the platform),
+bands, minimum orders, free-delivery thresholds and notes. Minimum orders come before thresholds
+because each threshold must be above its band's minimum. Each band can ask its `minOrderCents` and
+waive its base fee when the food subtotal after coupons reaches its `freeDeliveryMinCents`. Both
+amounts are set the same way (`TierAmountSettings`): one group per amount, listing its bands, with an
+editor that takes the amount and ticks the bands it applies to, so a common minimum is typed once
+and the bands still differ where needed. The minimum section says that bands without a minimum take
+any amount. Matching amounts appear together with an Edit action. Done closes the editor and keeps
+changes in the card; it refuses an amount that would clash with the other amount of a ticked band
+and says which amount to clear (a threshold must exceed the highest ticked minimum, a minimum must
+stay below the lowest ticked threshold, `tierAmountLimit`). Only one group editor is open at a time:
+while one is open the other section, the bands and Save are disabled. Unchecking a band clears its
+amount once saved. Remove clears the whole group, as does choosing Done with every band unchecked.
+The card states when removed thresholds will restore the base fee. A save that still finds a
+threshold not above its band's minimum (`tierAmountConflict`) names the band in the footer and
+focuses the free-delivery section. Folded, the card shows its bands as the same table customers see
+at checkout (`components/delivery-bands-table.tsx`): distance and fee, plus a minimum column when a
+band has a minimum and a free-delivery column when a paid band has a threshold. Save delivery applies the
 changes together with the rest of the delivery settings. While the card has changes, its save and
 discard buttons stay in view within the card, above the staff tabs on phones. The same action area
-shows the save result. New bands start with an empty threshold. The intro describes automatic fees
+shows the save result. New bands start with no minimum and no threshold. The intro describes automatic fees
 when `deliveryAutoQuote` is true, otherwise bands picked on acceptance. Turning the switch on without
 a stored location or a band fails the save check, which scrolls to the location line or the add-band
 button. With `ONLINE_ONLY`, delivery on and no automatic quotes, the card warns that customers cannot
 place delivery orders and that the platform changes the payment mode (`paymentDeliveryWarning`).
 
-Owner editor screenshots are available in [English](../images/free-delivery-settings-en.webp),
+Owner editor screenshots (the minimum order editor open for one group, free delivery below) are
+available in [English](../images/free-delivery-settings-en.webp),
 [Italian](../images/free-delivery-settings-it.webp) and [Chinese](../images/free-delivery-settings-zh.webp).
 
-Turning delivery off keeps the notes, the minimum, the coordinates and the bands and only
+Turning delivery off keeps the notes, the coordinates and the bands with their amounts and only
 stops new delivery submissions; waiting delivery requests can still be accepted or rejected and
 accepted ones close as usual. Without automatic quotes the fee is chosen on acceptance: whoever
 accepts picks a band (see the online orders page).
@@ -579,7 +599,8 @@ the same snapshot fields as an order item with options nested as in `options_sna
 their items through it; `OrderLineSnapshotTests` fails when an order item gains a snapshot field the
 line does not carry. `lines.menuItemId` is not a foreign key, so dish deletion never touches requests.
 Check constraints allow at most one decision, only before `expires_at`, with the three acceptance
-columns set together and `OUT_OF_RANGE` only for delivery. `coupon_code` and `coupon_percent_off` copy
+columns set together and `OUT_OF_RANGE` and `BELOW_MIN_ORDER` only for delivery
+(`ck_online_request_reject_reason`). `coupon_code` and `coupon_percent_off` copy
 the coupon a submission used, set together or both NULL (`ck_online_request_coupon`); they are not a
 foreign key, so deleting or expiring the coupon never changes requests or bills.
 `payment_method` (`OFFLINE` default, so every earlier request) with `payment_amount_cents`,
@@ -758,8 +779,9 @@ and [testing](https://developers.cloudflare.com/turnstile/troubleshooting/testin
 
 The bootstrap reads restaurant, hours, waiting count and `MenuReader` in one Repeatable Read
 transaction. It returns `restaurant { id, name, currencyCode, defaultLanguage, theme, publicPhone,
-deliveryEnabled, deliveryNoteZh, deliveryNoteIt, deliveryNoteEn, deliveryMinOrderCents, deliveryTiers,
-deliveryAutoQuote }` (the bands nearest first, never the coordinates), `status`, `nextOpensAt`,
+deliveryEnabled, deliveryNoteZh, deliveryNoteIt, deliveryNoteEn, deliveryTiers, deliveryAutoQuote }`
+(the bands nearest first, each `{ maxMeters, feeCents, minOrderCents, freeDeliveryMinCents }`, never
+the coordinates), `status`, `nextOpensAt`,
 `confirmBy` (with `SCHEDULED_ONLY` only), `turnstile`, `pickupCalendar`, `pickupTimes` and the same
 `menu` as the QR bootstrap. The menu is shown in every status.
 An invalid or unknown slug is `ONLINE_LINK_NOT_FOUND` (404).
@@ -808,7 +830,10 @@ for this address and the final fee the customer saw, including any waiver. The s
    lock from step 2 sees each coupon whole or not at all.
 6. Checks dishes, options, availability and prices like QR orders (`MENU_CHANGED` with `changes`) and
    builds the line snapshots. A delivery request whose dishes, priced by the server and less the
-   coupon, are below the restaurant's minimum is `DELIVERY_MIN_ORDER` (409); pickup has no minimum.
+   coupon, are below its minimum is `DELIVERY_MIN_ORDER` (409); pickup has no minimum. The minimum
+   (`OnlineDelivery.MinOrderCents`) is the quoted band's; without a quote the band is known only on
+   acceptance, so the request is held to the lowest minimum of all bands, and to none when any band
+   has none or there are no bands. Staff then see whether it reaches the picked band's own minimum.
    For a verified distance, the server computes the applicable fee from the same discounted subtotal
    and the current band. A different fee from the one submitted returns `DELIVERY_FEE_CHANGED` (409)
    after the duplicate check. The undiscounted dishes plus the final fee must fit in a JavaScript
@@ -920,7 +945,9 @@ also has the language switch. The page scrolls as an ordinary document with a st
 phone keyboard opens and closes over it without moving a fixed sheet.
 
 The page shows the read-only lines, then the form in dependency order (`checkoutFields`): with
-delivery on, a pickup/delivery choice whose delivery option states the minimum. When scheduling is
+delivery on, a pickup/delivery choice whose delivery option states the minimum when every band has
+one (`deliveryMinimumLabel`): "min. € 15.00" when they are all the same, "min. from € 15.00" with the
+lowest when they differ, nothing when a band has none. When scheduling is
 enabled, pickup defaults to immediate. Choosing to schedule opens the available dates and the
 times for the selected date. A chosen time appears alongside a button to change it and a note that
 the restaurant confirms it after submission. For delivery the form shows the
@@ -951,16 +978,21 @@ The footer holds the amounts, the one reason the button cannot be tapped and the
 notice, with the waiting order's link or a retry), out of range, below the minimum, a fee that has just
 appeared, the security check. While a delivery has no fee yet the button reads "Calculate delivery
 fee" and asks for it; then only the address must be valid, and only the context and the minimum block
-it. Below the minimum (`deliveryShortfallCents`, on the total after the coupon, as the server
+it. Below the minimum (`deliveryShortfallCents` against `deliveryMinOrderCents`, the server's rule:
+the quoted band's minimum, otherwise the lowest band's; on the total after the coupon, as the server
 compares) the reason reads "minimum X, Y to go" with "Add dishes" and "Switch to pickup"; ordinary
 cart editing shows the same line with the item total, so customers who went back to add dishes see
 what is still missing. A `DELIVERY_MIN_ORDER` refusal frees the intent, says the dishes don't reach the
 minimum and rereads the menu.
 
 The delivery details under the address (`DeliveryDetails`) show, without automatic quotes, the price
-list ("within 3 km € 2.00", free bands as "free", a band with a free-delivery threshold followed by
-"free delivery from € 40.00", and "no delivery beyond" the farthest band, `formatKm`) and a line saying the restaurant confirms the fee from the road distance, which the status
-page shows after acceptance; then the restaurant's note in the customer's language (falling back to
+list as a table with one row per band (`DeliveryBandsTable`, shared with the owner's folded delivery
+card): distance ("within 3 km", `formatKm`) and fee ("free" for a free band), plus a minimum column
+when some band has a minimum and a free-delivery column when some paid band has a threshold, with
+"—" where a band has none; then "no delivery beyond" the farthest band and a line saying the
+restaurant confirms the fee from the road distance, which the status page shows after acceptance.
+When the bands ask different minimums, that line adds that the dishes must reach the minimum for the
+customer's distance. Then the restaurant's note in the customer's language (falling back to
 the default language, then Italian, Chinese and English; `deliveryNote` in `state.ts`); and, whenever
 automatic quotes apply or a quote is shown, "Powered by Geoapify · © OpenStreetMap contributors",
 linked to geoapify.com and OpenStreetMap's copyright page.
@@ -1033,7 +1065,9 @@ where the customer's next step differs. When the order did not go ahead (expired
 dishes cancelled) the status line is a short headline ("Order not accepted") and the reason, when
 there is one, follows on its own line (`statusReason`). An `OUT_OF_RANGE` rejection's reason reads
 "this address is outside the delivery area": a restaurant may refuse a quoted address too, one inside
-the distance but outside the area its note describes, so the wording never contradicts the quote. The progress line has three steps: sent, accepted and ready.
+the distance but outside the area its note describes, so the wording never contradicts the quote. A
+`BELOW_MIN_ORDER` rejection's reason says the order did not reach the minimum for the customer's
+distance and suggests adding dishes and ordering again, or choosing pickup. The progress line has three steps: sent, accepted and ready.
 There is no collected or delivered step: the customer meets staff at the handover, pass taps are
 optional and the owner may close the bill much later, so the page could not know in time. A `PAID`
 closure shows every step done and the neutral "order completed".
@@ -1110,7 +1144,7 @@ transaction-scoped and release on commit or rollback.
 | `GET /api/staff/online/active`                | STAFF/OWNER | `{ items }`: accepted orders whose session is ACTIVE, oldest acceptance first     |
 | `GET /api/staff/online/not-accepted`          | STAFF/OWNER | `{ items, now }`: requests staff saw that ended unaccepted in the last 24 hours, newest ended first |
 | `POST /api/staff/online/requests/{id}/accept` | STAFF/OWNER | `{ estimatedMinutes, deliveryFeeCents, deliveryTierMaxMeters }` → the active order (see below) |
-| `POST /api/staff/online/requests/{id}/reject` | STAFF/OWNER | `{ reason }`: null, `SOLD_OUT`, `BUSY`, `CLOSING` (`OUT_OF_RANGE` delivery) → 204 |
+| `POST /api/staff/online/requests/{id}/reject` | STAFF/OWNER | `{ reason }`: null, `SOLD_OUT`, `BUSY`, `CLOSING` (`OUT_OF_RANGE`, `BELOW_MIN_ORDER` delivery) → 204 |
 | `POST /api/staff/online/sessions/{id}/cancel-reservation` | STAFF/OWNER | `{ reason? }` → 204 for cancellation before preparation |
 
 The pending list reads `OnlineRequestState.Waiting` with the time from `TimeProvider`; the cap and the
@@ -1192,7 +1226,8 @@ acceptance wakes it at once.
 
 Rejection owns a transaction and locks only the request row UPDATE. It then reads time from
 `TimeProvider`, checks `OnlineRequestState.Phase` and conditionally updates the still-waiting row with
-the optional reason, clearing its source digests; `OUT_OF_RANGE` on a pickup request is `VALIDATION_FAILED`. A request that is no longer
+the optional reason, clearing its source digests; `OUT_OF_RANGE` or `BELOW_MIN_ORDER` on a pickup
+request is `VALIDATION_FAILED`. A request that is no longer
 waiting, including one that expired while waiting for the lock, returns `ONLINE_REQUEST_CHANGED`;
 an unknown or foreign ID `ONLINE_REQUEST_NOT_FOUND` (404).
 Neither write persists a browser pending marker: both apply only to a waiting request, so a repeat just
@@ -1236,19 +1271,23 @@ that says how to accept carries a small outlined red "Reject" button on its righ
 minutes accepts an immediate pickup. A reservation shows the requested date and time and offers only
 the preparation times that still fit. A quoted delivery shows "delivery fee X · about Y km · quoted to the
 customer", with no band to pick and its times enabled at once. Any other delivery first takes a band,
-picked from the restaurant's current ones (compact cells, three to a row on phones, "within 3 km"
-over the calculated fee or "Free", under "Delivery band (by route distance)"; without bands the card
-says to call the customer or reject. Changes to the selected band clear the selection, and a conflict
-message appears in the card), then
-shows "subtotal + delivery fee = total" ("subtotal − discount + delivery fee = total" with a coupon), and only then enables 30, 45, 60 and
+picked from the restaurant's current ones (compact cells, four to a row, so eight bands fit two rows,
+"≤ 3 km" in every language over the calculated fee or "Free", under "Delivery band (by route
+distance)"; without bands the card says to call the customer or reject. Changes to the selected band
+clear the selection, and a conflict message appears in the card), then
+shows "subtotal + delivery fee = total" ("subtotal − discount + delivery fee = total" with a coupon).
+When the dishes after the coupon fall short of the picked band's minimum, a warning below says "below
+this band's minimum order X, Y short" (`bandMinOrderShortfall`); it never blocks, because the
+customer could only be held to the lowest band's minimum at submission, so staff accept anyway, call
+or reject with "below the minimum order". Only then are enabled 30, 45, 60 and
 90 minutes, two by two on phones (one tap accepts); until a band is picked, the line above the times
 says to pick the band first. A paid request shows "X € held, charged on acceptance" instead of the
 amount to collect, and a tap on its time opens `ConfirmDialog` ("Accept #12 and charge", naming the
 amount and the time) because it charges the card; offline requests keep one tap. A failed capture
 shows on its card, like a changed fee, with retry, reject or call as the ways on. Reject opens `ConfirmDialog` with an optional reason (a paid request's dialog adds that the hold
 on the customer's card is released automatically, and a reservation's asks staff to call the customer,
-who may not open the status page again); "outside the delivery area" is
-offered for delivery only (`rejectReasons`). Writes are blocked while
+who may not open the status page again); "outside the delivery area" and "below the minimum order"
+are offered for delivery only (`rejectReasons`). Writes are blocked while
 the list is failed, stale or not refreshed since resume (`syncIsFresh`); every outcome rereads the
 pending, active, kitchen, pass and bills views, and an unknown result says to check the refreshed list.
 Below, the In progress list shows each accepted order's number, name, estimated or agreed time, the
@@ -1407,8 +1446,8 @@ with a foreign SIM can call the restaurant.
 `/staff/online-settings` (from 首页, with a back link) shows the status, the full online link with copy
 and open actions, and its QR PNG, generated in the browser with the table QR options and the same
 `VITE_PUBLIC_BASE_URL` origin rule (`publicMenuUrl` accepts `/r/{slug}`). STAFF and OWNER pause or
-resume; OWNER also edits the phone, the week, scheduled pickup, delivery (the switch, bands, minimum,
-free-delivery thresholds and three note fields; the location is read-only) and coupons (a list with the percentage, last day or
+resume; OWNER also edits the phone, the week, scheduled pickup, delivery (the switch, bands, per-band
+minimum orders and free-delivery thresholds, and three note fields; the location is read-only) and coupons (a list with the percentage, last day or
 an expired badge, a delete button behind `ConfirmDialog`, and a create form with code, percentage and
 an optional date input). A partial date is refused with a translated field message; only a genuinely
 empty control means no expiry. Submission reads the date control's current value and `validity.badInput`
@@ -1418,7 +1457,7 @@ roles, and tells OWNER that the platform sets it. OWNER's page starts with a row
 (hours, scheduled pickup, delivery, coupons) that scroll to a card and focus it without adding
 a history entry; STAFF, with two cards, have none. The hours and delivery cards show a summary until
 their edit button opens the form: consecutive days with the same slots share a line (`hourRuns`), and
-delivery lists its bands with their free-delivery thresholds and the minimum order. A save or Cancel
+delivery shows its bands as a table with their minimum orders and free-delivery thresholds. A save or Cancel
 (which discards the draft) folds the form again and returns focus to the edit button. Each card shows
 its own saved or failed result beside the button that sent it; editing the card again clears a saved result (a failure stays until
 the next attempt), so "saved" never stands beside unsaved changes. The page top keeps only read
@@ -1452,7 +1491,8 @@ discarded.
 - `OnlineOrderingTests`: bootstrap statuses and unknown links; numbers per local business date without
   gaps; repeats (also concurrent) returning the stored result; hour boundaries, summer time, a lapsing
   pause and every gate code; delivery only while its switch is on (address and notes stored, a repeat
-  still answered after turning it off, pickup unaffected); input validation and CSRF; `MENU_CHANGED` and option snapshots; the cap
+  still answered after turning it off, pickup unaffected); an unquoted delivery held to the lowest
+  band's minimum after the coupon and to none when a band has none; input validation and CSRF; `MENU_CHANGED` and option snapshots; the cap
   counting only waiting requests (twenty expired ones never block); the rate limit; recovery scoped to
   the restaurant; every status-page phase without private fields; and the race between a submission
   and switching online ordering off (`LockGate`).
@@ -1465,7 +1505,9 @@ discarded.
   amounts through acceptance, a cancellation (rounding down), PAID, the fee correction and a fully
   cancelled delivery voided at zero.
 - `OnlineSettingsTests`: OWNER-only phone, hours and delivery (trimmed notes, blank as null, 500
-  characters, notes kept when off), validation, whole-week replacement, both pauses
+  characters, notes kept when off; per-band minimums and thresholds read back, a threshold equal to or
+  below its band's minimum refused, both amounts required on every band, the old top-level minimum
+  refused, eight bands saved and nine refused), validation, whole-week replacement, both pauses
   lapsing with `TestClock.Set`, `ONLINE_CLOSED`, `ONLINE_NOT_OFFERED`, `SUSPENDED`, the database
   constraints and the cascade on restaurant deletion.
 - `OnlinePaymentTests`: the payment rules for every mode, the prepay switch and unquoted delivery,
@@ -1522,7 +1564,8 @@ discarded.
   deletion (`LockGate`), and an accepted order through ready, pass, checkout, VOIDED, the EMPTY refusal,
   the active sessions list and history; `NO_SHOW` (OWNER only, online only, PAID's conditions,
   repeat, closure stamping, status page and history filter); delivery acceptance (fee required, 0
-  allowed, overflow, delivery times, pickup without a fee, the delivery switch ignored, `OUT_OF_RANGE`)
+  allowed, overflow, delivery times, pickup without a fee, the delivery switch ignored, `OUT_OF_RANGE`,
+  `BELOW_MIN_ORDER` for delivery only and shown on the status page and the not-accepted list)
   and the delivery bill (fee in PAID and NO_SHOW totals and history, a fully cancelled delivery voided
   at zero) and the OWNER fee correction (version, `SESSION_NOT_DELIVERY`, unchanged fee, overflow,
   a frozen checkout after a change, closed sessions).

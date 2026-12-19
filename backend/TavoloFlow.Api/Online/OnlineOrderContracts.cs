@@ -10,7 +10,7 @@ namespace TavoloFlow.Api.Online;
 // OnlineAvailability and NextOpensAt only accompanies CLOSED_HOURS and SCHEDULED_ONLY. With delivery on,
 // checkout offers it and shows the optional note in the customer's language and the fee bands, nearest
 // first (never the restaurant's coordinates); a delivery order's dishes, after the coupon, must reach
-// DeliveryMinOrderCents when it is set.
+// the minimum OnlineDelivery.MinOrderCents takes from the bands.
 public sealed record OnlineMenuRestaurantResponse(
     Guid Id,
     string Name,
@@ -22,7 +22,6 @@ public sealed record OnlineMenuRestaurantResponse(
     string? DeliveryNoteZh,
     string? DeliveryNoteIt,
     string? DeliveryNoteEn,
-    long? DeliveryMinOrderCents,
     DeliveryTierResponse[] DeliveryTiers,
     bool DeliveryAutoQuote
 );

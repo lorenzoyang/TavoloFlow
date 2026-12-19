@@ -39,6 +39,7 @@ import { pickupMessages } from "./pickup-messages";
 import { onlineOrdersMessages } from "./messages";
 import {
   activeProgress,
+  bandMinOrderShortfall,
   deliveryFeeForTier,
   deliveryFeeFits,
   DELIVERY_MINUTES,
@@ -249,8 +250,9 @@ function PendingCard({
             {quoted !== null ? null : tiers.length === 0 ? (
               <Notice tone="warning">{m.noTiers}</Notice>
             ) : (
-              // Compact cells, three to a row on phones: up to five bands fit in two rows. The
-              // radio covers its cell, so the whole cell is the target; the picked one is filled.
+              // Compact cells, four to a row: up to eight bands fit in two rows, and "≤ 3 km" fits a
+              // phone's quarter width. The radio covers its cell, so the whole cell is the target;
+              // the picked one is filled.
               <RadioGroup
                 aria-labelledby={tierLabelId}
                 value={tier ? String(tier.maxMeters) : ""}
@@ -258,7 +260,7 @@ function PendingCard({
                 onValueChange={(value) =>
                   setPicked(tiers.find((t) => String(t.maxMeters) === value) ?? null)
                 }
-                className="grid-cols-3 sm:grid-cols-5"
+                className="grid-cols-4"
               >
                 {tiers.map((tier) => {
                   const bandFee = deliveryFeeForTier(tier, due);
@@ -300,6 +302,17 @@ function PendingCard({
                       amount(request.itemsTotalCents + fee, language),
                     )}
               </p>
+            )}
+            {/* Without a quote the customer could only be held to the lowest band's minimum; the
+                picked band's own minimum is a warning, never a block: staff may still accept, call or
+                reject as below the minimum. */}
+            {quoted === null && tier && bandMinOrderShortfall(tier, due) > 0 && (
+              <Notice tone="warning">
+                {m.belowBandMinimum(
+                  amount(tier.minOrderCents ?? 0, language),
+                  amount(bandMinOrderShortfall(tier, due), language),
+                )}
+              </Notice>
             )}
           </div>
         )}

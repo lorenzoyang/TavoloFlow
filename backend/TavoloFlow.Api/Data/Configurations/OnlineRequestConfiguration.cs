@@ -104,7 +104,7 @@ internal sealed class OnlineRequestConfiguration : IEntityTypeConfiguration<Onli
                     "ck_online_request_reject_reason",
                     "reject_reason IS NULL OR (rejected_at IS NOT NULL AND "
                         + "(reject_reason IN ('SOLD_OUT', 'BUSY', 'CLOSING') OR "
-                        + "(reject_reason = 'OUT_OF_RANGE' AND fulfillment = 'DELIVERY')))"
+                        + "(reject_reason IN ('OUT_OF_RANGE', 'BELOW_MIN_ORDER') AND fulfillment = 'DELIVERY')))"
                 );
             }
         );
@@ -271,7 +271,7 @@ internal sealed class OnlineRequestConfiguration : IEntityTypeConfiguration<Onli
         builder
             .Property(request => request.RejectReason)
             .HasColumnName("reject_reason")
-            .HasMaxLength(12)
+            .HasMaxLength(20)
             .HasConversion<UppercaseEnumConverter<OnlineRejectReason>>();
 
         builder

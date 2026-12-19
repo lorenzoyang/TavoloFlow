@@ -260,7 +260,16 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
         var (owner, staff, restaurantId) = await SeedAsync(online: true, phone: "0212345678");
         using var ownerClient = await LoginAsync(host, owner);
         using var staffClient = await LoginAsync(host, staff);
-        var tiers = new[] { new { maxMeters = 3000, feeCents = 200L } };
+        var tiers = new[]
+        {
+            new
+            {
+                maxMeters = 3000,
+                feeCents = 200L,
+                minOrderCents = (long?)1500L,
+                freeDeliveryMinCents = (long?)null,
+            },
+        };
 
         var initial = await ReadAsync(staffClient);
         Assert.False(initial.DeliveryEnabled);
@@ -300,23 +309,13 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                     tiers,
                     note = "unknown field",
                 },
+                // The minimum order belongs to each band: a page that still sends the restaurant-wide one
+                // fails instead of losing it.
                 new
                 {
                     enabled = false,
                     tiers,
-                    minOrderCents = 0L,
-                },
-                new
-                {
-                    enabled = false,
-                    tiers,
-                    minOrderCents = -100L,
-                },
-                new
-                {
-                    enabled = false,
-                    tiers,
-                    minOrderCents = 9_007_199_254_740_992L,
+                    minOrderCents = 1500L,
                 },
                 // The platform sets the location; the owner's write no longer carries it.
                 new
@@ -350,14 +349,13 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                     noteZh = "   ",
                     noteIt = $"  Solo Prato centro.{new string(' ', 600)}",
                     noteEn = (string?)null,
-                    minOrderCents = 1500L,
                     tiers,
                 }
             )
         );
         Assert.Equivalent(on, await ReadAsync(ownerClient), strict: true);
         Assert.True(on.DeliveryEnabled);
-        Assert.Equal(1500, on.DeliveryMinOrderCents);
+        Assert.Equal(1500, on.DeliveryTiers.Single().MinOrderCents);
         Assert.Null(on.DeliveryNoteZh);
         Assert.Equal("Solo Prato centro.", on.DeliveryNoteIt);
         Assert.Null(on.DeliveryNoteEn);
@@ -374,14 +372,12 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                 {
                     enabled = false,
                     noteIt = on.DeliveryNoteIt,
-                    minOrderCents = 1500L,
                     tiers,
                 }
             )
         );
         Assert.False(off.DeliveryEnabled);
         Assert.Equal(on.DeliveryNoteIt, off.DeliveryNoteIt);
-        Assert.Equal(1500, off.DeliveryMinOrderCents);
         Assert.Equal(on.DeliveryTiers, off.DeliveryTiers);
         Assert.Equal(43.880153m, off.DeliveryOriginLat);
 
@@ -390,7 +386,14 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
             var stored = await db.Restaurants.AsNoTracking().SingleAsync(r => r.Id == restaurantId);
             Assert.False(stored.DeliveryEnabled);
             Assert.Equal("Solo Prato centro.", stored.DeliveryNoteIt);
-            Assert.Equal(1500, stored.DeliveryMinOrderCents);
+            Assert.Equal(
+                1500,
+                (
+                    await db
+                        .DeliveryTiers.AsNoTracking()
+                        .SingleAsync(t => t.RestaurantId == restaurantId)
+                ).MinOrderCents
+            );
             Assert.Equal(
                 (43.880153m, 11.096122m),
                 (stored.DeliveryOriginLat, stored.DeliveryOriginLng)
@@ -407,7 +410,6 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                 new { enabled = false, tiers = Array.Empty<object>() }
             )
         );
-        Assert.Null(cleared.DeliveryMinOrderCents);
         Assert.Equal(
             (43.880153m, 11.096122m),
             (cleared.DeliveryOriginLat, cleared.DeliveryOriginLng)
@@ -423,11 +425,17 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
         var (owner, _, restaurantId) = await SeedAsync(online: true, phone: "0212345678");
         using var client = await LoginAsync(host, owner);
         object Body(bool enabled, params object[] tiers) => new { enabled, tiers };
-        object Tier(int maxMeters, long feeCents, long? freeDeliveryMinCents = null) =>
+        object Tier(
+            int maxMeters,
+            long feeCents,
+            long? minOrderCents = null,
+            long? freeDeliveryMinCents = null
+        ) =>
             new
             {
                 maxMeters,
                 feeCents,
+                minOrderCents,
                 freeDeliveryMinCents,
             };
 
@@ -438,10 +446,34 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                 Body(false, Tier(0, 200)),
                 Body(false, Tier(30_001, 200)),
                 Body(false, Tier(3000, -1)),
-                Body(false, Tier(3000, 200, 0)),
-                Body(false, Tier(3000, 200, InputRules.MaxSafeCents + 1)),
+                Body(false, Tier(3000, 200, freeDeliveryMinCents: 0)),
+                Body(false, Tier(3000, 200, freeDeliveryMinCents: InputRules.MaxSafeCents + 1)),
+                Body(false, Tier(3000, 200, minOrderCents: 0)),
+                Body(false, Tier(3000, 200, minOrderCents: InputRules.MaxSafeCents + 1)),
+                // At or below the band's minimum the threshold would make the band always free.
+                Body(false, Tier(3000, 200, 2000, 2000)),
+                Body(false, Tier(3000, 200, 2000, 1500)),
                 Body(false, new { maxMeters = 3000 }),
-                Body(false, [.. Enumerable.Range(1, 6).Select(km => Tier(km * 1000, 100))]),
+                // Both amounts must be sent, null for none, so a page loaded before one existed fails.
+                Body(
+                    false,
+                    new
+                    {
+                        maxMeters = 3000,
+                        feeCents = 200L,
+                        freeDeliveryMinCents = (long?)null,
+                    }
+                ),
+                Body(
+                    false,
+                    new
+                    {
+                        maxMeters = 3000,
+                        feeCents = 200L,
+                        minOrderCents = (long?)null,
+                    }
+                ),
+                Body(false, [.. Enumerable.Range(1, 9).Select(km => Tier(km * 1000, 100))]),
                 // Turning delivery on needs the starting point, which the platform has not set yet.
                 Body(true, Tier(3000, 200)),
             }
@@ -471,22 +503,33 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                     Tier(10_000, 600),
                     Tier(3000, 0),
                     Tier(30_000, 1500),
-                    Tier(6000, 400, 3000),
-                    Tier(1, 0)
+                    Tier(6000, 400, 2000, 3000),
+                    Tier(1, 0, 1000)
                 )
             )
         );
         Assert.Equal(
             [
-                new DeliveryTierResponse(1, 0),
+                new DeliveryTierResponse(1, 0, 1000),
                 new DeliveryTierResponse(3000, 0),
-                new DeliveryTierResponse(6000, 400, 3000),
+                new DeliveryTierResponse(6000, 400, 2000, 3000),
                 new DeliveryTierResponse(10_000, 600),
                 new DeliveryTierResponse(30_000, 1500),
             ],
             saved.DeliveryTiers
         );
         Assert.Equal((43.880153m, 11.096122m), (saved.DeliveryOriginLat, saved.DeliveryOriginLng));
+
+        // Eight bands, one per kilometre, is the most a restaurant can have.
+        var perKilometre = await SettingsAsync(
+            await SendAsync(
+                client,
+                HttpMethod.Put,
+                Delivery,
+                Body(true, [.. Enumerable.Range(1, 8).Select(km => Tier(km * 1000, km * 100L))])
+            )
+        );
+        Assert.Equal(8, perKilometre.DeliveryTiers.Length);
 
         // Saving replaces every band.
         var replaced = await SettingsAsync(
@@ -508,6 +551,16 @@ public sealed class OnlineSettingsTests(PostgreSqlFixture database)
                 )
         );
         Assert.Equal("ck_restaurant_delivery_ready", error.ConstraintName);
+        // And a band's free-delivery threshold above its minimum order.
+        error = await Assert.ThrowsAsync<PostgresException>(() =>
+            db
+                .DeliveryTiers.Where(t => t.RestaurantId == restaurantId)
+                .ExecuteUpdateAsync(u =>
+                    u.SetProperty(t => t.MinOrderCents, 2500L)
+                        .SetProperty(t => t.FreeDeliveryMinCents, 2500L)
+                )
+        );
+        Assert.Equal("ck_delivery_tier_free_above_min", error.ConstraintName);
     }
 
     [Fact]

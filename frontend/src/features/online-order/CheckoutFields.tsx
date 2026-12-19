@@ -1,5 +1,6 @@
 import type { KeyboardEvent, RefObject } from "react";
 import { Banknote, Bike, CreditCard, ShoppingBag } from "lucide-react";
+import { DeliveryBandsTable } from "@/components/delivery-bands-table";
 import { Notice } from "@/components/notice";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +14,7 @@ import { pickupMessages } from "@/features/online/pickup-messages";
 import { onlineOrderMessages } from "./messages";
 import { PickupTimeField } from "./PickupTimeField";
 import {
+  deliveryMinimumLabel,
   deliveryNote,
   feeRange,
   MAX_ADDRESS_LENGTH,
@@ -37,7 +39,8 @@ export function FulfillmentFields({
   const { cart: model, data, language } = checkout;
   const { form } = model;
   const m = onlineOrderMessages[language];
-  const minOrderCents = data.restaurant.deliveryMinOrderCents;
+  // Before the address is priced, the delivery choice states the lowest minimum: "from" when bands differ.
+  const minimum = deliveryMinimumLabel(data.restaurant.deliveryTiers);
   const delivery = form.fulfillment === "DELIVERY";
   // Outside the hours only a scheduled pickup can be ordered: no choice of fulfillment or of "as soon
   // as possible", and the hint says by when the restaurant confirms.
@@ -73,9 +76,11 @@ export function FulfillmentFields({
                   <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
                   <span className="min-w-0">
                     {value === "PICKUP" ? m.pickup : m.delivery}
-                    {value === "DELIVERY" && minOrderCents !== null && (
+                    {value === "DELIVERY" && minimum !== null && (
                       <span className="block text-xs font-normal text-muted-foreground">
-                        {m.minOrderOption(formatMoney(minOrderCents, language))}
+                        {(minimum.varies ? m.minOrderFrom : m.minOrderOption)(
+                          formatMoney(minimum.cents, language),
+                        )}
                       </span>
                     )}
                   </span>
@@ -359,6 +364,9 @@ function DeliveryDetails({
   const m = onlineOrderMessages[language];
   const tiers = data.restaurant.deliveryTiers;
   const range = feeRange(tiers);
+  // Without a quote the server checks the lowest minimum; staff see on acceptance whether the order
+  // reaches the customer's own band, so the price list says the band's minimum is what counts.
+  const minimumVaries = tiers.some((tier) => tier.minOrderCents !== tiers[0].minOrderCents);
   const note = deliveryNote(data.restaurant, language);
   const money = (cents: number) => (cents === 0 ? m.free : formatMoney(cents, language));
   return (
@@ -398,26 +406,17 @@ function DeliveryDetails({
       {fee !== "QUOTED" && fee !== "lookup" && tiers.length > 0 && (
         <div>
           <p className="font-medium">{m.feeTitle}</p>
-          <ul>
-            {tiers.map((tier) => (
-              <li key={tier.maxMeters}>
-                <div className="flex items-baseline justify-between gap-3">
-                  <span>{m.tierLine(formatKm(tier.maxMeters, language))}</span>
-                  <span className="shrink-0 tabular-nums">{money(tier.feeCents)}</span>
-                </div>
-                {/* The threshold applies to the dishes after the coupon, as the footer counts them. */}
-                {tier.feeCents > 0 && tier.freeDeliveryMinCents != null && (
-                  <p className="text-muted-foreground">
-                    {m.tierFreeFrom(formatMoney(tier.freeDeliveryMinCents, language))}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
-          <p className="text-muted-foreground">
+          {/* Minimums and thresholds apply to the dishes after the coupon, as the footer counts them. */}
+          <DeliveryBandsTable tiers={tiers} language={language} labels={m.bandsTable} />
+          <p className="mt-1 text-muted-foreground">
             {m.beyondTiers(formatKm(tiers[tiers.length - 1].maxMeters, language))}
           </p>
-          {fee === "manual" && <p className="text-muted-foreground">{m.feeConfirmed}</p>}
+          {fee === "manual" && (
+            <p className="text-muted-foreground">
+              {m.feeConfirmed}
+              {minimumVaries && ` ${m.minOrderByDistance}`}
+            </p>
+          )}
         </div>
       )}
       {note && (

@@ -272,6 +272,31 @@ export function quotedDeliveryTier(form: QuoteForm, tiers: readonly DeliveryTier
     : null;
 }
 
+// The lowest minimum order of the bands, or null when there are no bands or some band has none.
+function lowestMinOrderCents(tiers: readonly DeliveryTier[]) {
+  const minimums = tiers.map((tier) => tier.minOrderCents);
+  return minimums.length && minimums.every((cents) => cents != null)
+    ? Math.min(...(minimums as number[]))
+    : null;
+}
+
+// The minimum a delivery order must reach, the server's OnlineDelivery.MinOrderCents: the quoted
+// band's; before a quote, or without one, the lowest any band asks, none when some band asks none. The
+// band of an order without a quote is only known on acceptance, where staff see whether it falls short.
+export const deliveryMinOrderCents = (
+  tiers: readonly DeliveryTier[],
+  quotedTier: DeliveryTier | null,
+) => (quotedTier ? quotedTier.minOrderCents : lowestMinOrderCents(tiers));
+
+// What the delivery choice says about the minimum: the one amount when every band asks the same, the
+// lowest with "from" when they differ; null when some band asks none, since an order there may be lower.
+export function deliveryMinimumLabel(tiers: readonly DeliveryTier[]) {
+  const cents = lowestMinOrderCents(tiers);
+  return cents === null
+    ? null
+    : { cents, varies: tiers.some((tier) => tier.minOrderCents !== cents) };
+}
+
 // How much a delivery order still lacks to reach the minimum: 0 when it does or there is none. Pass
 // onlineCartAmounts' total: during checkout it is the dishes after the coupon, which the server compares
 // (OnlineDelivery.DiscountedItemsCents); the fee never counts.
@@ -866,6 +891,7 @@ export type StatusCopy =
   | "rejectedBusy"
   | "rejectedClosing"
   | "rejectedOutOfRange"
+  | "rejectedBelowMinOrder"
   | "rejectedNoReason"
   | "scheduled"
   | "preparingPickup"
@@ -893,7 +919,9 @@ export function statusCopy(
             ? "rejectedClosing"
             : order.rejectReason === "OUT_OF_RANGE"
               ? "rejectedOutOfRange"
-              : "rejectedNoReason";
+              : order.rejectReason === "BELOW_MIN_ORDER"
+                ? "rejectedBelowMinOrder"
+                : "rejectedNoReason";
     case "preparing":
       return delivery ? "preparingDelivery" : "preparingPickup";
     case "ready":
