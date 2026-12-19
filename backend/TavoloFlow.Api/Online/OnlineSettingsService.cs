@@ -135,17 +135,10 @@ public sealed class OnlineSettingsService(
         var zh = DeliveryNote(input.NoteZh, "noteZh");
         var it = DeliveryNote(input.NoteIt, "noteIt");
         var en = DeliveryNote(input.NoteEn, "noteEn");
-        var minOrder = OnlineDelivery.ValidMinOrder(input.MinOrderCents)
-            ? input.MinOrderCents
-            : throw ApiException.Validation(
-                "Enter the minimum order in whole cents above 0, or null for none.",
-                "minOrderCents",
-                "Invalid minimum."
-            );
         var tiers =
             OnlineDelivery.Tiers(input.Tiers)
             ?? throw ApiException.Validation(
-                $"Send at most {OnlineDelivery.MaxTiers} tiers at distinct distances of 1 to {OnlineDelivery.MaxMeters} metres, with a non-negative fee and an optional positive free-delivery minimum in cents.",
+                $"Send at most {OnlineDelivery.MaxTiers} tiers at distinct distances of 1 to {OnlineDelivery.MaxMeters} metres, with a non-negative fee and an optional positive minimum order and free-delivery threshold in cents, the threshold above the minimum.",
                 "tiers",
                 "Invalid tiers."
             );
@@ -167,8 +160,7 @@ public sealed class OnlineSettingsService(
                     u.SetProperty(r => r.DeliveryEnabled, enabled)
                         .SetProperty(r => r.DeliveryNoteZh, zh)
                         .SetProperty(r => r.DeliveryNoteIt, it)
-                        .SetProperty(r => r.DeliveryNoteEn, en)
-                        .SetProperty(r => r.DeliveryMinOrderCents, minOrder),
+                        .SetProperty(r => r.DeliveryNoteEn, en),
                 ct
             );
         await db.DeliveryTiers.Where(t => t.RestaurantId == restaurantId).ExecuteDeleteAsync(ct);
@@ -178,6 +170,7 @@ public sealed class OnlineSettingsService(
                 RestaurantId = restaurantId,
                 MaxMeters = t.MaxMeters,
                 FeeCents = t.FeeCents,
+                MinOrderCents = t.MinOrderCents,
                 FreeDeliveryMinCents = t.FreeDeliveryMinCents,
             })
         );
@@ -372,7 +365,6 @@ public sealed class OnlineSettingsService(
             restaurant.DeliveryNoteZh,
             restaurant.DeliveryNoteIt,
             restaurant.DeliveryNoteEn,
-            restaurant.DeliveryMinOrderCents,
             restaurant.DeliveryOriginLat,
             restaurant.DeliveryOriginLng,
             await OnlineDelivery.TiersAsync(db, restaurant.Id, ct),

@@ -71,10 +71,6 @@ internal sealed class RestaurantConfiguration : IEntityTypeConfiguration<Restaur
                     "NOT delivery_enabled OR delivery_origin_lat IS NOT NULL"
                 );
                 table.HasCheckConstraint(
-                    "ck_restaurant_delivery_min_order",
-                    "delivery_min_order_cents IS NULL OR delivery_min_order_cents BETWEEN 1 AND 9007199254740991"
-                );
-                table.HasCheckConstraint(
                     "ck_restaurant_payment_mode",
                     "payment_mode IN ('OFFLINE_ONLY', 'ONLINE_ONLY', 'EITHER')"
                 );
@@ -202,9 +198,6 @@ internal sealed class RestaurantConfiguration : IEntityTypeConfiguration<Restaur
             .Property(restaurant => restaurant.DeliveryNoteEn)
             .HasColumnName("delivery_note_en")
             .HasMaxLength(InputRules.MaxDeliveryNoteLength);
-        builder
-            .Property(restaurant => restaurant.DeliveryMinOrderCents)
-            .HasColumnName("delivery_min_order_cents");
         builder
             .Property(restaurant => restaurant.DeliveryOriginLat)
             .HasColumnName("delivery_origin_lat")

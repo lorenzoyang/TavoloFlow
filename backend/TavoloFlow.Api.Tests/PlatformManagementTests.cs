@@ -832,7 +832,16 @@ public sealed class PlatformManagementTests(PostgreSqlFixture database)
                     new
                     {
                         enabled = true,
-                        tiers = new[] { new { maxMeters = 3000, feeCents = 200L } },
+                        tiers = new[]
+                        {
+                            new
+                            {
+                                maxMeters = 3000,
+                                feeCents = 200L,
+                                minOrderCents = (long?)null,
+                                freeDeliveryMinCents = (long?)null,
+                            },
+                        },
                     }
                 )
             ).StatusCode
@@ -863,7 +872,16 @@ public sealed class PlatformManagementTests(PostgreSqlFixture database)
                     new
                     {
                         enabled = false,
-                        tiers = new[] { new { maxMeters = 3000, feeCents = 200L } },
+                        tiers = new[]
+                        {
+                            new
+                            {
+                                maxMeters = 3000,
+                                feeCents = 200L,
+                                minOrderCents = (long?)null,
+                                freeDeliveryMinCents = (long?)null,
+                            },
+                        },
                     }
                 )
             ).StatusCode
@@ -874,7 +892,20 @@ public sealed class PlatformManagementTests(PostgreSqlFixture database)
             await PutStoreAsync(
                 owner,
                 "/api/owner/online/delivery",
-                new { enabled = true, tiers = new[] { new { maxMeters = 3000, feeCents = 200L } } }
+                new
+                {
+                    enabled = true,
+                    tiers = new[]
+                    {
+                        new
+                        {
+                            maxMeters = 3000,
+                            feeCents = 200L,
+                            minOrderCents = (long?)null,
+                            freeDeliveryMinCents = (long?)null,
+                        },
+                    },
+                }
             ),
             HttpStatusCode.BadRequest,
             "VALIDATION_FAILED"

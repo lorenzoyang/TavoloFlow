@@ -95,7 +95,12 @@ public sealed class OnlineRequestService(
         var ipKey = OnlineSubmissionSource.Key(restaurantId, source.IpAddress);
         await CheckWaitingLimitsAsync(restaurantId, browserKey, ipKey, now.UtcDateTime, ct);
         var hours = await CheckFulfillmentAsync(restaurant, form, zone, now, ct);
-        var quoted = await ResolveQuoteAsync(restaurant, form, now.UtcDateTime, ct);
+        // The bands price a quoted delivery and give every delivery its minimum order.
+        DeliveryTierResponse[] tiers =
+            form.Fulfillment == OnlineFulfillment.Delivery
+                ? await OnlineDelivery.TiersAsync(db, restaurantId, ct)
+                : [];
+        var quoted = ResolveQuote(restaurant, form, tiers, now.UtcDateTime);
         await VerifyCouponAsync(restaurantId, form.Coupon, businessDate, ct);
         var lines = await OrderLines.SnapshotAsync(db, restaurantId, form.Lines, ct);
         var itemsTotal = OrderLines.Total(lines);
@@ -105,7 +110,7 @@ public sealed class OnlineRequestService(
         );
         if (
             form.Fulfillment == OnlineFulfillment.Delivery
-            && restaurant.DeliveryMinOrderCents is { } minimum
+            && OnlineDelivery.MinOrderCents(tiers, quoted?.Tier) is { } minimum
             && discountedItems < minimum
         )
             throw OnlineErrors.DeliveryMinOrder();
@@ -306,11 +311,11 @@ public sealed class OnlineRequestService(
         return hours;
     }
 
-    private async Task<ResolvedQuote?> ResolveQuoteAsync(
+    private ResolvedQuote? ResolveQuote(
         Restaurant restaurant,
         Form form,
-        DateTime now,
-        CancellationToken ct
+        DeliveryTierResponse[] tiers,
+        DateTime now
     )
     {
         if (form.Quote is not { } quote)
@@ -324,7 +329,6 @@ public sealed class OnlineRequestService(
                 quote.Signed,
                 now
             ) ?? throw OnlineErrors.DeliveryQuoteInvalid();
-        var tiers = await OnlineDelivery.TiersAsync(db, restaurant.Id, ct);
         var tier =
             OnlineDelivery.TierForDistance(tiers, meters)
             ?? throw OnlineErrors.DeliveryQuoteInvalid();

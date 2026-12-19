@@ -62,7 +62,6 @@ public sealed class OnlineMenuService(
                 restaurant.DeliveryNoteZh,
                 restaurant.DeliveryNoteIt,
                 restaurant.DeliveryNoteEn,
-                restaurant.DeliveryMinOrderCents,
                 tiers,
                 quotes.AutoQuote(restaurant, tiers)
             ),

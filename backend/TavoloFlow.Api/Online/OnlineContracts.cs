@@ -33,25 +33,26 @@ public sealed record OnlinePauseInput(
     [Required, RegularExpression("^(SLOT|TODAY)$")] string? Until
 );
 
-// One fee band: up to MaxMeters of road distance, FeeCents (0 for free).
+// One fee band: up to MaxMeters of road distance, FeeCents (0 for free), and its optional minimum order
+// and free-delivery threshold, which must be above the minimum. Both amounts must be sent, null for none:
+// a page loaded before one of them existed fails instead of clearing it.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record DeliveryTierInput(
     [Required] int? MaxMeters,
     [Required] long? FeeCents,
-    long? FreeDeliveryMinCents = null
+    [property: JsonRequired] long? MinOrderCents,
+    [property: JsonRequired] long? FreeDeliveryMinCents
 );
 
-// Delivery: the switch, the optional note per language, the optional minimum order and the fee bands
-// (an empty list for none), replaced together. Blank notes are stored as NULL; turning delivery off keeps
-// the rest for the next time. Turning it on needs the restaurant's coordinates, which the platform sets,
-// and at least one band.
+// Delivery: the switch, the optional note per language and the fee bands (an empty list for none),
+// replaced together. Blank notes are stored as NULL; turning delivery off keeps the rest for the next
+// time. Turning it on needs the restaurant's coordinates, which the platform sets, and at least one band.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OnlineDeliveryInput(
     [Required] bool? Enabled,
     string? NoteZh,
     string? NoteIt,
     string? NoteEn,
-    long? MinOrderCents,
     [Required] DeliveryTierInput?[]? Tiers
 );
 
@@ -59,6 +60,7 @@ public sealed record OnlineDeliveryInput(
 public sealed record DeliveryTierResponse(
     int MaxMeters,
     long FeeCents,
+    long? MinOrderCents = null,
     long? FreeDeliveryMinCents = null
 );
 
@@ -101,7 +103,6 @@ public sealed record OnlineSettingsResponse(
     string? DeliveryNoteZh,
     string? DeliveryNoteIt,
     string? DeliveryNoteEn,
-    long? DeliveryMinOrderCents,
     decimal? DeliveryOriginLat,
     decimal? DeliveryOriginLng,
     DeliveryTierResponse[] DeliveryTiers,
@@ -198,12 +199,13 @@ public static class OnlineErrors
     public static ApiException DeliveryFeeChanged() =>
         new(409, "DELIVERY_FEE_CHANGED", "The delivery fee or selected delivery band has changed.");
 
-    // After the duplicate check, like COUPON_INVALID: nothing was stored. The menu carries the minimum.
+    // After the duplicate check, like COUPON_INVALID: nothing was stored. The menu's bands carry the
+    // minimums.
     public static ApiException DeliveryMinOrder() =>
         new(
             409,
             "DELIVERY_MIN_ORDER",
-            "The dishes, after any coupon, are below the restaurant's minimum for delivery."
+            "The dishes, after any coupon, are below the minimum order for this delivery band."
         );
 
     // Customers: the code doesn't exist, has expired or now has another percentage. The preview answers 404;

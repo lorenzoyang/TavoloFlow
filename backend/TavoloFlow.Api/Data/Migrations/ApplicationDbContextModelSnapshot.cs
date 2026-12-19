@@ -41,6 +41,10 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("free_delivery_min_cents");
 
+                    b.Property<long?>("MinOrderCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("min_order_cents");
+
                     b.HasKey("RestaurantId", "MaxMeters");
 
                     b.ToTable("delivery_tiers", null, t =>
@@ -49,7 +53,11 @@ namespace TavoloFlow.Api.Data.Migrations
 
                             t.HasCheckConstraint("ck_delivery_tier_fee", "fee_cents BETWEEN 0 AND 9007199254740991");
 
+                            t.HasCheckConstraint("ck_delivery_tier_free_above_min", "free_delivery_min_cents IS NULL OR min_order_cents IS NULL OR free_delivery_min_cents > min_order_cents");
+
                             t.HasCheckConstraint("ck_delivery_tier_free_delivery_min", "free_delivery_min_cents BETWEEN 1 AND 9007199254740991");
+
+                            t.HasCheckConstraint("ck_delivery_tier_min_order", "min_order_cents BETWEEN 1 AND 9007199254740991");
                         });
                 });
 
@@ -731,8 +739,8 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasColumnName("payment_settled_at");
 
                     b.Property<string>("RejectReason")
-                        .HasMaxLength(12)
-                        .HasColumnType("character varying(12)")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
                         .HasColumnName("reject_reason");
 
                     b.Property<DateTime?>("RejectedAt")
@@ -891,7 +899,7 @@ namespace TavoloFlow.Api.Data.Migrations
 
                             t.HasCheckConstraint("ck_online_request_pickup_time", "requested_pickup_at IS NULL OR (fulfillment = 'PICKUP' AND requested_pickup_at > submitted_at AND (estimated_at IS NULL OR estimated_at = requested_pickup_at))");
 
-                            t.HasCheckConstraint("ck_online_request_reject_reason", "reject_reason IS NULL OR (rejected_at IS NOT NULL AND (reject_reason IN ('SOLD_OUT', 'BUSY', 'CLOSING') OR (reject_reason = 'OUT_OF_RANGE' AND fulfillment = 'DELIVERY')))");
+                            t.HasCheckConstraint("ck_online_request_reject_reason", "reject_reason IS NULL OR (rejected_at IS NOT NULL AND (reject_reason IN ('SOLD_OUT', 'BUSY', 'CLOSING') OR (reject_reason IN ('OUT_OF_RANGE', 'BELOW_MIN_ORDER') AND fulfillment = 'DELIVERY')))");
 
                             t.HasCheckConstraint("ck_online_request_source", "(browser_key IS NULL AND ip_key IS NULL) OR (browser_key IS NOT NULL AND ip_key IS NOT NULL AND browser_key ~ '^[0-9a-f]{64}$' AND ip_key ~ '^[0-9a-f]{64}$')");
 
@@ -1354,10 +1362,6 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("delivery_enabled");
 
-                    b.Property<long?>("DeliveryMinOrderCents")
-                        .HasColumnType("bigint")
-                        .HasColumnName("delivery_min_order_cents");
-
                     b.Property<string>("DeliveryNoteEn")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -1491,8 +1495,6 @@ namespace TavoloFlow.Api.Data.Migrations
                             t.HasCheckConstraint("ck_restaurant_currency", "currency_code = 'EUR'");
 
                             t.HasCheckConstraint("ck_restaurant_default_language", "default_language IN ('zh', 'it', 'en')");
-
-                            t.HasCheckConstraint("ck_restaurant_delivery_min_order", "delivery_min_order_cents IS NULL OR delivery_min_order_cents BETWEEN 1 AND 9007199254740991");
 
                             t.HasCheckConstraint("ck_restaurant_delivery_origin", "(delivery_origin_lat IS NULL AND delivery_origin_lng IS NULL) OR (delivery_origin_lat IS NOT NULL AND delivery_origin_lng IS NOT NULL AND delivery_origin_lat BETWEEN -90 AND 90 AND delivery_origin_lng BETWEEN -180 AND 180)");
 

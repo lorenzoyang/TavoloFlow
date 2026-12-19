@@ -22,6 +22,7 @@ public enum OnlineRejectReason
 
     // Delivery only.
     OutOfRange,
+    BelowMinOrder,
 }
 
 // One online submission. It has no status column: accepted, rejected, waiting or expired follows from

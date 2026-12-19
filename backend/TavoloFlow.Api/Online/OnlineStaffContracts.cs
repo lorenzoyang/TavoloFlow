@@ -17,10 +17,10 @@ public sealed record OnlineAcceptInput(
     int? DeliveryTierMaxMeters = null
 );
 
-// The reason is optional; OUT_OF_RANGE is for delivery only.
+// The reason is optional; OUT_OF_RANGE and BELOW_MIN_ORDER are for delivery only.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OnlineRejectInput(
-    [RegularExpression("^(SOLD_OUT|BUSY|CLOSING|OUT_OF_RANGE)$")] string? Reason
+    [RegularExpression("^(SOLD_OUT|BUSY|CLOSING|OUT_OF_RANGE|BELOW_MIN_ORDER)$")] string? Reason
 );
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

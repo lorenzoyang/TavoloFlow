@@ -56,9 +56,6 @@ public sealed class Restaurant
     public string? DeliveryNoteIt { get; set; }
     public string? DeliveryNoteEn { get; set; }
 
-    // The least a delivery order's dishes may come to after its coupon; null for no minimum.
-    public long? DeliveryMinOrderCents { get; set; }
-
     // Where deliveries start, pasted from Google Maps; both set or both null, and required while
     // delivery is on. Staff pages draw the route from here to the customer's address.
     public decimal? DeliveryOriginLat { get; set; }

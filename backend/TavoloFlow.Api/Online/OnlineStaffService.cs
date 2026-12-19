@@ -367,11 +367,11 @@ public sealed class OnlineStaffService(
             await RowLocks.OnlineRequestAsync(db, restaurantId, id, RowLock.Update, ct)
             ?? throw OnlineErrors.RequestMissing();
         if (
-            reason == OnlineRejectReason.OutOfRange
+            reason is OnlineRejectReason.OutOfRange or OnlineRejectReason.BelowMinOrder
             && request.Fulfillment != OnlineFulfillment.Delivery
         )
             throw ApiException.Validation(
-                "Out of range applies to delivery only.",
+                "Out of range and below the minimum order apply to delivery only.",
                 "reason",
                 "Delivery only."
             );
