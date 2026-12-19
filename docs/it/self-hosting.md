@@ -802,7 +802,11 @@ Prima di tornare a una versione precedente con `--schema-compatible`, scollega S
 
 #### Primo aggiornamento con l'ordine minimo per fascia
 
-Il riepilogo di `upgrade.sh` mostra la migrazione `DeliveryTierMinimum`. L'ordine minimo della consegna passa dal ristorante alle singole fasce: la migrazione copia l'ordine minimo di ogni ristorante in tutte le sue fasce, poi **cancella la colonna del ristorante**. Le fasce possono essere al massimo otto. Una soglia di consegna gratuita deve ora superare l'ordine minimo della sua fascia: se una fascia ha una soglia uguale o più bassa del vecchio minimo del ristorante, la migrazione si ferma. Prima di installare, in quel caso, alza la soglia o abbassa il minimo. Scarica un backup prima di installare.
+Il riepilogo di `upgrade.sh` mostra la migrazione `DeliveryTierMinimum`. L'ordine minimo della consegna passa dal ristorante alle singole fasce: la migrazione copia l'ordine minimo di ogni ristorante in tutte le sue fasce, poi **cancella la colonna del ristorante**. Le fasce possono essere al massimo otto.
+
+Se la soglia per la consegna gratuita era pari o inferiore al vecchio minimo, tutti gli ordini ammessi in quella fascia avevano già la consegna gratuita. La migrazione azzera il costo della fascia e rimuove la soglia, anche se la consegna è disattivata. Le altre fasce mantengono costi e soglie. Scarica un backup prima di installare. Non devi modificare le fasce in anticipo.
+
+Le nuove soglie devono superare il minimo della fascia. Se in seguito abbassi il minimo, il costo resta a zero finché non lo modifichi.
 
 Non servono variabili nuove. Dopo l'aggiornamento ricarica le pagine dello staff su tutti i dispositivi: una pagina vecchia non riesce più a salvare la consegna, invece di cancellare gli ordini minimi. Il titolare trova i minimi copiati nella sezione **Ordine minimo** della scheda «Consegna a domicilio» e può differenziarli per fascia.
 

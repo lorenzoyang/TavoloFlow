@@ -199,7 +199,11 @@ another table, are the write's check), so the platform cannot clear them while d
 restaurant, none of which had coordinates or bands. The `DeliveryTierMinimum` migration (2026-12-19)
 replaced the restaurant-wide `delivery_min_order_cents` with the per-band column: it copied each
 restaurant's minimum into all of its bands, then dropped the restaurant column, and widened
-`reject_reason` for `BELOW_MIN_ORDER`. The switch turns the whole card on, so it comes
+`reject_reason` for `BELOW_MIN_ORDER`. Where the free-delivery threshold was at or below the old
+minimum, every qualifying order already had free delivery because both limits use the discounted
+food subtotal. Before adding the constraint, the migration sets those fees to zero and clears those
+thresholds, including for restaurants with delivery off. Other fees and thresholds stay unchanged.
+The switch turns the whole card on, so it comes
 first, under the title, whose badge shows the saved state (on or off) whatever the unsaved switch
 says; below the switch, a changed but unsaved value says it applies once saved. Then come the
 location line (the stored point with a link to check it, or a request to contact the platform),

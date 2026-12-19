@@ -802,7 +802,11 @@ Before rolling back to an earlier version with `--schema-compatible`, disconnect
 
 #### First upgrade with a minimum order per band
 
-The `upgrade.sh` summary shows the `DeliveryTierMinimum` migration. The delivery minimum order moves from the restaurant to the individual bands: the migration copies each restaurant's minimum into all of its bands, then **drops the restaurant column**. Restaurants can now have up to eight bands. A free-delivery threshold must now be above its band's minimum: if a band has a threshold equal to or below the restaurant's old minimum, the migration stops. In that case, raise the threshold or lower the minimum before installing. Download a backup before installing.
+The `upgrade.sh` summary shows the `DeliveryTierMinimum` migration. The delivery minimum order moves from the restaurant to the individual bands: the migration copies each restaurant's minimum into all of its bands, then **drops the restaurant column**. Restaurants can now have up to eight bands.
+
+If a free-delivery threshold was at or below the old minimum, every qualifying order in that band already had free delivery. The migration sets the band's fee to zero and clears its threshold, even if delivery is off. Other bands keep their fees and thresholds. Download a backup before installing. You do not need to edit the bands in advance.
+
+New thresholds must exceed the band's minimum. If you later lower the minimum, delivery stays free until you set a fee.
 
 No new variables are needed. After upgrading, reload staff pages on every device: an old page can no longer save delivery settings, rather than clearing the minimums. The owner finds the copied minimums under **Minimum order** in the "Delivery" card and can set a different one per band.
 

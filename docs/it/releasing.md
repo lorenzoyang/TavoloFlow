@@ -193,6 +193,9 @@ Installando il pacchetto, l'installer copia anche `upgrade.sh` in `/opt/tavolofl
 
 2. Docker è in esecuzione sul tuo computer (nel mio caso, Docker Desktop aperto). Anche questo lo controlla lo script.
 3. Guarda se [Rilasciare una nuova versione](self-hosting.md#rilasciare-una-nuova-versione) ha una sezione «Primo aggiornamento…» per questa versione. Seguila per preparare eventuali modifiche a `.env` e pianificare gli effetti delle migrazioni, come la consegna che va riattivata dopo l’aggiornamento. Se un controllo preliminare fallisce, l’installer si ferma mentre l’API in servizio è ancora in esecuzione. Per queste funzionalità vedi [Ritiro programmato e consegna gratuita](self-hosting.md#primo-aggiornamento-con-ritiro-programmato-e-consegna-gratuita) e [Abbonamenti mensili](self-hosting.md#primo-aggiornamento-con-gli-abbonamenti-mensili), che cancella i periodi di abbonamento registrati, e [Pagamento online](self-hosting.md#primo-aggiornamento-con-il-pagamento-online), che va scollegato in ogni ristorante prima di tornare indietro.
+
+   Se il riepilogo mostra `DeliveryTierMinimum`, leggi [Ordine minimo per fascia](self-hosting.md#primo-aggiornamento-con-lordine-minimo-per-fascia). La migrazione azzera il costo nelle fasce in cui la consegna era già gratuita per tutti gli ordini ammessi.
+
 4. Per l'installazione scegli un orario di chiusura. Il caricamento può avvenire prima, anche ore prima.
 
 ### 1. Sul tuo computer: costruire e caricare

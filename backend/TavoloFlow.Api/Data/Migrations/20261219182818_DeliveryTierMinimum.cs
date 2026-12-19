@@ -29,6 +29,12 @@ namespace TavoloFlow.Api.Data.Migrations
                 "UPDATE delivery_tiers t SET min_order_cents = r.delivery_min_order_cents "
                     + "FROM restaurants r WHERE r.id = t.restaurant_id AND r.delivery_min_order_cents IS NOT NULL;");
 
+            // Both limits use the discounted food subtotal. Every order meeting this minimum
+            // already qualified for free delivery when the threshold was at or below it.
+            migrationBuilder.Sql(
+                "UPDATE delivery_tiers SET fee_cents = 0, free_delivery_min_cents = NULL "
+                    + "WHERE free_delivery_min_cents <= min_order_cents;");
+
             migrationBuilder.DropColumn(
                 name: "delivery_min_order_cents",
                 table: "restaurants");
