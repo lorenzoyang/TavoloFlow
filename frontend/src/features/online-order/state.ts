@@ -723,12 +723,20 @@ export function saveOrderToken(
   }
 }
 
-export function clearOrderToken(restaurantId: string, storage: Pick<Storage, "removeItem">) {
+// Another tab may already have saved a newer order. Keep its link and show it instead.
+export function clearOrderToken(
+  restaurantId: string,
+  token: string,
+  storage: Pick<Storage, "getItem" | "removeItem">,
+): string | null {
+  const current = readOrderToken(restaurantId, storage);
+  if (current !== token) return current;
   try {
     storage.removeItem(orderTokenKey(restaurantId));
   } catch {
     /* Nothing to clear. */
   }
+  return null;
 }
 
 const reservationKey = (restaurantId: string) => `tavoloflow:pickup-reservations:${restaurantId}`;
@@ -781,9 +789,12 @@ export function rememberOnlineOrder(
     return;
   }
   try {
+    // Keep only the status link and its display fields, never a Checkout URL.
+    const link = existingSubmission(order);
+    if (!link?.requestedPickupAt) return;
     const previous = readReservations(restaurantId, storage);
-    if (previous.some((item) => item.statusToken === order.statusToken)) return;
-    storage.setItem(reservationKey(restaurantId), JSON.stringify([order, ...previous].slice(0, 5)));
+    if (previous.some((item) => item.statusToken === link.statusToken)) return;
+    storage.setItem(reservationKey(restaurantId), JSON.stringify([link, ...previous].slice(0, 5)));
   } catch {
     // The order page still has its direct URL.
   }

@@ -510,7 +510,11 @@ test("the status link is remembered per restaurant and ignored when malformed", 
   assert.equal(readOrderToken("other", storage), null);
   values.set(orderTokenKey(restaurant), "../not a token");
   assert.equal(readOrderToken(restaurant, storage), null);
-  clearOrderToken(restaurant, storage);
+  const newer = "n".repeat(43);
+  saveOrderToken(restaurant, newer, storage);
+  assert.equal(clearOrderToken(restaurant, token, storage), newer);
+  assert.equal(readOrderToken(restaurant, storage), newer);
+  assert.equal(clearOrderToken(restaurant, newer, storage), null);
   assert.equal(values.size, 0);
   const broken = {
     getItem: () => {
@@ -525,7 +529,7 @@ test("the status link is remembered per restaurant and ignored when malformed", 
   };
   assert.equal(readOrderToken(restaurant, broken), null);
   saveOrderToken(restaurant, token, broken);
-  clearOrderToken(restaurant, broken);
+  clearOrderToken(restaurant, token, broken);
 });
 
 type Status = Pick<
@@ -1394,7 +1398,12 @@ test("a reservation stays findable after an immediate order is placed", () => {
     expiresAt: "2026-11-21T11:10:00Z",
     requestedPickupAt: "2026-11-22T11:00:00Z",
   };
-  rememberOnlineOrder(restaurant, first, storage);
+  rememberOnlineOrder(
+    restaurant,
+    { ...first, paymentStatus: "AWAITING", paymentUrl: "https://checkout.stripe.test/session" },
+    storage,
+  );
+  assert.deepEqual(JSON.parse([...values.values()][0]), [first]);
   rememberOnlineOrder(
     restaurant,
     { ...first, requestedPickupAt: undefined, statusToken: "b".repeat(43) },

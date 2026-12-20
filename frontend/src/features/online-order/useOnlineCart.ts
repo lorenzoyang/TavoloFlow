@@ -333,7 +333,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
     const storage = deviceStorage();
     if (storage) {
       if (unpaid.requestedPickupAt) forgetReservations(restaurantId, [unpaid.statusToken], storage);
-      else clearOrderToken(restaurantId, storage);
+      else clearOrderToken(restaurantId, unpaid.statusToken, storage);
     }
     remember({ ...current.current, pending: null });
   }

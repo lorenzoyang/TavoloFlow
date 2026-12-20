@@ -136,7 +136,8 @@ An accepted reservation appears in the staff list and customer status page while
 preparation. The staff card shows when it will enter the kitchen. The status page displays the
 agreed time, shows when preparation is still underway after that time, and shows ready once the
 remaining dishes are ready. Customers can copy the status link. The menu keeps a collapsed entry
-for up to five recent reservations on that device. Expanding it reads and displays their statuses,
+for up to five recent reservations on that device. Each link stores only the status token, order
+number, expiry and pickup time. It does not store a payment URL. Expanding it reads and displays their statuses,
 including rejected and expired results while the link still answers. Only links confirmed as gone
 are removed. The status link remains valid for 24 hours after the order ends.
 
@@ -1040,9 +1041,10 @@ writes it into the cart and reads
 it back before the POST; blocked storage allows editing but not sending. A saved intent must match its
 frozen lines and fields exactly or the cart is reported damaged.
 
-On success the cart is cleared, the status token is remembered per restaurant in `localStorage`
-(`tavoloflow:online-order:{restaurantId}`, cleared once that order has ended or is unknown) and the page
-opens `/o/{token}`. An understood rejection of a first attempt frees the cart and says why, with the
+On success the cart is cleared and the page opens `/o/{token}`. Immediate orders keep their status
+token per restaurant in `localStorage` (`tavoloflow:online-order:{restaurantId}`). When an order
+ends or is unknown, the page clears its link only if it still matches, preserving a newer order
+saved in another tab. An understood rejection of a first attempt frees the cart and says why, with the
 restaurant's phone. A lost or failed response keeps the intent pending: the page recovers by
 `GET .../requests/by-client-id/{id}` on mount and every 30 seconds while pending, never by POST, and
 offers "check the result", "send again" (the identical saved request with a fresh CSRF token, so it

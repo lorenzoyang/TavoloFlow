@@ -181,10 +181,9 @@ export function ActiveOrder({
   useEffect(() => {
     if (!token || !finished) return;
     const storage = deviceStorage();
-    if (storage) clearOrderToken(restaurantId, storage);
-    // The remembered order has ended or is gone: forget it.
+    const next = storage ? clearOrderToken(restaurantId, token, storage) : null;
     // oxlint-disable-next-line react/set-state-in-effect
-    setToken(null);
+    setToken(next);
   }, [token, finished, restaurantId]);
   if (!token || !query.data || finished || unpaid) return null;
   const m = onlineOrderMessages[language];
