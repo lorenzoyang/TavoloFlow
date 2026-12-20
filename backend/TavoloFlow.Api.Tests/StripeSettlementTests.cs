@@ -123,6 +123,9 @@ public sealed class StripeSettlementTests(PostgreSqlFixture database)
         Assert.NotNull((await RequestAsync(database, lapsedId)).PaymentSettledAt);
         Assert.Null((await RequestAsync(database, lateId)).PaymentSettledAt);
 
+        host.StripeService.CheckoutOf(latePage).Status = "unknown";
+        await host.SettleAsync();
+        Assert.Null((await RequestAsync(database, lateId)).PaymentSettledAt);
         host.StripeService.Expire(latePage);
         await host.SettleAsync();
         Assert.NotNull((await RequestAsync(database, lateId)).PaymentSettledAt);
@@ -490,6 +493,48 @@ public sealed class StripeSettlementTests(PostgreSqlFixture database)
         await host.SettleAsync();
         Assert.Equal((manual.Request.PaymentIntentId!, 700L), host.StripeService.Refunds.Last());
         Assert.NotNull(await RefundedAtAsync(manualSession));
+    }
+
+    [Fact]
+    public async Task Settle_ChargeUnavailable_WaitsToCheckTheDashboardRefund()
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
+        using var owner = await LoginAsync(host, shop.Owner);
+        var (paid, session) = await AcceptedAsync(database, host, shop, owner);
+        await CollectWithOneDishCancelledAsync(owner, session);
+        var id = paid.Request.PaymentIntentId!;
+        host.StripeService.RefundByHand(id, 500);
+        var checkout = host.StripeService.IntentOf(id);
+        checkout.OmitExpandedCharge = true;
+        await host.SettleAsync();
+        Assert.Empty(host.StripeService.Refunds);
+        Assert.Null(await RefundedAtAsync(session));
+
+        checkout.OmitExpandedCharge = false;
+        await host.SettleAsync();
+        Assert.Equal([(id, 700L)], host.StripeService.Refunds);
+        Assert.NotNull(await RefundedAtAsync(session));
+    }
+
+    [Theory]
+    [InlineData("requires_action")]
+    [InlineData("unknown")]
+    public async Task Settle_RefundNotAccepted_LeavesThePaymentPending(string status)
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
+        using var owner = await LoginAsync(host, shop.Owner);
+        var (_, session) = await AcceptedAsync(database, host, shop, owner);
+        await CollectWithOneDishCancelledAsync(owner, session);
+        host.StripeService.RefundStatus = status;
+        await host.SettleAsync();
+        Assert.Empty(host.StripeService.Refunds);
+        Assert.Null(await RefundedAtAsync(session));
     }
 
     [Fact]

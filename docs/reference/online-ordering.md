@@ -533,11 +533,13 @@ and an accepted request is left alone. Then:
 `succeeded`, and refunds only `refund_due_cents` less the charge's `amount_refunded`
 (`POST /v1/refunds`, key `refund:{sessionId}:{amount}`); then it sets `refunded_at`. A lost answer
 therefore never refunds twice, and what the owner already refunded by hand in Stripe's dashboard
-counts.
+counts. If the expanded charge or its refund total is unavailable, settlement waits for a new
+read before issuing any refund. An unknown checkout status also leaves the payment unsettled.
 
 Any other state or failure leaves the row for the next round and logs one warning with the
-operation, the restaurant and Stripe's status. A refund Stripe answers as `failed` or `canceled`
-stays pending (its idempotency key returns the same answer for 24 hours); one that fails after
+operation, the restaurant and the outcome. A refund must match the intent and amount and have
+status `succeeded` or `pending`. Other responses, including `requires_action`, leave the row
+unsettled (the idempotency key can return the same answer for 24 hours). A refund that fails after
 Stripe accepted it shows only in Stripe's dashboard. `RecordAsync` and `OpenAsync` ignore settled
 requests, so a late webhook can never put one back before staff. Until a row is settled the platform
 cannot disconnect Stripe or delete the restaurant, and only a key of the same Stripe account can

@@ -290,7 +290,9 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
         if (
             !Succeeded(reply)
             || Text(reply.Body, "id") is not { } sessionId
+            || sessionId != id
             || Text(reply.Body, "status") is not { } status
+            || status is not (CheckoutOpen or CheckoutComplete or CheckoutExpired)
         )
             throw Fail(reply, "checkout read", restaurantId);
         StripePaymentIntent? intent = null;
@@ -363,7 +365,10 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
             null,
             ct
         );
-        return Intent(reply, "payment intent read", restaurantId);
+        var intent = Intent(reply, "payment intent read", restaurantId);
+        if (intent.Id != paymentIntentId)
+            throw Fail(reply, "payment intent read", restaurantId);
+        return intent;
     }
 
     // Releases a hold that was never captured. Releasing costs nothing, unlike a refund.
@@ -389,7 +394,7 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
     // Refunds part of a captured payment. The idempotency key names the amount, because Stripe refuses a
     // key repeated with other parameters; callers read what was already refunded first, so a later
     // retry asks only for the rest under its own key. True once Stripe accepted the refund (it reaches
-    // the card days later); false when Stripe reports it failed or canceled.
+    // the card days later). A refund requiring further action remains unsettled.
     public async Task<bool> RefundAsync(
         string key,
         string paymentIntentId,
@@ -408,9 +413,14 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
             ct,
             $"refund:{idempotencyId}:{amount}"
         );
-        if (!Succeeded(reply) || Text(reply.Body, "status") is not { } status)
+        if (
+            !Succeeded(reply)
+            || Text(reply.Body, "payment_intent") != paymentIntentId
+            || Number(reply.Body, "amount") != amountCents
+            || Text(reply.Body, "status") is not { } status
+        )
             throw Fail(reply, "refund", restaurantId);
-        return status is not ("failed" or "canceled");
+        return status is "pending" or "succeeded";
     }
 
     private StripePaymentState Intent(Reply reply, string operation, Guid restaurantId)

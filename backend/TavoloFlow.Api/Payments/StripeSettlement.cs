@@ -266,7 +266,19 @@ public sealed class StripeSettlement(
         CancellationToken ct
     )
     {
-        var missing = targetCents - (intent.AmountRefunded ?? 0);
+        // A missing charge is not evidence that the restaurant hasn't already refunded part.
+        if (
+            intent.AmountRefunded is not { } refunded
+            || intent.AmountReceived is not { } received
+            || refunded < 0
+            || refunded > received
+            || targetCents > received
+        )
+        {
+            Postpone(restaurantId, "refund", "unconfirmed charge amounts");
+            return false;
+        }
+        var missing = targetCents - refunded;
         if (missing <= 0)
             return true;
         var accepted = await access.CallAsync(
@@ -275,7 +287,7 @@ public sealed class StripeSettlement(
                 stripe.RefundAsync(key, intent.Id, missing, owner.ToString("D"), restaurantId, ct)
         );
         if (!accepted)
-            Postpone(restaurantId, "refund", "failed");
+            Postpone(restaurantId, "refund", "not accepted");
         return accepted;
     }
 

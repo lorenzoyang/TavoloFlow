@@ -37,6 +37,7 @@ public sealed class FakeStripeService : HttpMessageHandler
         public long? CapturableCents { get; set; }
         public long ReceivedCents { get; set; }
         public long RefundedCents { get; set; }
+        public bool OmitExpandedCharge { get; set; }
         public DateTimeOffset? AuthorizedAt { get; set; }
         public long AmountCents => long.Parse(Form["line_items[0][price_data][unit_amount]"]);
         public string Currency => Form["line_items[0][price_data][currency]"];
@@ -428,7 +429,7 @@ public sealed class FakeStripeService : HttpMessageHandler
             amount_capturable = checkout.CapturableCents,
             amount_received = checkout.ReceivedCents,
             currency = checkout.Currency,
-            latest_charge = expanded
+            latest_charge = expanded && !checkout.OmitExpandedCharge
                 ? new
                 {
                     id = "ch_" + checkout.PaymentIntentId![3..],
