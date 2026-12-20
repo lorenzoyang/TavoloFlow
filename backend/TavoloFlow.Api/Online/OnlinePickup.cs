@@ -26,14 +26,12 @@ public static class OnlinePickup
     // reservations until then.
     public static DateTime? DecisionOpensAt(OnlineSlot[] hours, TimeZoneInfo zone, DateTime at)
     {
-        var local = OnlineSchedule.Local(
-            zone,
-            new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc))
-        );
+        var now = new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc));
+        var local = OnlineSchedule.Local(zone, now);
         if (OnlineSchedule.Current(hours, local) is not null)
             return at;
         return
-            OnlineSchedule.NextOpensAt(hours, local, zone) is { } opens
+            OnlineSchedule.NextOpensAt(hours, now, zone) is { } opens
             && opens - at <= MaxDecisionWait
             ? opens
             : null;

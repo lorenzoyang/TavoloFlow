@@ -52,7 +52,7 @@ public static class OnlineAvailability
         var local = OnlineSchedule.Local(zone, now);
         if (OnlineSchedule.Current(hours, local) is null)
         {
-            var next = OnlineSchedule.NextOpensAt(hours, local, zone);
+            var next = OnlineSchedule.NextOpensAt(hours, now, zone);
             if (!TakesReservations(restaurant, hours, zone, now))
                 return new(OnlineStatus.ClosedHours, next);
             return waitingRequests >= MaxWaitingRequests

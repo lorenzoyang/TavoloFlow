@@ -31,8 +31,15 @@ public static class OnlineSchedule
     }
 
     // When the current slot stops accepting orders; a slot ending at 1440 ends at the next local midnight.
-    public static DateTime SlotEndUtc(OnlineSlot slot, DateTime local, TimeZoneInfo zone) =>
-        ToUtc(local.Date.AddMinutes(slot.ClosesMinute), zone);
+    public static DateTime SlotEndUtc(OnlineSlot slot, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var end = Local(zone, now).Date.AddMinutes(slot.ClosesMinute);
+        var first = ToUtc(end, zone);
+        // A pause started during the second occurrence must last until the second closing.
+        return first <= now.UtcDateTime && zone.IsAmbiguousTime(end)
+            ? DateTime.SpecifyKind(end - zone.GetAmbiguousTimeOffsets(end).Min(), DateTimeKind.Utc)
+            : first;
+    }
 
     // The next local midnight.
     public static DateTime EndOfDayUtc(DateTime local, TimeZoneInfo zone) =>
@@ -42,19 +49,43 @@ public static class OnlineSchedule
     // week), or null when the week has no slots.
     public static DateTime? NextOpensAt(
         IEnumerable<OnlineSlot> slots,
-        DateTime local,
+        DateTimeOffset now,
         TimeZoneInfo zone
     )
     {
+        var local = Local(zone, now);
         var ordered = slots.OrderBy(s => s.OpensMinute).ToArray();
+        // During the autumn overlap the next opening can have an earlier wall time. Walk
+        // just that overlap in real minutes, including a reopening at the clock change.
+        if (zone.IsAmbiguousTime(local))
+        {
+            var previous = Current(ordered, local);
+            var utc = now.UtcDateTime;
+            utc = utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerMinute));
+            while (zone.IsAmbiguousTime(local))
+            {
+                utc = utc.AddMinutes(1);
+                local = Local(zone, utc);
+                var current = Current(ordered, local);
+                if (current is not null && current != previous)
+                    return utc;
+                previous = current;
+            }
+        }
         var minute = MinuteOfDay(local);
         for (var day = 0; day <= 7; day++)
         {
             var date = local.Date.AddDays(day);
             var weekday = Weekday(date);
             foreach (var slot in ordered)
-                if (slot.Weekday == weekday && (day > 0 || slot.OpensMinute > minute))
-                    return ToUtc(date.AddMinutes(slot.OpensMinute), zone);
+            {
+                if (slot.Weekday != weekday || (day == 0 && slot.OpensMinute <= minute))
+                    continue;
+                var opens = ToUtc(date.AddMinutes(slot.OpensMinute), zone);
+                // The spring jump may have skipped the entire slot, including its closing.
+                if (MinuteOfDay(Local(zone, opens)) < slot.ClosesMinute)
+                    return opens;
+            }
         }
         return null;
     }

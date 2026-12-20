@@ -50,27 +50,39 @@ public sealed class OnlineScheduleTests
     [Fact]
     public void SlotEnd_ClosesAtMidnight_EndsAtNextLocalMidnight()
     {
-        var slot = OnlineSchedule.Current(Week, Monday(20))!.Value;
-        Assert.Equal(Utc(2026, 11, 16, 23), OnlineSchedule.SlotEndUtc(slot, Monday(20), Rome));
+        var slot = OnlineSchedule.Current(Week, Utc(2026, 11, 16, 19))!.Value;
+        Assert.Equal(
+            Utc(2026, 11, 16, 23),
+            OnlineSchedule.SlotEndUtc(slot, Utc(2026, 11, 16, 19), Rome)
+        );
         Assert.Equal(
             Utc(2026, 11, 16, 14),
-            OnlineSchedule.SlotEndUtc(Week[0], Monday(12, 30), Rome)
+            OnlineSchedule.SlotEndUtc(Week[0], Utc(2026, 11, 16, 11, 30), Rome)
         );
     }
 
     [Fact]
     public void NextOpensAt_LaterTodayNextDayAndNextWeek()
     {
-        Assert.Equal(Utc(2026, 11, 16, 17), OnlineSchedule.NextOpensAt(Week, Monday(16), Rome));
-        Assert.Equal(Utc(2026, 11, 16, 11), OnlineSchedule.NextOpensAt(Week, Monday(9), Rome));
+        Assert.Equal(
+            Utc(2026, 11, 16, 17),
+            OnlineSchedule.NextOpensAt(Week, Utc(2026, 11, 16, 15), Rome)
+        );
+        Assert.Equal(
+            Utc(2026, 11, 16, 11),
+            OnlineSchedule.NextOpensAt(Week, Utc(2026, 11, 16, 8), Rome)
+        );
         // After Monday's last start, Wednesday comes next.
-        Assert.Equal(Utc(2026, 11, 18, 11), OnlineSchedule.NextOpensAt(Week, Monday(19), Rome));
+        Assert.Equal(
+            Utc(2026, 11, 18, 11),
+            OnlineSchedule.NextOpensAt(Week, Utc(2026, 11, 16, 18), Rome)
+        );
         // A single weekly slot that just started returns the same weekday next week.
         Assert.Equal(
             Utc(2026, 11, 23, 11),
-            OnlineSchedule.NextOpensAt([new(1, 720, 900)], Monday(12, 1), Rome)
+            OnlineSchedule.NextOpensAt([new(1, 720, 900)], Utc(2026, 11, 16, 11, 1), Rome)
         );
-        Assert.Null(OnlineSchedule.NextOpensAt([], Monday(12), Rome));
+        Assert.Null(OnlineSchedule.NextOpensAt([], Utc(2026, 11, 16, 11), Rome));
     }
 
     [Fact]
@@ -81,9 +93,39 @@ public sealed class OnlineScheduleTests
         OnlineSlot[] sunday = [new(7, 150, 240)];
         Assert.Equal(
             Utc(2026, 3, 29, 1),
-            OnlineSchedule.NextOpensAt(sunday, new DateTime(2026, 3, 28, 23, 0, 0), Rome)
+            OnlineSchedule.NextOpensAt(sunday, Utc(2026, 3, 28, 22), Rome)
         );
         Assert.Equal(Utc(2026, 3, 29, 10), OnlineSchedule.ToUtc(new(2026, 3, 29, 12, 0, 0), Rome));
+    }
+
+    [Fact]
+    public void DecideBy_RepeatedHour_NeverExpiresBeforeSubmission()
+    {
+        OnlineSlot[] slots = [new(7, 150, 240)];
+        var secondQuarterPastTwo = Utc(2026, 10, 25, 1, 15);
+        Assert.Equal(
+            Utc(2026, 10, 25, 1, 40),
+            OnlinePickup.DecideBy(slots, Rome, secondQuarterPastTwo)
+        );
+        Assert.Equal(
+            Utc(2026, 10, 25, 1, 45),
+            OnlineSchedule.SlotEndUtc(new(7, 120, 165), secondQuarterPastTwo, Rome)
+        );
+        // After the first 02:45 closing, the same slot opens again when the clock returns to 02:00.
+        Assert.Equal(
+            Utc(2026, 10, 25, 1),
+            OnlinePickup.DecisionOpensAt([new(7, 60, 165)], Rome, Utc(2026, 10, 25, 0, 50))
+        );
+    }
+
+    [Fact]
+    public void DecisionOpensAt_SpringGap_SkipsAWholeMissingSlot()
+    {
+        OnlineSlot[] slots = [new(7, 120, 165), new(7, 720, 780)];
+        Assert.Equal(
+            Utc(2026, 3, 29, 10),
+            OnlinePickup.DecisionOpensAt(slots, Rome, Utc(2026, 3, 29, 0, 30))
+        );
     }
 
     [Fact]

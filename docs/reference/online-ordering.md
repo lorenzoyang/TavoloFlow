@@ -72,8 +72,9 @@ replaces the whole week; the server numbers the slots by opening time. Invalid w
 
 Comparisons use local wall-clock minutes from the injected `TimeProvider`: a slot accepts orders when
 `opensMinute <= now < closesMinute`. `nextOpensAt` is the next slot start within seven days, converted
-to UTC. A start that falls in the hour skipped by a spring DST change moves to the jump; a time that
-occurs twice in autumn takes its first occurrence. Calendar rules live in `Online/OnlineSchedule.cs`
+to UTC. A spring jump moves the opening to the first real minute still in the slot, skipping a slot
+that disappears entirely. During an autumn overlap, the next opening and the end of a current-slot
+pause use the next applicable occurrence in real time, including a reopening when clocks go back. Calendar rules live in `Online/OnlineSchedule.cs`
 and are unit-tested with Europe/Rome DST dates.
 
 ## Scheduled pickup

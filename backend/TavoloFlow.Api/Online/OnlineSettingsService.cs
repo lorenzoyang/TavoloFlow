@@ -288,7 +288,7 @@ public sealed class OnlineSettingsService(
         DateTime pausedUntil;
         if (until == "SLOT")
             pausedUntil = OnlineSchedule.Current(hours, local) is { } slot
-                ? OnlineSchedule.SlotEndUtc(slot, local, zone)
+                ? OnlineSchedule.SlotEndUtc(slot, now, zone)
                 : throw OnlineErrors.Closed();
         else
             pausedUntil = OnlineSchedule.EndOfDayUtc(local, zone);
@@ -360,7 +360,7 @@ public sealed class OnlineSettingsService(
             OnlineAvailability.IsPaused(restaurant, now) ? restaurant.OnlinePausedUntil : null,
             availability.Status,
             availability.NextOpensAt,
-            current is { } slot ? OnlineSchedule.SlotEndUtc(slot, local, zone) : null,
+            current is { } slot ? OnlineSchedule.SlotEndUtc(slot, now, zone) : null,
             restaurant.DeliveryEnabled,
             restaurant.DeliveryNoteZh,
             restaurant.DeliveryNoteIt,
