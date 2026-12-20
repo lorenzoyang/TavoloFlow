@@ -346,7 +346,7 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
             ct,
             $"capture:{requestId:D}"
         );
-        return Intent(reply, "capture", restaurantId);
+        return Intent(reply, paymentIntentId, "capture", restaurantId);
     }
 
     // The payment intent now, with its latest charge's refunded total: the settlement decides from it
@@ -365,10 +365,7 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
             null,
             ct
         );
-        var intent = Intent(reply, "payment intent read", restaurantId);
-        if (intent.Id != paymentIntentId)
-            throw Fail(reply, "payment intent read", restaurantId);
-        return intent;
+        return Intent(reply, paymentIntentId, "payment intent read", restaurantId);
     }
 
     // Releases a hold that was never captured. Releasing costs nothing, unlike a refund.
@@ -388,7 +385,7 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
             ct,
             $"cancel:{requestId:D}"
         );
-        return Intent(reply, "hold release", restaurantId);
+        return Intent(reply, paymentIntentId, "hold release", restaurantId);
     }
 
     // Refunds part of a captured payment. The idempotency key names the amount, because Stripe refuses a
@@ -423,15 +420,20 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
         return status is "pending" or "succeeded";
     }
 
-    private StripePaymentState Intent(Reply reply, string operation, Guid restaurantId)
+    private StripePaymentState Intent(
+        Reply reply,
+        string paymentIntentId,
+        string operation,
+        Guid restaurantId
+    )
     {
         if (
             Succeeded(reply)
-            && Text(reply.Body, "id") is { } id
+            && Text(reply.Body, "id") == paymentIntentId
             && Text(reply.Body, "status") is { } status
         )
             return new(
-                id,
+                paymentIntentId,
                 status,
                 Number(reply.Body, "amount"),
                 Number(reply.Body, "amount_received"),

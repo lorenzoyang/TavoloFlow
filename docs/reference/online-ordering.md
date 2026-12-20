@@ -536,6 +536,8 @@ and an accepted request is left alone. Then:
 therefore never refunds twice, and what the owner already refunded by hand in Stripe's dashboard
 counts. If the expanded charge or its refund total is unavailable, settlement waits for a new
 read before issuing any refund. An unknown checkout status also leaves the payment unsettled.
+Stripe must return the requested Checkout session ID on reads and the requested payment intent
+ID on reads, captures and hold releases before the application can confirm the result.
 
 Any other state or failure leaves the row for the next round and logs one warning with the
 operation, the restaurant and the outcome. A refund must match the intent and amount and have

@@ -160,11 +160,7 @@ public sealed class OnlinePayments(
         {
             return false;
         }
-        if (
-            state.Id == paymentIntentId
-            && state.Status == StripeClient.CapturedStatus
-            && state.AmountReceived == amountCents
-        )
+        if (state.Status == StripeClient.CapturedStatus && state.AmountReceived == amountCents)
             return true;
         logger.LogWarning(
             "Stripe capture for restaurant {RestaurantId} did not confirm the whole hold.",
