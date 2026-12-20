@@ -547,6 +547,7 @@ PostgreSQL 和 Caddy 的镜像不在发布包里：第一次启动时由 Docker 
 开发时，修改模型后用 `dotnet ef migrations add` 创建迁移，再用 `dotnet ef database update` 应用到本地数据库。生产环境不能这样做：服务器上既没有 SDK，也没有源代码。
 
 - **`efbundle`。** 构建时，[`Dockerfile.api`](../../deploy/Dockerfile.api) 执行 `dotnet ef migrations bundle`，把所有迁移打包成一个独立的程序 `efbundle`，放进 API 镜像里。它做的事情和 `database update` 一样，但不需要 SDK。安装程序在一个一次性容器里运行它：`compose run --rm --entrypoint /app/efbundle api`。
+- **首次安装。** 空数据库也请用安装脚本。`dotnet ef migrations script 0` 导出的 SQL 文件里，旧迁移 `MonthlyRestaurantSubscriptions` 有两条语句缺少结束符，PostgreSQL 执行到这里会报错。安装脚本用 `efbundle` 分别执行这两条语句。
 - **可以重复执行。** EF Core 把已经执行的迁移记录在 `__EFMigrationsHistory` 表里：每次发布时 `efbundle` 都会运行，但只执行新的迁移。
 - **从不在 API 启动时执行。** 容器重启的原因有很多（崩溃、VPS 重启）：如果启动时执行迁移，数据库可能在任何时候发生变化。现在的做法是，数据库只在发布时、并且在备份之后才会变化；如果某个迁移失败，脚本会停下来，而不是留下一个不断崩溃的 API。
 - **只能向前。** 生产环境不撤销迁移（比如用 `dotnet ef database update 0`，它会删除表和数据）：如果有问题，就写一个新的迁移来修正。这也限制了回滚（见第 2 部分）。
