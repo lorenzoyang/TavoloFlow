@@ -95,6 +95,10 @@ browser = Browser()
 for path in ["/", "/staff", "/staff/kitchen", "/platform/login", "/q/smoke-qr", "/r/smoke-link", "/r/smoke-link/privacy", "/o/smoke-token"]:
     headers, body = browser.request("GET", path)
     assert "text/html" in headers["content-type"] and "no-store" in headers["cache-control"]
+    assert "frame-ancestors 'none'" in headers["content-security-policy"]
+    assert headers["x-frame-options"] == "DENY"
+    assert headers["referrer-policy"] == "strict-origin"
+    assert headers["x-content-type-options"] == "nosniff"
     assert b'rel="manifest"' not in body
 for path in ["/assets/not-found.js", "/missing.png", "/staff/not-found.js", "/health/ready"]:
     _, body = browser.request("GET", path, status=404)
@@ -155,7 +159,7 @@ if phase == "create":
     item = browser.write("POST", "/api/owner/menu/items", {
         "categoryId": category["id"], "itemCode": None, "nameZh": "冒烟菜品", "nameIt": None, "nameEn": None,
         "descriptionZh": None, "descriptionIt": None, "descriptionEn": None, "priceCents": 100,
-        "allergenCodes": [], "allergenReviewed": True, "optionGroupIds": []
+        "salePriceCents": None, "allergenCodes": [], "allergenReviewed": True, "optionGroupIds": []
     }, status=201)
     image_id = browser.write("PUT", f"/api/owner/menu/items/{item['id']}/image", PHOTO)["imageId"]
     # Caddy's menu-image route must not add the no-store that every other /api response gets.

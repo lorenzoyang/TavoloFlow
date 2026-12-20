@@ -12,6 +12,14 @@
 {$DOMAIN} {
 	encode zstd gzip
 
+	# Business pages open directly. Keep QR and order-status paths out of referrers.
+	header {
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin
+	}
+	header ?X-Content-Type-Options nosniff
+
 	# Dish photos: every upload gets a new URL, so the API marks them immutable. This handle must stay
 	# before @api, which would otherwise add no-store to them.
 	handle /api/public/menu-images/* {

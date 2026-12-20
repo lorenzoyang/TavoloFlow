@@ -5,6 +5,14 @@
 :80 {
 	encode zstd gzip
 
+	# Business pages open directly. Keep QR and order-status paths out of referrers.
+	header {
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin
+	}
+	header ?X-Content-Type-Options nosniff
+
 	handle /api/public/menu-images/* {
 		reverse_proxy api:8080
 	}

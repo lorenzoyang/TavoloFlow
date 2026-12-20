@@ -20,6 +20,10 @@ Store and platform principals are checked against active state and credential ve
 Guest operations validate the bound visit against current business state. Platform identity does not
 grant store permissions.
 
+The production and demo proxies serve the application as a top-level page. Their response headers
+deny framing and MIME sniffing, prevent document base changes and embedded objects, and limit
+referrers to the origin so QR and order-status paths stay out of request headers.
+
 Every controller write, including login, needs `X-CSRF-TOKEN`. Fetch a fresh token from that identity's
 CSRF endpoint before writing. Additional data binds even anonymous tokens to Store, Platform or Guest.
 The CSRF cookie is HttpOnly and SameSite=Strict. A token from another scope cannot authorize the write.
