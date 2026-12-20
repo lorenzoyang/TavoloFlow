@@ -32,6 +32,7 @@ import {
   requestTimes,
   restoresBaseDeliveryFee,
   sameDelivery,
+  sameDeliveryTier,
   tierAmountConflict,
   tierAmountLimit,
   copyDay,
@@ -284,6 +285,20 @@ const noDelivery = {
 };
 const noNotes = { zh: "", it: "", en: "" };
 const blankDraft = { tiers: [], notes: noNotes, enabled: false };
+
+test("a picked delivery band survives only an unchanged refresh, including its minimum", () => {
+  const picked = { maxMeters: 3000, feeCents: 250, minOrderCents: 500, freeDeliveryMinCents: 2000 };
+  assert.ok(sameDeliveryTier(picked, { ...picked }));
+  for (const edit of [
+    { minOrderCents: 1000 },
+    { minOrderCents: null },
+    { freeDeliveryMinCents: null },
+    { feeCents: 0 },
+    { maxMeters: 4000 },
+  ]) {
+    assert.equal(sameDeliveryTier(picked, { ...picked, ...edit }), false);
+  }
+});
 
 test("delivery settings trim notes, store blanks as null and reject notes over 500 characters", () => {
   const saved = { ...noDelivery, deliveryNoteIt: "Solo Prato centro" };

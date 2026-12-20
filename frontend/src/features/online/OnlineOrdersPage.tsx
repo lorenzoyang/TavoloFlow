@@ -48,6 +48,7 @@ import {
   rejectReasons,
   requestTimes,
   reservationCancelReasons,
+  sameDeliveryTier,
   showsCountdown,
   type DeliveryTier,
   type RejectReason,
@@ -103,15 +104,13 @@ function PendingCard({
     page.delivery?.originLat != null && page.delivery.originLng != null
       ? { lat: page.delivery.originLat, lng: page.delivery.originLng }
       : null;
-  const [picked, setPicked] = useState<DeliveryTier | null>(null);
+  const [picked, setPicked] = useState<DeliveryTier | "changed" | null>(null);
   // A fee quoted to the customer is kept as it is; acceptance sends none.
   const quoted = request.deliveryFeeCents;
-  const tier = tiers.find(
-    (t) =>
-      t.maxMeters === picked?.maxMeters &&
-      t.feeCents === picked.feeCents &&
-      t.freeDeliveryMinCents === picked.freeDeliveryMinCents,
-  );
+  const tier =
+    picked && picked !== "changed" ? tiers.find((t) => sameDeliveryTier(t, picked)) : null;
+  // Don't restore a stale choice if a later poll happens to bring back the original band.
+  if (picked && picked !== "changed" && !tier) setPicked("changed");
   const discount = request.coupon?.discountCents ?? 0;
   const due = request.itemsTotalCents - discount;
   const fee = quoted ?? (tier ? deliveryFeeForTier(tier, due) : null);
@@ -283,6 +282,9 @@ function PendingCard({
                   );
                 })}
               </RadioGroup>
+            )}
+            {picked === "changed" && (
+              <Notice tone="warning">{errorTranslations[language].DELIVERY_FEE_CHANGED}</Notice>
             )}
             {amountTooLarge && (
               <Notice tone="error">{errorTranslations[language].DELIVERY_TOTAL_TOO_LARGE}</Notice>

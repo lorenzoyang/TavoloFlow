@@ -392,19 +392,20 @@ export function deliveryInput(
   };
 }
 
+// A change to either threshold affects the staff decision, even if the current fee is unchanged.
+export const sameDeliveryTier = (a: DeliveryTier, b: DeliveryTier) =>
+  a.maxMeters === b.maxMeters &&
+  a.feeCents === b.feeCents &&
+  (a.minOrderCents ?? null) === (b.minOrderCents ?? null) &&
+  (a.freeDeliveryMinCents ?? null) === (b.freeDeliveryMinCents ?? null);
+
 export const sameDelivery = (input: DeliveryInput, settings: DeliverySettings) =>
   input.enabled === settings.deliveryEnabled &&
   input.noteZh === settings.deliveryNoteZh &&
   input.noteIt === settings.deliveryNoteIt &&
   input.noteEn === settings.deliveryNoteEn &&
   input.tiers.length === settings.deliveryTiers.length &&
-  input.tiers.every(
-    (tier, index) =>
-      tier.maxMeters === settings.deliveryTiers[index].maxMeters &&
-      tier.feeCents === settings.deliveryTiers[index].feeCents &&
-      tier.minOrderCents === (settings.deliveryTiers[index].minOrderCents ?? null) &&
-      tier.freeDeliveryMinCents === (settings.deliveryTiers[index].freeDeliveryMinCents ?? null),
-  );
+  input.tiers.every((tier, index) => sameDeliveryTier(tier, settings.deliveryTiers[index]));
 
 // Coupons: a code customers type, a whole percentage off the dishes and an optional last local day. The
 // server's rules (OnlineCoupons): 3-20 letters or digits, stored uppercase; 1-50 percent.
