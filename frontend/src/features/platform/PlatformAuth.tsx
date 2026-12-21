@@ -38,7 +38,7 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
   useDocumentLanguage(language);
   return (
     <PushProvider key={identity?.userId ?? "anonymous"} account={identity} scope="/platform">
-      <div className="min-h-dvh">
+      <div data-shell="" className="min-h-dvh">
         <header className="border-b bg-card pt-safe">
           {/* Phones: the brand on its own row, then the language switch and the account menu at the
             right; one row from sm. */}

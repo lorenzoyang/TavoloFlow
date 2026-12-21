@@ -80,12 +80,16 @@ at once. The write sends the target value (`{ enabled }`), so a state changed me
 is never flipped the wrong way. While paused, the switch card takes the warning colours and says in bold
 that QR ordering is paused and staff take the orders.
 
-Each Floor tile puts the table label alone on its first line, cut with an ellipsis when it does not fit
-(the full label is in the tile's accessible name and tooltip, and in the opening confirmation and
-detail titles). An open table shows its opening time, then the amount with the count of dishes still in
-the kitchen beside it; a free table shows "Free" with the plus sign. A just-opened table's detail offers
-"Close empty table" as an outlined button below the empty bill, so taking the order stays the one
-primary action.
+The Floor header shows when the page last read the server (`SyncStatus`) and, above the tiles, the
+number of tables in use, free tables and dishes waiting in the kitchen. An open table is a white card
+and a free table only an outline, so the tables in use stand out. Each tile puts the table label alone
+on its first line, cut with an ellipsis when it does not fit (the full label is in the tile's accessible
+name and tooltip, and in the opening confirmation and detail titles). An open table shows the count of
+dishes still in the kitchen under its label, then the amount and its opening time; a free table shows
+"Free" with the plus sign. With join codes on, the detail of an open table offers "Show join code",
+which opens the code in large type, ready to read out. A just-opened table's detail offers "Close
+empty table" as an outlined button below the empty bill, so taking the order stays the one primary
+action.
 
 Joining returns no code. Guest cookies are HttpOnly, Path `/api/public`, fixed 12-hour session tickets
 without sliding renewal. Identity selection, CSRF scope and production cookie policy are shared with
@@ -136,7 +140,11 @@ Client request IDs, tickets, codes and serving timestamps are not returned in th
 The staff endpoints are available to OWNER and STAFF through the Floor's **Take order** action.
 They resolve the tenant from the authenticated store account and the table from its original ACTIVE
 dine-in visit. Staff use the same menu, dish sheet (without the photo and description), cart limits
-and review as guests. Ordering requires an active restaurant service, enabled dine-in and an enabled
+and review as guests. A search box above the categories finds dishes across the whole menu while
+staff type: every typed word must appear in the dish code or its name in any language, ignoring case
+and accents, and an exact code comes first (`searchDishes` in `features/dining/dish-search.ts`). It has
+a clear button that returns to the categories and a message when nothing matches; Enter only closes
+the keyboard. Ordering requires an active restaurant service, enabled dine-in and an enabled
 table. The QR ordering switch only gates the guest entry point. The kitchen and the guest's table
 order list include both kinds of orders. `orders.is_staff_placed` records which path created the
 order for bill detail display.

@@ -11,7 +11,7 @@ const offlinePage = `<!doctype html>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#FBF8F3" />
+    <meta name="theme-color" content="#F5F3F1" />
     <title>Qiao TavoloFlow</title>
     <style>
       body {
@@ -22,8 +22,8 @@ const offlinePage = `<!doctype html>
         margin: 0;
         padding: max(1.5rem, env(safe-area-inset-top)) 1rem
           max(1.5rem, env(safe-area-inset-bottom));
-        background: #fbf8f3;
-        color: #2b211c;
+        background: #f5f3f1;
+        color: #1f1b18;
         font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC",
           "Noto Sans CJK SC", system-ui, sans-serif;
         text-align: center;
@@ -37,7 +37,7 @@ const offlinePage = `<!doctype html>
       }
       p {
         margin: 0 0 1.5rem;
-        color: #6f625a;
+        color: #615b56;
         line-height: 1.6;
       }
       button {

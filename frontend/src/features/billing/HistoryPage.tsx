@@ -1,18 +1,19 @@
 import { useMemo } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { History, RefreshCw } from "lucide-react";
+import { History } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
 import { MasterDetail } from "@/components/master-detail";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { RefreshButton } from "@/components/refresh-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import type { CurrentAccount } from "@/features/accounts/api";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { formatDateMinute, formatMoney } from "@/lib/format";
 import { errorMessage } from "@/lib/api";
 import { sessionTitle } from "@/lib/session-label";
 import { staffMessages } from "@/lib/staff-messages";
@@ -62,20 +63,16 @@ function HistoryContent({ account, search, navigate }: Props & { account: Curren
         description={m.historyDescription}
         back={{ to: "/staff", label: c.home }}
         actions={
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={m.refreshHistory}
-            disabled={query.isFetching}
+          <RefreshButton
+            label={m.refreshHistory}
+            fetching={query.isFetching}
             onClick={() => void query.refetch()}
-          >
-            <RefreshCw className={cn(query.isFetching && "animate-spin")} />
-          </Button>
+          />
         }
       />
       <form
         key={JSON.stringify(filters) + (head?.fromDate ?? "") + (head?.toDate ?? "")}
-        className="mb-5 grid grid-cols-2 gap-3 rounded-2xl border bg-card p-4 shadow-xs lg:grid-cols-4"
+        className="surface mb-5 grid grid-cols-2 gap-3 p-4 lg:grid-cols-4"
         onSubmit={(event) => {
           event.preventDefault();
           const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -153,13 +150,7 @@ function HistoryContent({ account, search, navigate }: Props & { account: Curren
         {query.isPending && <LoadingState label={m.loadingHistory} />}
         {head && (
           <p className="mb-3 text-sm text-muted-foreground">
-            {m.historySummary(
-              head.fromDate,
-              head.toDate,
-              head.timeZone,
-              head.totalCount,
-              rows.length,
-            )}
+            {m.historySummary(head.fromDate, head.toDate, head.totalCount)}
           </p>
         )}
         {head && rows.length === 0 && <EmptyState icon={History} title={m.noHistory} />}
@@ -178,7 +169,7 @@ function HistoryContent({ account, search, navigate }: Props & { account: Curren
                 })
               }
               className={cn(
-                "flex w-full items-center gap-3 rounded-2xl border bg-card p-4 text-left shadow-xs transition-colors outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50",
+                "surface flex w-full items-center gap-3 p-4 text-left transition-colors outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50",
                 row.sessionId === search.sessionId && "ring-2 ring-primary",
               )}
             >
@@ -196,10 +187,10 @@ function HistoryContent({ account, search, navigate }: Props & { account: Curren
                   )}
                 </span>
                 <span className="block text-sm text-muted-foreground">
-                  {m.closedAt(formatDateTime(row.closedAt!, language, head?.timeZone))}
+                  {m.closedAt(formatDateMinute(row.closedAt!, language, head?.timeZone))}
                 </span>
               </span>
-              <span className="shrink-0 text-lg font-semibold tabular-nums">
+              <span className="shrink-0 text-lg font-bold tabular-nums">
                 {formatMoney(row.totalAmountCents, language)}
               </span>
             </button>

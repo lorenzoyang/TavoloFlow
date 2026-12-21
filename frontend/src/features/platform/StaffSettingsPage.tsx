@@ -1,17 +1,16 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { RefreshButton } from "@/components/refresh-button";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import type { CurrentAccount } from "@/features/accounts/api";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/api";
 import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
-import { cn } from "@/lib/utils";
 import { readStaffAccount, resetStaffPassword } from "./api";
 import { managementMessages } from "./management-messages";
 import { AccountActions, TemporaryPasswords } from "./ManagementViews";
@@ -54,14 +53,11 @@ function StaffSettings({ owner }: { owner: CurrentAccount }) {
         description={m.staffDescription(owner.restaurantName)}
         back={{ to: "/staff", label: c.home }}
         actions={
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={m.refreshStaff}
+          <RefreshButton
+            label={m.refreshStaff}
+            fetching={query.isFetching}
             onClick={() => void query.refetch()}
-          >
-            <RefreshCw className={cn(query.isFetching && "animate-spin")} />
-          </Button>
+          />
         }
       />
       <div className="space-y-4">

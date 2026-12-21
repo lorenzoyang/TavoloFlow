@@ -15,9 +15,16 @@ const variants = cva(
           "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_6%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:
           "hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground",
+        // Soft basil: marks work done, many times in a row, beside the main actions.
+        success:
+          "bg-success-soft text-success-soft-foreground hover:bg-[color-mix(in_oklch,var(--success-soft),var(--success)_12%)]",
+        // Soft brand colour: one of several equal choices that act at once, such as accept times.
+        soft: "bg-accent font-semibold text-accent-foreground hover:bg-[color-mix(in_oklch,var(--accent),var(--primary)_12%)]",
         // Solid: reserved for the final confirmation of a destructive write.
         destructive:
           "bg-destructive text-white hover:bg-destructive/90 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
+        // Controls on the restaurant's themed banner.
+        banner: "bg-banner-chip text-banner-text",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {

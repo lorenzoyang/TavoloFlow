@@ -181,9 +181,7 @@ export function PlatformSubscription({
       <form
         key={`${editor.kind}:${editor.period?.id ?? "new"}:${editor.summary.version}`}
         onSubmit={submitEditor}
-        className={
-          inside ? "space-y-4 border-t pt-4" : "space-y-4 rounded-xl border bg-background p-4"
-        }
+        className={inside ? "space-y-4 border-t pt-4" : "space-y-4 rounded-xl bg-muted p-4"}
       >
         <h3 className="font-semibold">{editorTitle}</h3>
         <fieldset disabled={actions.busy || confirming} className="grid gap-4 sm:grid-cols-2">

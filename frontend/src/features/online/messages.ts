@@ -675,7 +675,6 @@ export const onlineMessages: Record<Language, typeof zh> = {
 // The online orders page and the pending banner on every staff page.
 const ordersZh = {
   title: "线上订单",
-  description: "新订单请在卡片上写的时间前处理。预约单到备餐时间才进入厨房。",
   refresh: "刷新线上订单",
   readError: "线上订单暂时无法更新，请检查网络后刷新。",
   stale: "列表正在同步或已过期，暂时不能接单或拒单。",
@@ -770,8 +769,6 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
   zh: ordersZh,
   it: {
     title: "Ordini online",
-    description:
-      "Rispondi ai nuovi ordini entro l’orario scritto sulla scheda. I ritiri programmati arrivano in cucina quando è ora di prepararli.",
     refresh: "Aggiorna ordini online",
     readError: "Impossibile aggiornare gli ordini online: controlla la connessione e aggiorna.",
     stale: "Elenco in aggiornamento o non recente: per ora non puoi accettare né rifiutare.",
@@ -863,8 +860,6 @@ export const onlineOrdersMessages: Record<Language, typeof ordersZh> = {
   },
   en: {
     title: "Online orders",
-    description:
-      "Respond to new orders by the time shown on each card. Scheduled pickups enter the kitchen when preparation is due.",
     refresh: "Refresh online orders",
     readError: "Can’t update online orders: check the connection and refresh.",
     stale: "The list is syncing or out of date: accepting and rejecting wait for it.",

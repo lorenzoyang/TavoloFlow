@@ -77,32 +77,55 @@ export function totalCents(lines: CartLine[]): number {
   return Number(total);
 }
 
+const MAX_LINES = 30;
+export const MAX_LINE_QUANTITY = 20;
+const MAX_PORTIONS = 100;
+const portionCount = (lines: readonly CartLine[]) => lines.reduce((n, l) => n + l.quantity, 0);
+
 export function validateCart<C extends CartDraft>(cart: C): C {
   if (
-    cart.lines.length > 30 ||
+    cart.lines.length > MAX_LINES ||
     cart.lines.some(
       (l) =>
-        !Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > 20 || l.remark.length > 200,
+        !Number.isInteger(l.quantity) ||
+        l.quantity < 1 ||
+        l.quantity > MAX_LINE_QUANTITY ||
+        l.remark.length > 200,
     ) ||
-    cart.lines.reduce((n, l) => n + l.quantity, 0) > 100
+    portionCount(cart.lines) > MAX_PORTIONS
   )
     throw new CartError("limits");
   totalCents(cart.lines);
   return cart;
 }
 
-const optionKey = (line: CartLine) => line.options.map((option) => option.id).join(",");
+type LineChoice = {
+  item: Pick<CartLine["item"], "id">;
+  options: readonly { id: string }[];
+  remark: string;
+};
+const optionKey = (line: LineChoice) => line.options.map((option) => option.id).join(",");
 
 // The same dish with the same options and note is one line.
+const sameLine = (a: LineChoice, b: LineChoice) =>
+  a.item.id === b.item.id && optionKey(a) === optionKey(b) && clean(a.remark) === clean(b.remark);
+
+// How many portions of this choice, in the menu's option order, the cart can still take: 0 when full.
+export function addableQuantity(
+  lines: readonly CartLine[],
+  item: LineChoice["item"],
+  options: LineChoice["options"],
+) {
+  const same = lines.find((line) => sameLine(line, { item, options, remark: "" }));
+  if (!same && lines.length >= MAX_LINES) return 0;
+  const line = MAX_LINE_QUANTITY - (same?.quantity ?? 0);
+  return Math.max(0, Math.min(line, MAX_PORTIONS - portionCount(lines)));
+}
+
 function merge(lines: CartLine[]) {
   const result: CartLine[] = [];
   for (const line of lines) {
-    const same = result.find(
-      (l) =>
-        l.item.id === line.item.id &&
-        optionKey(l) === optionKey(line) &&
-        clean(l.remark) === clean(line.remark),
-    );
+    const same = result.find((l) => sameLine(l, line));
     if (same) same.quantity += line.quantity;
     else result.push({ ...line });
   }
@@ -115,6 +138,7 @@ export function addItem<C extends CartDraft>(
   item: MenuItem,
   groups: readonly OptionGroup[] = [],
   optionIds: readonly string[] = [],
+  quantity = 1,
 ): C {
   if (cart.pending) return cart;
   if (!item.isAvailable || !item.allergenReviewed) throw new CartError("unavailable");
@@ -122,7 +146,7 @@ export function addItem<C extends CartDraft>(
   const options = chosenOptions(item, groups, optionIds);
   return validateCart({
     ...cart,
-    lines: merge([...cart.lines, { item, options, quantity: 1, remark: "" }]),
+    lines: merge([...cart.lines, { item, options, quantity, remark: "" }]),
   });
 }
 export function editLine<C extends CartDraft>(

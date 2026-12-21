@@ -5,6 +5,13 @@ import { SessionName } from "@/components/session-name";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { LineRemark, QueueCard, QueueGrid, WaitTime } from "@/components/queue-card";
+import {
+  QueueDeviceNotices,
+  QueueScreenActions,
+  QueueStaleNotice,
+} from "@/components/queue-screen";
+import { SyncStatus } from "@/components/sync-status";
 import { Button } from "@/components/ui/button";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import type { CurrentAccount } from "@/features/accounts/api";
@@ -16,66 +23,56 @@ import { sessionTitle } from "@/lib/session-label";
 import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { useWakeLock } from "@/lib/useWakeLock";
-import { cn } from "@/lib/utils";
 import { passMessages } from "./messages";
 import { passWaitLevel, type PassTable } from "./state";
 import { usePass } from "./usePass";
-import { QueueDeviceNotices, QueueScreenActions, QueueSyncStatus } from "@/components/queue-screen";
-
-const waitStyles = {
-  normal: "bg-secondary text-secondary-foreground",
-  late: "bg-warning text-warning-foreground",
-};
 
 type Model = ReturnType<typeof usePass>;
 
 const waitedMinutes = (readyAt: string, now: number) =>
   Math.max(0, Math.floor((now - Date.parse(readyAt)) / 60_000));
 
-function WaitBadge({ minutes }: { minutes: number }) {
+function DishWait({ item, model }: { item: PassTable["items"][number]; model: Model }) {
   const m = passMessages[useStaffLanguage()];
+  const minutes = waitedMinutes(item.readyAt, model.view.now);
   return (
-    <span
-      className={cn(
-        "shrink-0 rounded-full px-2.5 py-0.5 text-sm font-medium tabular-nums",
-        waitStyles[passWaitLevel(minutes)],
-      )}
-    >
+    <WaitTime level={passWaitLevel(minutes)}>
       {minutes === 0 ? m.justReady : m.waited(minutes)}
-    </span>
+    </WaitTime>
   );
 }
+
+// Dishes arrive in ready order, so the first has waited longest and colours the card's header.
+const cardLevel = (table: PassTable, model: Model) =>
+  passWaitLevel(waitedMinutes(table.items[0].readyAt, model.view.now));
 
 // A dish's name, options and remark, as the counter checks it before it leaves; aside sits beside
 // the name.
 function DishLines({ item, aside }: { item: PassTable["items"][number]; aside?: ReactNode }) {
   const language = useStaffLanguage();
-  const c = staffMessages[language];
   const name = displayName(item, item.defaultLanguage, language);
   return (
     <>
       <div className="flex items-start gap-3">
         <p
           lang={name.language}
-          className="min-w-0 flex-1 text-lg leading-7 font-medium wrap-break-word"
+          className="min-w-0 flex-1 text-lg leading-snug font-bold wrap-break-word"
         >
           {item.itemCode && (
-            <span className="mr-2 text-sm text-muted-foreground">{item.itemCode}</span>
+            <span className="mr-2 text-sm font-semibold text-muted-foreground">
+              {item.itemCode}
+            </span>
           )}
           {name.text} ×{item.quantity}
         </p>
         {aside}
       </div>
       {item.options.length > 0 && (
-        <p className="font-medium wrap-break-word">
+        <p className="text-base leading-snug font-medium wrap-break-word">
           {optionSummary(item.options, item.defaultLanguage, language)}
         </p>
       )}
-      {item.remark && (
-        <p className="rounded-lg bg-secondary px-2.5 py-1.5 text-sm whitespace-pre-wrap wrap-break-word">
-          {c.remark(item.remark)}
-        </p>
-      )}
+      {item.remark && <LineRemark>{item.remark}</LineRemark>}
     </>
   );
 }
@@ -85,26 +82,28 @@ function TableCard({ table, model }: { table: PassTable; model: Model }) {
   const language = useStaffLanguage();
   const m = passMessages[language];
   return (
-    <article className="flex min-w-0 flex-col gap-2 rounded-2xl border bg-card p-4 shadow-xs">
-      <header className="flex items-baseline justify-between gap-3">
-        <h3 className="min-w-0 text-3xl font-bold">
-          <SessionName session={table} />
-        </h3>
-        <span className="shrink-0 text-sm text-muted-foreground">
-          {m.toServe(table.items.length)}
-        </span>
-      </header>
-      <ul className="divide-y border-t">
+    <QueueCard
+      level={cardLevel(table, model)}
+      header={
+        <div className="flex items-baseline justify-between gap-3">
+          <h3 className="min-w-0 text-3xl leading-tight font-bold">
+            <SessionName session={table} />
+          </h3>
+          <span className="shrink-0 text-sm font-medium text-muted-foreground">
+            {m.toServe(table.items.length)}
+          </span>
+        </div>
+      }
+    >
+      <ul className="divide-y">
         {table.items.map((item) => {
           const name = displayName(item, item.defaultLanguage, language);
           return (
-            <li key={item.id} className="space-y-2 py-3">
-              <DishLines
-                item={item}
-                aside={<WaitBadge minutes={waitedMinutes(item.readyAt, model.view.now)} />}
-              />
+            <li key={item.id} className="space-y-2 px-4 py-3">
+              <DishLines item={item} aside={<DishWait item={item} model={model} />} />
               <Button
-                className="w-full"
+                variant="success"
+                className="w-full font-semibold"
                 disabled={!model.fresh || model.busy.includes(item.id)}
                 aria-label={m.servedLabel(sessionTitle(table, language), name.text)}
                 onClick={() => void model.serve(item)}
@@ -116,7 +115,7 @@ function TableCard({ table, model }: { table: PassTable; model: Model }) {
           );
         })}
       </ul>
-    </article>
+    </QueueCard>
   );
 }
 
@@ -127,33 +126,39 @@ function OnlineCard({ table, model }: { table: PassTable; model: Model }) {
   const m = passMessages[language];
   const action = m.handOver[table.channel === "DELIVERY" ? "DELIVERY" : "PICKUP"];
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4 shadow-xs">
-      <header className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 text-3xl font-bold">
-          <SessionName session={table} />
-        </h3>
-        {/* Dishes arrive in ready order, so the first has waited longest. */}
-        <WaitBadge minutes={waitedMinutes(table.items[0].readyAt, model.view.now)} />
-      </header>
-      <ul className="divide-y border-y">
+    <QueueCard
+      level={cardLevel(table, model)}
+      header={
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="min-w-0 text-3xl leading-tight font-bold">
+            <SessionName session={table} />
+          </h3>
+          <DishWait item={table.items[0]} model={model} />
+        </div>
+      }
+    >
+      <ul className="divide-y border-b">
         {table.items.map((item) => (
-          <li key={item.id} className="space-y-2 py-2.5">
+          <li key={item.id} className="space-y-2 px-4 py-3">
             <DishLines item={item} />
           </li>
         ))}
       </ul>
-      {table.cooking && <Notice tone="warning">{m.stillCooking}</Notice>}
-      <Button
-        size="lg"
-        className="w-full"
-        disabled={!model.fresh || table.cooking || model.busy.includes(table.sessionId)}
-        aria-label={m.handOverLabel(sessionTitle(table, language), action)}
-        onClick={() => void model.handOver(table)}
-      >
-        <Check />
-        {action}
-      </Button>
-    </article>
+      <div className="space-y-3 p-4">
+        {table.cooking && <Notice tone="warning">{m.stillCooking}</Notice>}
+        <Button
+          variant="success"
+          size="lg"
+          className="w-full font-semibold"
+          disabled={!model.fresh || table.cooking || model.busy.includes(table.sessionId)}
+          aria-label={m.handOverLabel(sessionTitle(table, language), action)}
+          onClick={() => void model.handOver(table)}
+        >
+          <Check />
+          {action}
+        </Button>
+      </div>
+    </QueueCard>
   );
 }
 
@@ -167,7 +172,6 @@ function PassContent({ account }: { account: CurrentAccount }) {
   const isTab = staffNavItems(account, language).some((item) => item.to === "/staff/pass");
   // Pass exists only with QR dine-in, so section titles matter once online ordering adds its orders.
   const both = account.services.online;
-  const description = both ? m.description.both : m.description.dineIn;
   const sections = [
     ["dineIn", model.sections.dineIn],
     ["online", model.sections.online],
@@ -176,7 +180,7 @@ function PassContent({ account }: { account: CurrentAccount }) {
     <div>
       <PageHeader
         title={m.title}
-        description={description}
+        status={<SyncStatus receivedAt={model.head?.receivedAt} stalled={model.stalled} />}
         back={isTab ? undefined : { to: "/staff", label: c.home }}
         actions={
           <QueueScreenActions
@@ -189,15 +193,15 @@ function PassContent({ account }: { account: CurrentAccount }) {
           />
         }
       />
-      <div className="mb-5 space-y-3">
-        <QueueSyncStatus
-          total={m.totalToServe(model.head?.totalCount ?? "—")}
-          receivedAt={model.head?.receivedAt}
-          stalled={model.stalled}
-          active={model.view.active}
-          pending={model.query.isPending}
-          messages={m}
-        />
+      <div className="mb-5 space-y-3 empty:hidden">
+        {model.stalled && (
+          <QueueStaleNotice
+            receivedAt={model.head?.receivedAt}
+            active={model.view.active}
+            pending={model.query.isPending}
+            messages={m}
+          />
+        )}
         {model.notice && <Notice>{model.notice}</Notice>}
         {(model.error || model.query.isError) && (
           <Notice tone="error">{model.error || m.readError}</Notice>
@@ -207,7 +211,14 @@ function PassContent({ account }: { account: CurrentAccount }) {
       <div className="space-y-6">
         {model.query.isPending && <LoadingState label={m.loading} />}
         {!model.query.isPending && !model.query.isError && model.items.length === 0 && (
-          <EmptyState icon={HandPlatter} title={m.empty} />
+          <EmptyState
+            icon={HandPlatter}
+            title={m.empty}
+            description={both ? m.description.both : m.description.dineIn}
+          />
+        )}
+        {!!model.head?.totalCount && (
+          <p className="text-sm text-muted-foreground">{m.totalToServe(model.head.totalCount)}</p>
         )}
         {sections.map(
           ([kind, tables]) =>
@@ -216,7 +227,7 @@ function PassContent({ account }: { account: CurrentAccount }) {
                 <h2 id={`pass-${kind}`} className={both ? "text-lg font-semibold" : "sr-only"}>
                   {m.sections[kind]}
                 </h2>
-                <div className="grid items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+                <QueueGrid>
                   {tables.map((table) =>
                     kind === "dineIn" ? (
                       <TableCard key={table.sessionId} table={table} model={model} />
@@ -224,7 +235,7 @@ function PassContent({ account }: { account: CurrentAccount }) {
                       <OnlineCard key={table.sessionId} table={table} model={model} />
                     ),
                   )}
-                </div>
+                </QueueGrid>
               </section>
             ),
         )}

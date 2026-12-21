@@ -41,7 +41,7 @@ function PrivacyContent({ slug, data }: { slug: string; data: OnlineMenu }) {
         {/* The gist first; the full notice below is what the law asks for. */}
         <section
           aria-labelledby="privacy-summary"
-          className="space-y-2 rounded-2xl border bg-secondary p-4"
+          className="space-y-2 rounded-2xl bg-secondary p-4"
         >
           <h3 id="privacy-summary" className="font-semibold">
             {m.privacySummaryTitle}

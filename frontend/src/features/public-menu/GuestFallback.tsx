@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { BrandMark } from "@/components/brand";
+import { LanguageToggle } from "@/components/language-toggle";
 import { PRODUCT_NAME } from "@/lib/brand";
 import type { Language } from "@/lib/language";
-import { LanguageToggle } from "./PublicMenuViews";
+import { messages } from "./messages";
 import { useFallbackLanguage } from "./useGuestLanguage";
 
 // What a guest or customer page shows while it has no restaurant: an invalid link, an ended order or a
@@ -24,7 +25,7 @@ export function GuestFallback({
       <h1 className="sr-only">
         {PRODUCT_NAME} · {title(language)}
       </h1>
-      <LanguageToggle language={language} select={select} />
+      <LanguageToggle label={messages[language].languages} language={language} select={select} />
       {children(language)}
     </main>
   );

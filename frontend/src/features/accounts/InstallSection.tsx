@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { ChevronDown, Download } from "lucide-react";
+import { HomeSection } from "@/components/home-section";
 import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -23,10 +24,7 @@ export function InstallSection({ scope = "/staff" }: { scope?: AppScope }) {
   const steps = { apple: m.installIos, android: m.installAndroid, desktop: m.installDesktop };
   const device = installDevice(navigator.userAgent, navigator.maxTouchPoints);
   return (
-    <section aria-labelledby="home-install" className="space-y-3">
-      <h2 id="home-install" className="text-sm font-medium text-muted-foreground">
-        {m.installSection}
-      </h2>
+    <HomeSection title={m.installSection}>
       <Card>
         <CardContent className="space-y-4">
           <p className="text-sm leading-6">
@@ -76,6 +74,6 @@ export function InstallSection({ scope = "/staff" }: { scope?: AppScope }) {
           )}
         </CardContent>
       </Card>
-    </section>
+    </HomeSection>
   );
 }

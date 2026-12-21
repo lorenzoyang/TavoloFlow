@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useMatchRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { RefreshCw, X } from "lucide-react";
@@ -10,7 +10,6 @@ import type { Language } from "@/lib/language";
 import { useDocumentTheme } from "@/lib/useDocumentTheme";
 import { useHistorySheet } from "@/lib/useHistorySheet";
 import { useMediaQuery, WIDE_SCREEN } from "@/lib/useMediaQuery";
-import { cn } from "@/lib/utils";
 import { orderMessages } from "@/features/orders/messages";
 import { GuestFallback } from "@/features/public-menu/GuestFallback";
 import { messages as menuMessages } from "@/features/public-menu/messages";
@@ -74,7 +73,6 @@ function MenuContent({
   const router = useRouter();
   const navigate = useNavigate();
   const matchRoute = useMatchRoute();
-  const [categoryId, setCategoryId] = useState("");
   // The phone cart is a history step, so the back gesture closes it instead of leaving the menu.
   const cartSheet = useHistorySheet("cart");
   const m = onlineOrderMessages[language];
@@ -167,20 +165,9 @@ function MenuContent({
         <OnlineHeader
           name={data.restaurant.name}
           phone={phone}
-          delivery={data.restaurant.deliveryEnabled}
+          deliveryTiers={data.restaurant.deliveryEnabled ? data.restaurant.deliveryTiers : []}
           language={language}
           selectLanguage={selectLanguage}
-          action={
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label={m.retry}
-              disabled={refreshing}
-              onClick={refresh}
-            >
-              <RefreshCw className={cn(refreshing && "animate-spin")} />
-            </Button>
-          }
         />
         <div className="mx-auto max-w-6xl px-4 pb-36 lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-8 lg:pb-12">
           <main className="min-w-0 space-y-5 pt-5">
@@ -223,14 +210,8 @@ function MenuContent({
                 {m.stale}
               </Notice>
             )}
-            <MenuList
-              data={data}
-              language={language}
-              cart={cart}
-              categoryId={categoryId}
-              selectCategory={setCategoryId}
-            />
-            <footer className="space-y-1 border-t pt-5 text-xs leading-6 text-muted-foreground">
+            <MenuList data={data} language={language} cart={cart} />
+            <footer className="space-y-1 text-sm leading-6 text-muted-foreground">
               <p>{mm.allergyHint}</p>
               <p>
                 <Link to="/r/$slug/privacy" params={{ slug }} className="underline">
@@ -241,7 +222,7 @@ function MenuContent({
           </main>
           {wide && !inCheckout && (
             // The panel scrolls its own body between a fixed head and footer, and pads itself.
-            <aside className="sticky top-6 mt-5 flex max-h-[calc(100dvh-3rem)] flex-col overflow-hidden rounded-2xl border bg-card shadow-xs">
+            <aside className="surface sticky top-6 mt-5 flex max-h-[calc(100dvh-3rem)] flex-col overflow-hidden">
               {cartPanel}
             </aside>
           )}

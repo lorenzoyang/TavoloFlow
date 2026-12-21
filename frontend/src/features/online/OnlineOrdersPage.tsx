@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, RefreshCw, ShoppingBag } from "lucide-react";
+import { ChevronDown, ShoppingBag } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { RefreshButton } from "@/components/refresh-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -119,7 +120,7 @@ function PendingCard({
   // What was ordered comes right after who and how long, the contact being only a small icon: staff
   // decide from the dishes and the times, and call only when in doubt.
   return (
-    <article className="space-y-3 rounded-2xl border bg-card p-4 shadow-xs">
+    <article className="surface space-y-3 p-4">
       <header className="space-y-1">
         <div className="flex items-start justify-between gap-3">
           <h3 className="flex items-center gap-2 text-2xl font-bold">
@@ -191,7 +192,7 @@ function PendingCard({
                 </p>
               )}
               {line.remark && (
-                <p className="rounded-lg bg-warning/20 px-2.5 py-1.5 text-sm whitespace-pre-wrap wrap-break-word">
+                <p className="rounded-lg bg-warning-soft px-2.5 py-1.5 text-sm whitespace-pre-wrap wrap-break-word">
                   {c.remark(line.remark)}
                 </p>
               )}
@@ -355,6 +356,7 @@ function PendingCard({
             return (
               <Button
                 key={minutes}
+                variant="soft"
                 size="lg"
                 disabled={
                   disabled || !minutesFit(minutes) || amountTooLarge || (delivery && fee === null)
@@ -402,7 +404,7 @@ function ActiveCard({
   const progress = activeProgress(order);
   const pickup = pickupMessages[language];
   return (
-    <article className="min-w-0 space-y-2 rounded-2xl border bg-card p-4 shadow-xs">
+    <article className="surface min-w-0 space-y-2 p-4">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-xl font-bold">
@@ -601,17 +603,13 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title={m.title}
-        description={m.description}
         actions={
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={m.refresh}
-            disabled={!model.view.active || fetching}
+          <RefreshButton
+            label={m.refresh}
+            fetching={fetching}
+            disabled={!model.view.active}
             onClick={model.refresh}
-          >
-            <RefreshCw className={cn(fetching && "animate-spin")} />
-          </Button>
+          />
         }
       />
       <div className="space-y-3">

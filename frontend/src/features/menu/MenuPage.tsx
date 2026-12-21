@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownUp, Pencil, Plus, RefreshCw, Trash2, Utensils } from "lucide-react";
+import { ArrowDownUp, Pencil, Plus, Trash2, Utensils } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { FilterChips } from "@/components/filter-chips";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { RefreshButton } from "@/components/refresh-button";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
@@ -16,7 +17,6 @@ import { staffNavItems } from "@/features/accounts/navigation";
 import { ApiError, errorMessage } from "@/lib/api";
 import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
-import { cn } from "@/lib/utils";
 import {
   deleteItemImage,
   deleteMenuEntry,
@@ -174,18 +174,15 @@ function MenuContent({ account }: { account: CurrentAccount }) {
         description={owner ? m.ownerHint : m.staffHint}
         back={isTab ? undefined : { to: "/staff", label: staffMessages[language].home }}
         actions={
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={m.refresh}
-            disabled={query.isFetching || busy}
+          <RefreshButton
+            label={m.refresh}
+            fetching={query.isFetching}
+            disabled={busy}
             onClick={() => void query.refetch()}
-          >
-            <RefreshCw className={cn(query.isFetching && "animate-spin")} />
-          </Button>
+          />
         }
       />
-      <div className="mb-5 space-y-3">
+      <div className="mb-5 space-y-3 empty:hidden">
         {notice && inline === null && <Notice tone="success">{notice}</Notice>}
         {query.isError && <Notice tone="error">{m.readError}</Notice>}
       </div>

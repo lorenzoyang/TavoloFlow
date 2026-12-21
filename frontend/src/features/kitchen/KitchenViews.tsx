@@ -1,4 +1,5 @@
-import { Check, MoreHorizontal, Timer } from "lucide-react";
+import { Check, MoreHorizontal } from "lucide-react";
+import { LineRemark, QueueCard, WaitTime } from "@/components/queue-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,29 +31,8 @@ export type LineControls = {
   cancel: (order: KitchenOrder, line: OrderLine) => void;
 };
 
-const waitStyles = {
-  normal: "bg-secondary text-secondary-foreground",
-  late: "bg-warning text-warning-foreground",
-  overdue: "bg-destructive text-white",
-};
-
 const waitedMinutes = (now: number, order: KitchenOrder) =>
   Math.max(0, Math.floor((now - Date.parse(order.queuedAt ?? order.createdAt)) / 60_000));
-
-function WaitBadge({ minutes }: { minutes: number }) {
-  const m = kitchenMessages[useStaffLanguage()];
-  return (
-    <span
-      className={cn(
-        "flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold tabular-nums",
-        waitStyles[waitLevel(minutes)],
-      )}
-    >
-      <Timer aria-hidden="true" className="size-4" />
-      {m.waited(minutes)}
-    </span>
-  );
-}
 
 function LineActions({
   order,
@@ -69,7 +49,12 @@ function LineActions({
   const locked = controls.isLocked(order);
   return (
     <>
-      <Button className="flex-1" disabled={locked} onClick={() => controls.ready(order, line)}>
+      <Button
+        variant="success"
+        className="flex-1 font-semibold"
+        disabled={locked}
+        onClick={() => controls.ready(order, line)}
+      >
         <Check />
         {m.ready}
       </Button>
@@ -77,7 +62,7 @@ function LineActions({
         <DropdownMenuTrigger
           render={
             <Button
-              variant="outline"
+              variant="ghost"
               size="icon"
               disabled={locked}
               aria-label={m.moreActions(label)}
@@ -105,58 +90,56 @@ function LineActions({
 export function DishCard({ group, controls }: { group: DishGroup; controls: LineControls }) {
   const language = useStaffLanguage();
   const m = kitchenMessages[language];
-  const c = staffMessages[language];
   const first = group.lines[0];
   const name = displayName(first.line, first.order.defaultLanguage, language);
+  const minutes = waitedMinutes(controls.now, first.order);
+  const level = waitLevel(minutes);
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4 shadow-xs">
-      {/* The total keeps its own column, so a long name never pushes it onto a line of its own. */}
-      <header className="space-y-2">
-        <h2 className="flex items-start justify-between gap-3 text-2xl font-bold">
-          <span lang={name.language} className="min-w-0 wrap-break-word">
-            {first.line.itemCode && (
-              <span className="mr-2 text-base font-medium text-muted-foreground">
-                {first.line.itemCode}
-              </span>
-            )}
-            {name.text}
+    <QueueCard
+      level={level}
+      header={
+        // The total keeps its own column, so a long name never pushes it onto a line of its own.
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <h2 lang={name.language} className="text-xl leading-tight font-bold wrap-break-word">
+              {first.line.itemCode && (
+                <span className="mr-2 text-sm font-semibold text-muted-foreground">
+                  {first.line.itemCode}
+                </span>
+              )}
+              {name.text}
+            </h2>
+            <WaitTime level={level}>{m.waited(minutes)}</WaitTime>
+          </div>
+          <span className="shrink-0 text-3xl leading-none font-bold tabular-nums">
+            ×{group.quantity}
           </span>
-          <span className="shrink-0 tabular-nums">×{group.quantity}</span>
-        </h2>
-        <div className="flex">
-          <WaitBadge minutes={waitedMinutes(controls.now, first.order)} />
         </div>
-      </header>
-      <ul className="divide-y border-t">
+      }
+    >
+      <ul className="divide-y">
         {group.lines.map(({ order, line }) => (
-          <li key={line.id} className="space-y-2 py-2.5">
-            <div className="flex items-center gap-2">
+          <li key={line.id} className="space-y-2 px-4 py-3">
+            <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1">
-                <p className="text-lg leading-7 font-semibold wrap-break-word">
+                <p className="text-lg leading-snug font-bold wrap-break-word">
                   {sessionTitle(order, language)} ×{line.quantity}
                 </p>
-                <p
-                  className={cn(
-                    "text-sm text-muted-foreground",
-                    order.online && "flex gap-1 text-xs",
+                <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground tabular-nums">
+                  {/* The header already shows the longest wait, which is the first line's. */}
+                  {group.lines.length > 1 && (
+                    <span className="whitespace-nowrap">
+                      {m.waited(waitedMinutes(controls.now, order))}
+                    </span>
                   )}
-                >
-                  <span className={cn(order.online && "min-w-0 truncate")}>
-                    {m.waited(waitedMinutes(controls.now, order), !!order.online)}
-                  </span>
                   {order.online && !order.online.requestedPickupAt && (
-                    <span className="shrink-0 tabular-nums">
-                      · {m.estimated(formatTime(order.online.estimatedAt, language))}
+                    <span className="whitespace-nowrap">
+                      {m.estimated(formatTime(order.online.estimatedAt, language))}
                     </span>
                   )}
                 </p>
-                {line.options.length > 0 && (
-                  <p className="font-medium wrap-break-word">
-                    {optionSummary(line.options, order.defaultLanguage, language)}
-                  </p>
-                )}
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="-mr-2 flex shrink-0 gap-1">
                 <LineActions
                   order={order}
                   line={line}
@@ -166,19 +149,21 @@ export function DishCard({ group, controls }: { group: DishGroup; controls: Line
               </div>
             </div>
             {order.online?.requestedPickupAt && (
-              <p className="text-sm font-semibold tabular-nums">
+              <p className="text-base font-semibold tabular-nums">
                 {sessionDetail(order, language)?.time}
               </p>
             )}
-            {line.remark && (
-              <p className="rounded-lg bg-warning/20 px-2.5 py-1.5 font-medium whitespace-pre-wrap wrap-break-word">
-                {c.remark(line.remark)}
+            {/* Full width below the buttons, so a phone shows the choices on one or two lines. */}
+            {line.options.length > 0 && (
+              <p className="text-base leading-snug font-medium wrap-break-word">
+                {optionSummary(line.options, order.defaultLanguage, language)}
               </p>
             )}
+            {line.remark && <LineRemark>{line.remark}</LineRemark>}
           </li>
         ))}
       </ul>
-    </article>
+    </QueueCard>
   );
 }
 
@@ -190,39 +175,47 @@ export function OrderTicket({ order, controls }: { order: KitchenOrder; controls
   const c = staffMessages[language];
   const cancelled = order.items.every((i) => i.status === "CANCELLED");
   const waiting = order.items.filter((i) => i.status === "NEW").length;
+  const minutes = waitedMinutes(controls.now, order);
+  const level = order.status === "NEW" ? waitLevel(minutes) : "normal";
   return (
-    <article
-      className={cn(
-        "flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4 shadow-xs",
-        cancelled && "bg-muted/60",
-      )}
-    >
-      <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-2xl font-bold">
-            <SessionName session={order} />
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {m.orderedAt(formatTime(order.createdAt, language))}
+    <QueueCard
+      level={level}
+      className={cn(cancelled && "bg-muted/60")}
+      header={
+        <>
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="min-w-0 text-2xl leading-tight font-bold">
+              <SessionName session={order} />
+            </h2>
+            {order.status === "NEW" ? (
+              <WaitTime level={level}>{m.waited(minutes)}</WaitTime>
+            ) : (
+              <Badge variant={cancelled ? "outline" : "success"}>
+                {cancelled ? m.allCancelled : m.processed}
+              </Badge>
+            )}
+          </div>
+          <p className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-muted-foreground tabular-nums">
+            <span>{m.orderedAt(formatTime(order.createdAt, language))}</span>
+            {waiting > 0 && <span>{m.itemsWaiting(waiting, order.items.length)}</span>}
+            {order.status === "PROCESSED" && order.processedAt && (
+              <span>{m.processedAt(formatTime(order.processedAt, language))}</span>
+            )}
           </p>
-          <p className="mt-1 text-sm font-medium">{m.itemsWaiting(waiting, order.items.length)}</p>
-        </div>
-        {order.status === "NEW" ? (
-          <WaitBadge minutes={waitedMinutes(controls.now, order)} />
-        ) : (
-          <Badge variant={cancelled ? "outline" : "success"}>
-            {cancelled ? m.allCancelled : m.processed}
-          </Badge>
-        )}
-      </header>
-      <ul className="divide-y border-y">
+        </>
+      }
+    >
+      <ul className="divide-y">
         {order.items.map((line) => {
           const name = displayName(line, order.defaultLanguage, language);
           const compact = order.status === "NEW" && line.status !== "NEW";
           return (
             <li
               key={line.id}
-              className={cn("space-y-2 py-2.5", compact && "py-1.5 text-sm text-muted-foreground")}
+              className={cn(
+                "space-y-2 px-4 py-3",
+                compact && "space-y-0.5 py-2 text-sm text-muted-foreground",
+              )}
             >
               <div className="flex items-start gap-2">
                 {line.status === "READY" && (
@@ -232,12 +225,15 @@ export function OrderTicket({ order, controls }: { order: KitchenOrder; controls
                   lang={name.language}
                   className={cn(
                     "min-w-0 flex-1 font-medium wrap-break-word",
-                    !compact && "text-lg leading-7",
+                    !compact && "text-lg leading-snug",
+                    line.status === "NEW" && "font-bold",
                     line.status === "CANCELLED" && "text-muted-foreground line-through",
                   )}
                 >
                   {line.itemCode && (
-                    <span className="mr-2 text-sm text-muted-foreground">{line.itemCode}</span>
+                    <span className="mr-2 text-sm font-semibold text-muted-foreground">
+                      {line.itemCode}
+                    </span>
                   )}
                   {name.text} ×{line.quantity}
                 </p>
@@ -256,25 +252,25 @@ export function OrderTicket({ order, controls }: { order: KitchenOrder; controls
                 <p
                   className={cn(
                     "wrap-break-word",
-                    !compact && "font-medium",
+                    !compact && "text-base leading-snug font-medium",
                     line.status === "CANCELLED" && "text-muted-foreground line-through",
                   )}
                 >
                   {optionSummary(line.options, order.defaultLanguage, language)}
                 </p>
               )}
-              {!compact && line.remark && (
-                <p
-                  className={cn(
-                    "rounded-lg px-2.5 py-1.5 font-medium whitespace-pre-wrap wrap-break-word",
-                    line.status === "NEW" ? "bg-warning/20" : "bg-secondary",
-                  )}
-                >
-                  {c.remark(line.remark)}
-                </p>
-              )}
+              {line.remark &&
+                (line.status === "NEW" ? (
+                  <LineRemark>{line.remark}</LineRemark>
+                ) : (
+                  !compact && (
+                    <p className="text-sm whitespace-pre-wrap wrap-break-word text-muted-foreground">
+                      {c.remark(line.remark)}
+                    </p>
+                  )
+                ))}
               {line.status === "NEW" && (
-                <div className="flex gap-2">
+                <div className="-mr-2 flex gap-1">
                   <LineActions order={order} line={line} label={name.text} controls={controls} />
                 </div>
               )}
@@ -282,11 +278,6 @@ export function OrderTicket({ order, controls }: { order: KitchenOrder; controls
           );
         })}
       </ul>
-      {order.status === "PROCESSED" && order.processedAt && (
-        <p className="text-sm text-muted-foreground tabular-nums">
-          {m.processedAt(formatTime(order.processedAt, language))}
-        </p>
-      )}
-    </article>
+    </QueueCard>
   );
 }

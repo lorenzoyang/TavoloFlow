@@ -621,8 +621,8 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
       setMessage((current) => (current === "pickupSlotChanged" ? null : current));
     },
     // A dish with option groups comes from its dish sheet with the customer's choice.
-    add: (item: MenuItem, optionIds: string[] = []) =>
-      edit((c) => addItem(c, item, live.current.menu.optionGroups, optionIds)),
+    add: (item: MenuItem, optionIds: string[] = [], quantity = 1) =>
+      edit((c) => addItem(c, item, live.current.menu.optionGroups, optionIds, quantity)),
     line: (index: number, patch: Partial<Pick<CartLine, "quantity" | "remark">>) =>
       edit((c) => editLine(c, index, patch)),
     checkout,

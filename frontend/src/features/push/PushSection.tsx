@@ -1,4 +1,5 @@
 import { BellOff, BellRing } from "lucide-react";
+import { HomeSection } from "@/components/home-section";
 import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -29,10 +30,7 @@ export function PushSection({ platform = false }: { platform?: boolean }) {
               ? m.disable
               : m.enable;
   return (
-    <section aria-labelledby="home-push" className="space-y-3">
-      <h2 id="home-push" className="text-sm font-medium text-muted-foreground">
-        {m.section}
-      </h2>
+    <HomeSection title={m.section}>
       <Card>
         <CardContent className="space-y-4">
           <p className="text-sm leading-6">{copy.description}</p>
@@ -82,6 +80,6 @@ export function PushSection({ platform = false }: { platform?: boolean }) {
           <p className="text-xs leading-5 text-muted-foreground">{copy.note}</p>
         </CardContent>
       </Card>
-    </section>
+    </HomeSection>
   );
 }

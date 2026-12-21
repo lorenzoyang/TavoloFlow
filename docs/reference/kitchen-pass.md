@@ -45,6 +45,18 @@ carries its time ("Ready 10:24", "Cancelled 10:24"), and a processed card ends w
 A pending-action notice still names the order and line IDs, because it is the reference for checking the
 result in history.
 
+The kitchen and the pass share one screen layout (`components/queue-card.tsx`, `queue-screen.tsx`). The
+header keeps the title, when the page last read the server (`SyncStatus`, a dot and the time on phones),
+the device's sound and keep-screen-on switches (icons, named beside them on wide screens) and the
+reread; the kitchen's view tabs join that row from `lg` and take their own row below it on narrower
+screens, with the count of NEW orders on Orders. A short line under the tabs says what is left to do
+(dishes and portions, and how many of them this screen shows when categories are hidden). Cards fill as
+many columns as fit, one on phones. A card's header takes the colour of its longest wait: soft saffron
+from 10 minutes and soft tomato from 20 in the kitchen, soft saffron from five minutes at the pass. Dish
+names, options and remarks are large enough to read from a step away; a remark sits on the soft saffron
+colour, and the line's "Ready" (or "Served") button is soft basil, beside the menu that holds Cancel.
+The home page reads `pendingCount` alone (`limit=1`) for its kitchen tile, under its own query key.
+
 ### Category screens
 
 Each device can hide categories in the Dishes view. The dialog positively selects shown categories,
@@ -104,15 +116,15 @@ give `SESSION_CLOSED`. A cancelling bill version at its limit gives `BILL_LIMIT_
 ## Pass APIs and delivery
 
 The pass lists READY lines with null `servedAt` in ACTIVE visits, grouped by visit in the UI. Visits
-sort by their earliest waiting line, and lines by ready time/ID. Waits of at least five minutes receive
-a warning color without changing order. STAFF reach it from the tabs and OWNER from Home. Without QR
+sort by their earliest waiting line, and lines by ready time/ID. Waits of at least five minutes give the
+card's header the soft warning colour without changing order. STAFF reach it from the tabs and OWNER from Home. Without QR
 dine-in neither lists it and a saved link shows the "service not offered" page: in an online-only
 restaurant the handover is the checkout, so the bills page and the In progress list on Online orders
 show what waits to be collected.
 
 The page has two sections in that order: tables (dine-in) and pickup & delivery (online). Their headings
 show only while the restaurant also offers online ordering; otherwise the tables section keeps its
-heading for screen readers and the page description speaks of tables only. A table card keeps one "Served"
+heading for screen readers. The page explains itself only while it is empty. A table card keeps one "Served"
 button per dish, because dishes go to the table as they are ready. An online card lists its dishes without
 per-dish buttons and offers one button for the whole order, "Handed to customer" for pickup or "Handed
 to rider" for delivery. While the order still has a dish in the kitchen (`orderStatus` is `NEW`) the button

@@ -186,10 +186,7 @@ function NewRestaurant({
         </Notice>
       )}
       {!submitted && actions.message && <Notice className="mb-4">{actions.message}</Notice>}
-      <form
-        onSubmit={create}
-        className="rounded-2xl bg-card p-4 shadow-xs ring-1 ring-foreground/10 sm:p-5"
-      >
+      <form onSubmit={create} className="surface p-4 sm:p-5">
         <fieldset disabled={locked} className="space-y-5">
           <Group legend={m.basics}>
             <div className="space-y-2">

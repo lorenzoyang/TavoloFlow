@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Plus } from "lucide-react";
+import { ArrowLeft, Plus, Search, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DishPrice } from "@/components/dish-price";
 import { FilterChips } from "@/components/filter-chips";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { CurrentAccount } from "@/features/accounts/api";
 import { menuQuery } from "@/features/menu/api";
 import { DishSheet } from "@/features/orders/DishSheet";
@@ -18,6 +19,7 @@ import { displayName } from "@/lib/language";
 import { useHistorySheet } from "@/lib/useHistorySheet";
 import { useLiveActive } from "@/lib/useLiveView";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
+import { searchDishes } from "./dish-search";
 import { staffOrderMessages } from "./staff-order-messages";
 import { useStaffOrder } from "./useStaffOrder";
 
@@ -46,6 +48,8 @@ export function StaffOrderPanel({
   const query = useQuery(menuQuery(account));
   const menu = query.data;
   const [category, setCategory] = useState("");
+  const [search, setSearch] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const [optionItemId, setOptionItemId] = useState<string | null>(null);
   const panel = useRef<HTMLElement>(null);
   const options = useHistorySheet(
@@ -65,10 +69,13 @@ export function StaffOrderPanel({
     if (options.open && (!optionItem || closed || ended || cart.pending)) options.hide();
   });
   const defaultLanguage = menu?.defaultLanguage ?? language;
-  const currentCategory = menu?.categories.some((entry) => entry.id === category) ? category : "";
-  const dishes = menu?.items.filter(
-    (item) => !currentCategory || item.categoryId === currentCategory,
-  );
+  // A search covers the whole menu; choosing a category ends it.
+  const searching = search.trim() !== "";
+  const currentCategory =
+    !searching && menu?.categories.some((entry) => entry.id === category) ? category : "";
+  const dishes = searching
+    ? searchDishes(menu?.items ?? [], search)
+    : menu?.items.filter((item) => !currentCategory || item.categoryId === currentCategory);
   const subtotal = (lines: typeof cart.lines) => formatMoney(totalCents(lines), language);
 
   return (
@@ -112,6 +119,42 @@ export function StaffOrderPanel({
       )}
       {menu && !closed && !ended && !cart.pending && (
         <>
+          <div className="relative">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              ref={searchInput}
+              type="search"
+              aria-label={m.search}
+              placeholder={m.search}
+              autoComplete="off"
+              enterKeyHint="search"
+              className="px-10 [&::-webkit-search-cancel-button]:hidden"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                // The list already follows the typing: Enter only closes the keyboard.
+                if (event.key === "Enter" && !event.nativeEvent.isComposing)
+                  event.currentTarget.blur();
+              }}
+            />
+            {search && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="absolute top-0 right-0"
+                aria-label={m.clearSearch}
+                onClick={() => {
+                  setSearch("");
+                  searchInput.current?.focus();
+                }}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
           <FilterChips
             label={m.category}
             items={[
@@ -122,9 +165,12 @@ export function StaffOrderPanel({
               }),
             ]}
             value={currentCategory}
-            onChange={setCategory}
+            onChange={(value) => {
+              setSearch("");
+              setCategory(value);
+            }}
           />
-          <ul className="divide-y rounded-xl border px-3">
+          <ul className="divide-y border-y">
             {dishes?.map((item) => {
               const name = displayName(item, defaultLanguage, language);
               const unavailable = !item.isAvailable || !item.allergenReviewed;
@@ -170,7 +216,9 @@ export function StaffOrderPanel({
               );
             })}
             {dishes?.length === 0 && (
-              <li className="py-3 text-sm text-muted-foreground">{m.noDishes}</li>
+              <li className="py-4 text-sm text-muted-foreground">
+                {searching ? m.noMatch : m.noDishes}
+              </li>
             )}
           </ul>
           <DishSheet
@@ -179,9 +227,10 @@ export function StaffOrderPanel({
             defaultLanguage={defaultLanguage}
             language={language}
             disabled={frozen}
+            lines={cart.lines}
             close={options.hide}
-            add={(item, ids) => {
-              model.add(item, menu, ids);
+            add={(item, ids, quantity) => {
+              model.add(item, menu, ids, quantity);
               options.hide();
             }}
           />

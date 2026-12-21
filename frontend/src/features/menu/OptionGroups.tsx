@@ -95,7 +95,7 @@ function GroupCard({
   const dishes = menu.items.filter((item) => item.optionGroupIds.includes(group.id)).length;
   const soldOut = group.options.filter((option) => !option.isAvailable).length;
   return (
-    <li className="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4 shadow-xs">
+    <li className="surface flex min-w-0 flex-col gap-3 p-4">
       <h3>
         <button
           type="button"

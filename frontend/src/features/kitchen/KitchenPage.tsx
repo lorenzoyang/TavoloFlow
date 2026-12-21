@@ -5,6 +5,13 @@ import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { QueueGrid } from "@/components/queue-card";
+import {
+  QueueDeviceNotices,
+  QueueScreenActions,
+  QueueStaleNotice,
+} from "@/components/queue-screen";
+import { SyncStatus } from "@/components/sync-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -24,7 +31,6 @@ import { DishCard, OrderTicket, type LineControls } from "./KitchenViews";
 import { kitchenMessages } from "./messages";
 import { canCancel, type KitchenView } from "./state";
 import { useKitchen } from "./useKitchen";
-import { QueueDeviceNotices, QueueScreenActions, QueueSyncStatus } from "@/components/queue-screen";
 
 type ItemConfirmation = { order: KitchenOrder; item: OrderLine };
 
@@ -72,10 +78,29 @@ function KitchenContent({ account }: { account: CurrentAccount }) {
   }
 
   return (
-    <div>
+    // The view tabs sit in the page header, so their root wraps the page.
+    <Tabs
+      value={model.view}
+      onValueChange={(view: KitchenView) => model.setView(view)}
+      className="gap-0"
+    >
       <PageHeader
         title={m.title}
-        description={m.description}
+        status={<SyncStatus receivedAt={model.summary?.receivedAt} stalled={model.stalled} />}
+        tabs={
+          <TabsList aria-label={m.viewTabs} className="w-full lg:w-auto">
+            {(["DISHES", "NEW", "PROCESSED"] as const).map((view) => (
+              <TabsTrigger key={view} value={view}>
+                {m.view[view]}
+                {view === "NEW" && !!model.summary?.pendingCount && (
+                  <Badge variant="warning" className="h-5 px-1.5">
+                    {model.summary.pendingCount}
+                  </Badge>
+                )}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        }
         actions={
           <QueueScreenActions
             audio={model}
@@ -87,15 +112,15 @@ function KitchenContent({ account }: { account: CurrentAccount }) {
           />
         }
       />
-      <div className="mb-5 space-y-3">
-        <QueueSyncStatus
-          total={m.pendingTotal(model.summary?.pendingCount ?? "—")}
-          receivedAt={model.summary?.receivedAt}
-          stalled={model.stalled}
-          active={model.active}
-          pending={model.query.isPending}
-          messages={m}
-        />
+      <div className="mb-5 space-y-3 empty:hidden">
+        {model.stalled && (
+          <QueueStaleNotice
+            receivedAt={model.summary?.receivedAt}
+            active={model.active}
+            pending={model.query.isPending}
+            messages={m}
+          />
+        )}
         {model.notice && <Notice>{model.notice}</Notice>}
         {(model.error || model.query.isError) && (
           <Notice tone="error">{model.error || m.readError}</Notice>
@@ -130,93 +155,76 @@ function KitchenContent({ account }: { account: CurrentAccount }) {
           </section>
         )}
       </div>
-      <Tabs
-        value={model.view}
-        onValueChange={(view: KitchenView) => model.setView(view)}
-        className="gap-4"
-      >
-        <TabsList aria-label={m.viewTabs} className="w-full sm:w-auto">
-          {(["DISHES", "NEW", "PROCESSED"] as const).map((view) => (
-            <TabsTrigger key={view} value={view}>
-              {m.view[view]}
-              {view === "NEW" && !!model.summary?.pendingCount && (
-                <Badge variant="warning" className="h-5 px-1.5">
-                  {model.summary.pendingCount}
-                </Badge>
-              )}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value={model.view} className="space-y-4">
-          {model.view === "DISHES" ? (
-            // The category setting sits where it applies: only this view and its chime use it.
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-sm text-muted-foreground">
-                {m.dishSummary(
-                  model.dishes.length,
-                  model.dishes.reduce((sum, group) => sum + group.quantity, 0),
-                )}
-              </p>
-              <Button
-                variant="outline"
-                className="shrink-0"
-                onClick={() => model.categories.setChoosing(true)}
-              >
-                <ListFilter />
-                {m.categories}
-              </Button>
-            </div>
-          ) : (
+      <TabsContent value={model.view} className="space-y-4">
+        {model.view === "DISHES" ? (
+          // The category setting sits where it applies: only this view and its chime use it.
+          <div className="flex items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
-              {m.listSummary(
-                m.status[model.status],
-                model.head?.totalCount ?? "—",
-                model.orders.length,
+              {m.dishSummary(
+                model.dishes.length,
+                model.dishes.reduce((sum, group) => sum + group.quantity, 0),
               )}
             </p>
-          )}
-          {model.view === "DISHES" &&
-            model.categories.hidden.length > 0 &&
-            (model.categories.menu.isError && !model.categories.menu.data ? (
-              <Notice tone="warning">{m.categoriesError}</Notice>
-            ) : (
-              model.categories.hiddenCount > 0 && (
-                <Notice>{m.hiddenCategories(model.categories.hiddenCount)}</Notice>
-              )
-            ))}
-          {model.view === "DISHES" && model.query.hasNextPage && (
-            <Notice tone="warning">{m.dishesIncomplete}</Notice>
-          )}
-          {model.query.isPending && <LoadingState label={m.loading} />}
-          {!model.query.isPending &&
-            !model.query.isError &&
-            (model.view === "DISHES" ? model.dishes : model.orders).length === 0 && (
-              <EmptyState
-                icon={ChefHat}
-                title={model.view === "DISHES" ? m.emptyDishes : m.empty[model.status]}
-              />
-            )}
-          <div className="grid items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-            {model.view === "DISHES"
-              ? model.dishes.map((group) => (
-                  <DishCard key={group.key} group={group} controls={controls} />
-                ))
-              : model.orders.map((order) => (
-                  <OrderTicket key={order.id} order={order} controls={controls} />
-                ))}
-          </div>
-          {model.query.hasNextPage && (
             <Button
-              variant="outline"
-              className="w-full"
-              disabled={!model.active || model.query.isFetching}
-              onClick={() => void model.query.fetchNextPage()}
+              variant="ghost"
+              className="-mr-2 shrink-0"
+              onClick={() => model.categories.setChoosing(true)}
             >
-              {m.loadMore}
+              <ListFilter />
+              {m.categories}
             </Button>
+          </div>
+        ) : (
+          model.head &&
+          (model.view === "PROCESSED" || model.query.hasNextPage) && (
+            <p className="text-sm text-muted-foreground">
+              {model.query.hasNextPage
+                ? m.shownOf(model.orders.length, model.head.totalCount)
+                : m.processedSummary(model.head.totalCount)}
+            </p>
+          )
+        )}
+        {model.view === "DISHES" &&
+          model.categories.hidden.length > 0 &&
+          (model.categories.menu.isError && !model.categories.menu.data ? (
+            <Notice tone="warning">{m.categoriesError}</Notice>
+          ) : (
+            model.categories.hiddenCount > 0 && (
+              <Notice>{m.hiddenCategories(model.categories.hiddenCount)}</Notice>
+            )
+          ))}
+        {model.view === "DISHES" && model.query.hasNextPage && (
+          <Notice tone="warning">{m.dishesIncomplete}</Notice>
+        )}
+        {model.query.isPending && <LoadingState label={m.loading} />}
+        {!model.query.isPending &&
+          !model.query.isError &&
+          (model.view === "DISHES" ? model.dishes : model.orders).length === 0 && (
+            <EmptyState
+              icon={ChefHat}
+              title={model.view === "DISHES" ? m.emptyDishes : m.empty[model.status]}
+            />
           )}
-        </TabsContent>
-      </Tabs>
+        <QueueGrid>
+          {model.view === "DISHES"
+            ? model.dishes.map((group) => (
+                <DishCard key={group.key} group={group} controls={controls} />
+              ))
+            : model.orders.map((order) => (
+                <OrderTicket key={order.id} order={order} controls={controls} />
+              ))}
+        </QueueGrid>
+        {model.query.hasNextPage && (
+          <Button
+            variant="outline"
+            className="w-full"
+            disabled={!model.active || model.query.isFetching}
+            onClick={() => void model.query.fetchNextPage()}
+          >
+            {m.loadMore}
+          </Button>
+        )}
+      </TabsContent>
       <CategoryDialog setting={model.categories} />
       <ConfirmDialog
         open={!!confirmation}
@@ -241,7 +249,7 @@ function KitchenContent({ account }: { account: CurrentAccount }) {
           </Notice>
         )}
       </ConfirmDialog>
-    </div>
+    </Tabs>
   );
 }
 

@@ -1,9 +1,9 @@
-import { CalendarClock, RefreshCw } from "lucide-react";
+import { CalendarClock } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
+import { RefreshButton } from "@/components/refresh-button";
 import { Card, CardContent } from "@/components/ui/card";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import type { CurrentAccount } from "@/features/accounts/api";
@@ -11,7 +11,6 @@ import { errorMessage } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
-import { cn } from "@/lib/utils";
 import { getOwnerSubscription, ownerSubscriptionKey } from "./api";
 import { subscriptionMessages } from "./messages";
 import { useSubscriptionQuery } from "./queries";
@@ -31,14 +30,11 @@ function OwnerSubscription({ account }: { account: CurrentAccount }) {
         description={account.restaurantName}
         back={{ to: "/staff", label: staffMessages[language].home }}
         actions={
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={m.refresh}
+          <RefreshButton
+            label={m.refresh}
+            fetching={detail.isFetching}
             onClick={() => void detail.refetch()}
-          >
-            <RefreshCw className={cn(detail.isFetching && "animate-spin")} />
-          </Button>
+          />
         }
       />
       <div className="space-y-5">
@@ -74,7 +70,7 @@ function OwnerSubscription({ account }: { account: CurrentAccount }) {
         <h2 className="text-lg font-semibold">{m.periods}</h2>
         {periods?.length === 0 && <EmptyState icon={CalendarClock} title={m.noPeriods} />}
         {periods?.map((period) => (
-          <article key={period.id} className="rounded-2xl border bg-card p-4 shadow-xs">
+          <article key={period.id} className="surface p-4">
             <PeriodDetails period={period} />
           </article>
         ))}

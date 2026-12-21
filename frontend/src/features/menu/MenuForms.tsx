@@ -478,7 +478,7 @@ export function ItemForm({
               setReviewed(false);
             }}
           />
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-warning/60 bg-warning/12 p-3 text-sm font-medium">
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-warning/60 bg-warning-soft p-3 text-sm font-medium">
             <Checkbox
               ref={reviewBox}
               className="mt-0.5"

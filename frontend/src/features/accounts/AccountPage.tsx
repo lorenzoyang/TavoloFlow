@@ -1,6 +1,7 @@
 import { OwnerSubscriptionNotices } from "@/features/subscriptions/SubscriptionNotices";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, KeyRound } from "lucide-react";
+import { HomeSection } from "@/components/home-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button-variants";
@@ -12,6 +13,7 @@ import type { CurrentAccount } from "./api";
 import { accountMessages } from "./messages";
 import { staffManagementItems, type StaffDestination } from "./navigation";
 import { AuthBoundary } from "./AuthBoundary";
+import { HomeNow } from "./HomeNow";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { LogoutButton } from "./LogoutButton";
 import { InstallSection } from "./InstallSection";
@@ -42,45 +44,29 @@ function Home({ account, passwordChanged }: { account: CurrentAccount; passwordC
   const management = staffManagementItems(account, language);
   return (
     <div className="mx-auto max-w-3xl space-y-8">
-      <PageHeader
-        title={`${m.greeting}${account.username}`}
-        description={`${account.restaurantName} · ${role}`}
-      />
+      <PageHeader title={account.restaurantName} description={role} />
       {account.role === "OWNER" && (
         <OwnerSubscriptionNotices key={account.userId} account={account} />
       )}
       {passwordChanged && <Notice tone="success">{m.changeSuccess}</Notice>}
       <ServiceSuspendedNotice account={account} />
+      <HomeNow account={account} />
       {/* The daily pages are the tabs; home lists only what the tabs leave out. */}
       {management.length > 0 && (
-        <section aria-labelledby="home-management" className="space-y-3">
-          <h2 id="home-management" className="text-sm font-medium text-muted-foreground">
-            {m.management}
-          </h2>
-          <div className="divide-y rounded-2xl border bg-card shadow-xs">
+        <HomeSection title={m.management}>
+          <div className="surface divide-y">
             {management.map((item) => (
               <ManagementRow key={item.to} item={item} />
             ))}
           </div>
-        </section>
+        </HomeSection>
       )}
-      <section aria-labelledby="home-account" className="space-y-3">
-        <h2 id="home-account" className="text-sm font-medium text-muted-foreground">
-          {m.accountSection}
-        </h2>
+      <HomeSection title={m.accountSection}>
         <Card>
           <CardContent className="space-y-5">
-            <dl className="divide-y">
-              {[
-                [m.restaurant, account.restaurantName],
-                [m.username, account.username],
-                [m.role, role],
-              ].map(([label, value]) => (
-                <div key={label} className="grid grid-cols-[6rem_1fr] gap-3 py-2.5 first:pt-0">
-                  <dt className="text-sm text-muted-foreground">{label}</dt>
-                  <dd className="min-w-0 text-sm font-medium wrap-break-word">{value}</dd>
-                </div>
-              ))}
+            <dl className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <dt className="text-sm text-muted-foreground">{m.username}</dt>
+              <dd className="min-w-0 font-medium wrap-break-word">{account.username}</dd>
             </dl>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-sm text-muted-foreground">{m.language}</span>
@@ -99,7 +85,7 @@ function Home({ account, passwordChanged }: { account: CurrentAccount; passwordC
             <p className="text-xs leading-5 text-muted-foreground">{m.sessionNote}</p>
           </CardContent>
         </Card>
-      </section>
+      </HomeSection>
       {account.services.online && <PushSection />}
       <InstallSection />
     </div>

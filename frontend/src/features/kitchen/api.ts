@@ -1,3 +1,4 @@
+import { queryOptions } from "@tanstack/react-query";
 import type { AccountScope } from "@/features/accounts/api";
 import type { Order } from "@/features/orders/api";
 import { confirmedOrder } from "@/features/orders/response";
@@ -35,6 +36,19 @@ export async function readKitchen(
   });
   return { ...result, receivedAt: Date.now() };
 }
+// How many orders wait for the kitchen, for the home page. Its key is not under kitchenKey, whose entries
+// the kitchen page updates as pages of orders.
+export const kitchenCountQuery = (account: AccountScope) =>
+  queryOptions({
+    queryKey: storeKey("kitchen-count", account),
+    queryFn: async ({ signal }) =>
+      (
+        await request<Pick<KitchenPage, "pendingCount">>("/api/staff/orders?status=NEW&limit=1", {
+          signal,
+        })
+      ).pendingCount,
+    refetchInterval: 30_000,
+  });
 function confirmedKitchenOrder(order: KitchenOrder, id: string) {
   confirmedOrder(order, order.sessionId);
   if (

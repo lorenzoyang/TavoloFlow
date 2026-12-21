@@ -9,6 +9,7 @@ import {
   saveLanguage,
   selectedLanguage,
 } from "../src/features/public-menu/language.ts";
+import { categoryAt, isHeld, isPageEnd } from "../src/features/public-menu/category-spy.ts";
 import { publicMenuUrl, isLocalOnlyUrl } from "../src/features/tables/qr-url.ts";
 
 test("guest language uses the owner's preference unless a valid explicit choice exists", () => {
@@ -161,4 +162,33 @@ test("local-only QR links can be distinguished from phone-reachable addresses", 
   assert.equal(isLocalOnlyUrl("http://192.168.1.5:5173/q/token"), false);
   assert.equal(isLocalOnlyUrl("https://menu.example.com/q/token"), false);
   assert.equal(isLocalOnlyUrl("https://app.example.com/q/token"), false);
+});
+
+test("the category bar follows the headings: the last one past the line, the last category at the end", () => {
+  const headings = [
+    { id: "ramen", top: -900 },
+    { id: "snacks", top: 70 },
+    { id: "drinks", top: 420 },
+  ];
+  assert.equal(categoryAt(headings, 80, false), "snacks");
+  assert.equal(categoryAt(headings, 60, false), "ramen");
+  // Above the first heading, where the page's notices are, the first category is the next one.
+  assert.equal(categoryAt([{ id: "ramen", top: 300 }], 80, false), "ramen");
+  // A short last category never brings its heading up to the line.
+  assert.equal(categoryAt(headings, 80, true), "drinks");
+  assert.equal(categoryAt([], 80, false), undefined);
+  assert.equal(categoryAt([], 80, true), undefined);
+});
+
+test("a tapped category stays selected until the page scrolls from there", () => {
+  assert.equal(isHeld(null, 0), false);
+  assert.equal(isHeld(640, 640), true);
+  assert.equal(isHeld(640, 641.5), true);
+  assert.equal(isHeld(640, 652), false);
+});
+
+test("only a scrolled page has an end, so a short menu starts at its first category", () => {
+  assert.equal(isPageEnd(0, 800, 700), false);
+  assert.equal(isPageEnd(1200, 800, 2000), true);
+  assert.equal(isPageEnd(1000, 800, 2000), false);
 });

@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, ExternalLink, RefreshCw } from "lucide-react";
+import { Copy, Download, ExternalLink } from "lucide-react";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { RefreshButton } from "@/components/refresh-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
@@ -440,15 +441,12 @@ function OnlineSettingsContent({ account }: { account: CurrentAccount }) {
         description={account.restaurantName}
         back={{ to: "/staff", label: c.home }}
         actions={
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={m.refresh}
-            disabled={query.isFetching || busy}
+          <RefreshButton
+            label={m.refresh}
+            fetching={query.isFetching}
+            disabled={busy}
             onClick={() => void query.refetch()}
-          >
-            <RefreshCw className={cn(query.isFetching && "animate-spin")} />
-          </Button>
+          />
         }
       />
       {(query.isError || query.fetchStatus === "paused") && (

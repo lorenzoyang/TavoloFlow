@@ -23,7 +23,8 @@ export function CategoryOrder({
   return (
     <div className="space-y-3">
       <Button
-        variant="outline"
+        variant="ghost"
+        className="-ml-3"
         disabled={disabled}
         aria-expanded={open}
         aria-controls={id}
@@ -33,11 +34,7 @@ export function CategoryOrder({
         {m.sortCategories}
       </Button>
       {open && (
-        <section
-          id={id}
-          aria-labelledby={`${id}-title`}
-          className="rounded-2xl border bg-card p-4 shadow-xs"
-        >
+        <section id={id} aria-labelledby={`${id}-title`} className="surface p-4">
           <h2 id={`${id}-title`} className="font-semibold">
             {m.sortCategories}
           </h2>

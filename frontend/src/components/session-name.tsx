@@ -25,9 +25,10 @@ export function SessionName({
             {detail.name && <span className="block truncate font-medium">{detail.name}</span>}
           </span>
         ) : (
-          <span className="flex min-w-0 items-baseline gap-2 text-[max(0.6em,0.875rem)]">
-            {detail.name && <span className="min-w-0 truncate">{detail.name}</span>}
-            <span className="shrink-0 tabular-nums">{detail.time}</span>
+          // A name too long to share the row takes one of its own.
+          <span className="flex min-w-0 flex-wrap gap-x-2 text-[max(0.6em,0.875rem)] font-semibold">
+            {detail.name && <span className="max-w-full truncate">{detail.name}</span>}
+            <span className="tabular-nums">{detail.time}</span>
           </span>
         ))}
     </span>

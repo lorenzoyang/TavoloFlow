@@ -1,11 +1,12 @@
 import { useRef, useState, type FormEvent, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MoreHorizontal, Pencil, Plus, QrCode, RefreshCw, Trash2 } from "lucide-react";
+import { MoreHorizontal, Pencil, Plus, QrCode, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { RefreshButton } from "@/components/refresh-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -164,18 +165,15 @@ function TablesContent({ account }: { account: CurrentAccount }) {
         description={owner ? m.ownerHint : m.staffHint}
         back={{ to: "/staff", label: c.home }}
         actions={
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={m.refresh}
-            disabled={query.isFetching || busy}
+          <RefreshButton
+            label={m.refresh}
+            fetching={query.isFetching}
+            disabled={busy}
             onClick={() => void query.refetch()}
-          >
-            <RefreshCw className={cn(query.isFetching && "animate-spin")} />
-          </Button>
+          />
         }
       />
-      <div className="mb-5 space-y-3">
+      <div className="mb-5 space-y-3 empty:hidden">
         <ServiceSuspendedNotice account={account} />
         {notice && inline === null && <Notice tone="success">{notice}</Notice>}
         {(query.isError || query.fetchStatus === "paused") && (
@@ -205,7 +203,7 @@ function TablesContent({ account }: { account: CurrentAccount }) {
             <article
               key={table.id}
               className={cn(
-                "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border bg-card py-1 pr-1 pl-4 shadow-xs",
+                "surface flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1 pr-1 pl-4",
                 !table.isEnabled && "border-dashed bg-muted/60",
               )}
             >
@@ -213,7 +211,7 @@ function TablesContent({ account }: { account: CurrentAccount }) {
                 <h2 className="min-w-0 text-lg font-semibold wrap-break-word">
                   {table.tableLabel}
                 </h2>
-                <Badge variant={table.activeSessionId ? "default" : "outline"}>
+                <Badge variant={table.activeSessionId ? "soft" : "outline"}>
                   {table.activeSessionId ? m.dining : m.free}
                 </Badge>
                 {!owner && !table.isEnabled && <Badge variant="outline">{m.disabled}</Badge>}

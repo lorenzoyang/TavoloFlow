@@ -75,6 +75,13 @@ Store identity contains `userId`, `username`, `role`, `restaurantId`, `restauran
 navigation; a platform change reaches open pages at their next identity refresh. Platform identity contains `userId`, `username` and
 `role: PLATFORM_ADMIN`. Neither contains hashes, tickets, guest codes or subscription/contact data.
 
+The store home page (首页) is titled with `restaurantName` and the role. Its "Now" section has one tile
+per service the restaurant offers: tables in use (dine-in, from the floor read), orders waiting for the
+kitchen (`pendingCount` of `GET /api/staff/orders?status=NEW&limit=1`) and online requests to accept
+(online ordering, from the pending list, in the warning colour while any wait). Each tile opens its
+page and shows "–", never 0, while its number cannot be read. The management entries and the account
+card (username, language, password and sign-out) follow.
+
 Errors share `{ code, message, requestId, errors? }`:
 
 | HTTP/code                                               | Meaning                                                            |
@@ -198,10 +205,11 @@ after a successful deletion, removes its webhook from Stripe on a best-effort ba
 ## Presentation settings
 
 Only the platform sets a restaurant theme: TERRACOTTA, LACQUER, INDIGO, INK or TARO. The update changes
-only that field, sends the target value and needs no confirmation. Themes set the brand palette for
-signed-in staff and customer pages. The shared banner on the QR menu, online menu, order status and
-privacy pages has a theme-specific gradient, pattern and trim. Platform theme choices preview the
-same banner styles. All themes share state colors, fonts, radius and layout. `restaurantTheme` in
+only that field, sends the target value and needs no confirmation. Themes set the brand colors (main
+action, selected state, focus ring) for signed-in staff and customer pages. The shared banner on the QR
+menu, online menu, order status and privacy pages has a theme-specific gradient and pattern, and its
+buttons take a theme-specific fill. Platform theme choices preview the same banner styles. All themes
+share the neutral surfaces and text, state colors, fonts, radius and layout. `restaurantTheme` in
 store identity and `restaurant.theme` in public bootstrap feed `useDocumentTheme` on `<html>`,
 including portals. Sign-in, first password change and platform pages use the default palette.
 

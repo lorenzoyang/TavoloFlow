@@ -69,9 +69,11 @@ Server error codes map to localized client text. Dish names follow the selected 
 before the shared name-fallback chain; descriptions follow the resolved language.
 
 Restaurant themes apply through `<html data-theme>` to signed-in staff, loaded guest menus and the
-loaded online customer pages, including portals. Sign-in, first password change and platform pages use the default theme. Brand
-palettes never redefine state colors. The staff PWA's offline HTML follows the same saved-choice,
-browser-language and English fallback rule without loading app assets; see
+loaded online customer pages, including portals. Sign-in, first password change and platform pages use
+the default theme. A theme sets only the brand colors and the customer banner: neutral surfaces, text
+and state colors are shared by every theme, and `tests/theme.test.ts` fails if a theme redefines them.
+The staff PWA's offline HTML follows the same saved-choice, browser-language and English fallback rule
+without loading app assets; see
 [PWA behavior](../docs/reference/pwa.md#service-worker-behavior).
 
 ## Deployment and QR origin

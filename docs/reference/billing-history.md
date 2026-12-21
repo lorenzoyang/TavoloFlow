@@ -88,9 +88,15 @@ job, so an unknown closure result still recovers by GET.
 
 Orders reuse the [kitchen DTO](kitchen-pass.md#kitchen-apis-and-transactions): original amount,
 remaining payable amount, status and immutable line snapshots with READY/cancellation timestamps.
-An open bill's order cards show only what checkout needs: each line's quantity, name, options, remark,
-price and state, the unit price only for several portions, and for a table each round's time (online
-orders have one order, so no header). History cards add what disputes need: the order's status, exact
+The bills list puts each session's name and its line of counts and opening time on the left (counts
+that are zero are left out) and the amount on the
+right, with the badges that need action under it: dishes still in the kitchen, "Paid online" and a
+refund. An open bill's orders follow one another without cards of their own and show only what
+checkout needs: each line's quantity, name, options, remark, price and state, the state as coloured
+text (saffron to do, basil ready, muted cancelled) rather than a badge, the unit price only for several
+portions, and for a table each round's time (online
+orders have one order, so no header). History rows mark only the closure reason with a badge and give the closing time to the minute,
+with the date; history cards add what disputes need: the order's status, exact
 time and ID, its remaining amount labelled "dishes" (菜品, Piatti, Dishes), never "due", the original
 amount when it differs, dish codes and READY/cancellation times. Only the bill total, which adds the
 delivery fee and takes off a coupon, says what to collect. Online bills omit the order and line counts

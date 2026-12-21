@@ -36,7 +36,10 @@ export function StaffLayout({ children }: { children: ReactNode }) {
   if (!signedIn)
     return (
       <PushProvider key={pushScope} account={account}>
-        <div className="flex min-h-dvh flex-col items-center px-4 pt-[max(3rem,env(safe-area-inset-top))] pb-10">
+        <div
+          data-shell=""
+          className="flex min-h-dvh flex-col items-center px-4 pt-[max(3rem,env(safe-area-inset-top))] pb-10"
+        >
           {!identifying && (
             <>
               <BrandMark caption={accountMessages[language].brandCaption} className="mb-5" />
@@ -49,7 +52,10 @@ export function StaffLayout({ children }: { children: ReactNode }) {
     );
   return (
     <PushProvider key={pushScope} account={account}>
-      <div className="min-h-dvh [--staff-bottom-bar-height:calc(--spacing(15)+1px+env(safe-area-inset-bottom))] md:flex md:[--staff-bottom-bar-height:0px]">
+      <div
+        data-shell=""
+        className="min-h-dvh [--staff-bottom-bar-height:calc(--spacing(15)+1px+env(safe-area-inset-bottom))] md:flex md:[--staff-bottom-bar-height:0px]"
+      >
         <StaffNav account={account} />
         <main className="min-w-0 flex-1 px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-28 sm:px-6 md:pt-8 md:pb-12 lg:px-8">
           {account.services.online && (
