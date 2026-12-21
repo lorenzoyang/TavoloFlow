@@ -189,7 +189,7 @@ function Restaurants({ account, search, navigate }: ListProps & { account: Platf
         >
           {m.previous}
         </Button>
-        <span className="text-sm text-muted-foreground">
+        <span className="min-w-0 text-center text-sm text-muted-foreground">
           {m.page(page, query.data?.totalCount ?? 0)}
         </span>
         <Button
