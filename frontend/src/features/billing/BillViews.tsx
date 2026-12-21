@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
+import { RefreshButton } from "@/components/refresh-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
@@ -21,6 +21,7 @@ import {
   formatCents,
   formatDateTime,
   formatMoney,
+  formatNearTime,
   formatTime,
   RESTAURANT_TIME_ZONE,
   shortId,
@@ -51,7 +52,11 @@ import { useBill } from "./useBill";
 import { useClosure } from "./useClosure";
 import { useDeliveryFee } from "./useDeliveryFee";
 
-const itemBadges = { NEW: "warning", READY: "success", CANCELLED: "outline" } as const;
+const itemColors = {
+  NEW: "text-warning-soft-foreground",
+  READY: "text-success-soft-foreground",
+  CANCELLED: "text-muted-foreground",
+} as const;
 
 // One order of a bill. An open bill shows what checkout needs: each line's dishes, options, remark,
 // price and state, with the unit price only for several portions, and for a table the time of each
@@ -68,24 +73,16 @@ function BillOrder({
   const language = useStaffLanguage();
   const m = billingMessages[language];
   const c = staffMessages[language];
-  const cancelled = order.items.every((item) => item.status === "CANCELLED");
   return (
-    <article className={cn("space-y-2 rounded-xl border p-3", cancelled && "bg-muted/60")}>
+    <article className="space-y-2 border-t pt-4">
       {history ? (
         <>
           <header className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                variant={order.status === "NEW" ? "warning" : cancelled ? "outline" : "success"}
-              >
-                {order.status === "NEW" ? m.orderNew : m.orderProcessed}
-              </Badge>
-              <div className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground">
-                <span>
-                  {formatDateTime(order.createdAt, language, timeZone)} · #{shortId(order.id)}
-                </span>
-                {order.isStaffPlaced && <span>{m.staffPlaced}</span>}
-              </div>
+            <div className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground">
+              <span>
+                {formatDateTime(order.createdAt, language, timeZone)} · #{shortId(order.id)}
+              </span>
+              {order.isStaffPlaced && <span>{m.staffPlaced}</span>}
             </div>
             <span className="font-semibold tabular-nums">
               {m.orderDishes(formatMoney(order.payableAmountCents, language))}
@@ -114,7 +111,7 @@ function BillOrder({
                 <p
                   lang={name.language}
                   className={cn(
-                    "min-w-0 wrap-break-word",
+                    "min-w-0 font-medium wrap-break-word",
                     item.status === "CANCELLED" && "text-muted-foreground line-through",
                   )}
                 >
@@ -137,7 +134,12 @@ function BillOrder({
                   {optionSummary(item.options, order.defaultLanguage, language)}
                 </p>
               )}
-              <Badge variant={itemBadges[item.status]}>{m.item[item.status]}</Badge>
+              {/* In history a dish was made or cancelled at its exact time, which follows below. */}
+              {!(history && item.status === "READY" && item.readyAt) && (
+                <p className={cn("text-sm font-medium", itemColors[item.status])}>
+                  {m.item[item.status]}
+                </p>
+              )}
               {item.quantity > 1 && (
                 <p className="text-xs text-muted-foreground">
                   {m.unitPrice(formatMoney(item.unitPriceCents, language))}
@@ -238,7 +240,10 @@ function BillTotal({
   const m = billingMessages[language];
   const online = bill.online;
   const amounts = billAmounts(bill);
-  const opened = formatDateTime(bill.openedAt, language, timeZone);
+  // A closed bill keeps the exact times; an open one only needs to say since when.
+  const opened = bill.closedAt
+    ? formatDateTime(bill.openedAt, language, timeZone)
+    : formatNearTime(bill.openedAt, language, undefined, timeZone);
   const closed = bill.closedAt && formatDateTime(bill.closedAt, language, timeZone);
   // A table that never ordered has nothing to count: it only needs its guests gone.
   const empty = bill.orderCount === 0;
@@ -256,16 +261,14 @@ function BillTotal({
                   ? m.online.totalDue
                   : m.totalDue}
         </p>
-        <Badge variant={bill.closeReason ? closeBadges[bill.closeReason] : "secondary"}>
-          {bill.closeReason
-            ? closeLabel(language, bill.closeReason, bill.channel)
-            : online
-              ? m.online.active
-              : m.dining}
-        </Badge>
+        {bill.closeReason && (
+          <Badge variant={closeBadges[bill.closeReason]}>
+            {closeLabel(language, bill.closeReason, bill.channel)}
+          </Badge>
+        )}
       </div>
       {!empty && (
-        <p className="text-3xl font-semibold tabular-nums">
+        <p className="text-3xl leading-tight font-bold tabular-nums">
           {formatMoney(bill.totalAmountCents, language)}
         </p>
       )}
@@ -491,15 +494,12 @@ export function ActiveBillPanel({
               {m.toKitchen}
             </Link>
           ) : null}
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={m.refresh}
-            disabled={!model.view.active || model.query.isFetching}
+          <RefreshButton
+            label={m.refresh}
+            fetching={model.query.isFetching}
+            disabled={!model.view.active}
             onClick={() => void model.refresh()}
-          >
-            <RefreshCw className={cn(model.query.isFetching && "animate-spin")} />
-          </Button>
+          />
         </div>
       </div>
       {closure.notice && <Notice tone="success">{closure.notice}</Notice>}
@@ -539,7 +539,7 @@ export function ActiveBillPanel({
         <Notice tone="error">{errorMessage(model.session.error, undefined, language)}</Notice>
       )}
       {model.closed && model.session.data ? (
-        <div className="space-y-3 rounded-2xl border bg-secondary p-4">
+        <div className="space-y-3 rounded-2xl bg-secondary p-4">
           <h3 className="text-lg font-semibold">
             {(model.session.data.online ? m.online.closedTitle : m.closedTitle)(
               sessionTitle(model.session.data, language),
@@ -731,15 +731,12 @@ export function HistoricalBill({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm leading-6 text-muted-foreground">{m.historyHint}</p>
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label={m.refreshHistoryDetail}
-          disabled={!model.view.active || model.query.isFetching}
+        <RefreshButton
+          label={m.refreshHistoryDetail}
+          fetching={model.query.isFetching}
+          disabled={!model.view.active}
           onClick={() => void model.refresh()}
-        >
-          <RefreshCw className={cn(model.query.isFetching && "animate-spin")} />
-        </Button>
+        />
       </div>
       <BillDetails model={model} history timeZone={timeZone} />
     </div>

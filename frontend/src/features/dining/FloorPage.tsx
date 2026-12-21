@@ -1,12 +1,14 @@
 import { useCallback, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { LayoutGrid, RefreshCw } from "lucide-react";
+import { LayoutGrid } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
 import { MasterDetail } from "@/components/master-detail";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { RefreshButton } from "@/components/refresh-button";
+import { SyncStatus } from "@/components/sync-status";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Spinner } from "@/components/ui/spinner";
@@ -19,7 +21,7 @@ import { sessionTitle } from "@/lib/session-label";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
 import type { FloorTable } from "./api";
-import { SessionSummary, TableTile } from "./FloorViews";
+import { JoinCode, TableTile } from "./FloorViews";
 import { diningMessages } from "./messages";
 import { StaffOrderPanel } from "./StaffOrderPanel";
 import { staffOrderMessages } from "./staff-order-messages";
@@ -70,8 +72,11 @@ function FloorContent({
   const title = session.data
     ? sessionTitle(session.data, language)
     : (selectedTable?.tableLabel ?? m.visit);
-  const dining = tables.filter((table) => table.session).length;
-  const waiting = tables.reduce((n, table) => n + (table.session?.newItemCount ?? 0), 0);
+  const counts = [
+    [m.dining, tables.filter((table) => table.session).length],
+    [m.free, tables.filter((table) => !table.session && table.isEnabled).length],
+    [m.waiting, tables.reduce((n, table) => n + (table.session?.newItemCount ?? 0), 0)],
+  ] as const;
   const writeLocked = busy || !!pending || !!confirmation || pausing;
   const canOrder =
     selectedTable?.isEnabled === true &&
@@ -84,20 +89,22 @@ function FloorContent({
     <div>
       <PageHeader
         title={m.title}
-        description={account.restaurantName}
+        status={
+          <SyncStatus
+            receivedAt={floor.dataUpdatedAt}
+            stalled={floor.isError || floor.fetchStatus === "paused"}
+          />
+        }
         actions={
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={m.refresh}
-            disabled={busy || floor.isFetching}
+          <RefreshButton
+            label={m.refresh}
+            fetching={floor.isFetching}
+            disabled={busy}
             onClick={() => void model.refresh()}
-          >
-            <RefreshCw className={cn(floor.isFetching && "animate-spin")} />
-          </Button>
+          />
         }
       />
-      <div className="mb-5 space-y-3">
+      <div className="mb-5 space-y-3 empty:hidden">
         {floor.data?.serviceStatus === "SUSPENDED" && <Notice tone="warning">{m.suspended}</Notice>}
         {model.notice && <Notice>{model.notice}</Notice>}
         {(model.error || floor.isError || session.isError || floor.fetchStatus === "paused") && (
@@ -120,12 +127,12 @@ function FloorContent({
         {floor.data && (
           <div
             className={cn(
-              "flex items-center justify-between gap-4 rounded-2xl border bg-card p-4 shadow-xs",
-              !floor.data.orderingEnabled && "border-warning/60 bg-warning/12",
+              "surface flex items-center justify-between gap-4 px-4 py-3",
+              !floor.data.orderingEnabled && "border-warning/60 bg-warning-soft",
             )}
           >
             <div className="min-w-0">
-              <p id="accepting-orders" className="font-medium">
+              <p id="accepting-orders" className="font-semibold">
                 {m.accepting}
               </p>
               <p
@@ -170,14 +177,15 @@ function FloorContent({
               onDone={orderSent}
             />
           ) : (
-            <div className="space-y-6">
-              <SessionSummary
-                session={session.data}
-                codeRequired={floor.data?.joinCodeRequired ?? true}
-                code={model.code}
-                disabled={busy || !!pending}
-                viewCode={() => void model.viewCode()}
-              />
+            <div className="space-y-4">
+              {session.data?.status === "ACTIVE" && (floor.data?.joinCodeRequired ?? true) && (
+                <JoinCode
+                  sessionId={session.data.sessionId}
+                  code={model.code}
+                  disabled={busy || !!pending}
+                  viewCode={() => void model.viewCode()}
+                />
+              )}
               {ordering && !session.isPending && <Notice tone="warning">{orderCopy.ended}</Notice>}
               {!ordering && sentSession === selected && (
                 <Notice tone="success">{orderCopy.sent}</Notice>
@@ -220,22 +228,14 @@ function FloorContent({
         )}
         {tables.length > 0 && (
           <div className="@container space-y-3">
-            <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              <span className="flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-primary" />
-                {m.dining(dining)}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full border bg-card" />
-                {m.free(tables.filter((table) => !table.session && table.isEnabled).length)}
-              </span>
-              {waiting > 0 && (
-                <span className="flex items-center gap-1.5">
-                  <span className="size-2.5 rounded-full bg-warning" />
-                  {m.waiting(waiting)}
-                </span>
-              )}
-            </p>
+            <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
+              {counts.map(([label, count]) => (
+                <div key={label} className="flex items-baseline gap-1.5">
+                  <dt>{label}</dt>
+                  <dd className="text-base font-bold text-foreground tabular-nums">{count}</dd>
+                </div>
+              ))}
+            </dl>
             <div className="grid grid-cols-3 gap-3 @md:grid-cols-4 @2xl:grid-cols-5 @4xl:grid-cols-6">
               {tables.map((table) => (
                 <TableTile

@@ -18,9 +18,6 @@ const zh = {
     VOIDED: "全部取消后关闭",
     NO_SHOW: "未取或未送达",
   } as Record<CloseKind, string>,
-  // One order inside a bill.
-  orderNew: "待处理",
-  orderProcessed: "已处理",
   staffPlaced: "员工代点",
   // An order card's own dishes; only the bill total, with any coupon and fee, says what to collect.
   orderDishes: (amount: string) => `菜品 ${amount}`,
@@ -32,9 +29,14 @@ const zh = {
   // The bill total; a closed one says whether its amount was received (closedAmountKind).
   closedAmount: { received: "实收", notReceived: "未收", bill: "账单金额" },
   totalDue: "整桌应收",
-  dining: "用餐中",
   counts: (orders: number, items: number, waiting: number, cancelled: number) =>
-    `共 ${orders} 笔订单、${items} 项 · 待出餐 ${waiting} 项 · 已取消 ${cancelled} 项`,
+    [
+      `共 ${orders} 笔订单、${items} 项`,
+      waiting && `待出餐 ${waiting} 项`,
+      cancelled && `已取消 ${cancelled} 项`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
   times: (opened: string, closed: string | null) =>
     `开桌：${opened}${closed ? ` · 关桌：${closed}` : ""}`,
   details: "账单明细",
@@ -99,7 +101,6 @@ const zh = {
   ownerOnly: "此页面仅老板可访问。",
   toFloor: "返回桌台",
   title: "结账",
-  description: "核对账单，线下收款后关闭。",
   refreshTables: "刷新列表",
   tablesError: "账单列表暂时无法更新，请恢复连接后刷新。",
   loadingTables: "正在读取进行中的账单…",
@@ -116,7 +117,6 @@ const zh = {
   online: {
     bill: "账单",
     totalDue: "应收",
-    active: "进行中",
     times: (accepted: string, closed: string | null) =>
       `接单：${accepted}${closed ? ` · 关闭：${closed}` : ""}`,
     estimated: (time: string) => `预计 ${time}`,
@@ -212,8 +212,8 @@ const zh = {
   historyDetail: "历史详情",
   historyDetailOf: (table: string) => `${table} · 历史详情`,
   loadingHistory: "正在读取历史账单…",
-  historySummary: (from: string, to: string, zone: string, total: number, shown: number) =>
-    `${from} 至 ${to} · ${zone} · 共 ${total} 笔账单 · 已显示 ${shown} 笔`,
+  historySummary: (from: string, to: string, total: number) =>
+    `${from} 至 ${to} · 共 ${total} 笔账单`,
   noHistory: "该筛选范围内没有已关闭账单。",
   closedAt: (time: string) => `关闭：${time}`,
   loadMoreHistory: "加载更多历史账单",
@@ -228,8 +228,6 @@ export const billingMessages: Record<Language, typeof zh> = {
       VOIDED: "Tutto annullato",
       NO_SHOW: "Non ritirato o non consegnato",
     },
-    orderNew: "Da fare",
-    orderProcessed: "Evaso",
     staffPlaced: "Inserito dallo staff",
     orderDishes: (amount) => `Piatti ${amount}`,
     originalTotal: (amount) => `Totale originale: ${amount}`,
@@ -243,9 +241,14 @@ export const billingMessages: Record<Language, typeof zh> = {
       bill: "Importo del conto",
     },
     totalDue: "Totale da incassare",
-    dining: "In corso",
     counts: (orders, items, waiting, cancelled) =>
-      `${plural(orders, "ordine", "ordini")}, ${plural(items, "piatto", "piatti")} · da fare ${waiting} · annullati ${cancelled}`,
+      [
+        `${plural(orders, "ordine", "ordini")}, ${plural(items, "piatto", "piatti")}`,
+        waiting && `da fare ${waiting}`,
+        cancelled && `annullati ${cancelled}`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     times: (opened, closed) => `Aperto: ${opened}${closed ? ` · Chiuso: ${closed}` : ""}`,
     details: "Dettaglio del conto",
     readError: "Impossibile aggiornare il conto: aggiorna quando torna la connessione.",
@@ -317,7 +320,6 @@ export const billingMessages: Record<Language, typeof zh> = {
     ownerOnly: "Questa pagina è riservata al titolare.",
     toFloor: "Torna alla sala",
     title: "Conto",
-    description: "Controlla il conto e chiudilo dopo l’incasso.",
     refreshTables: "Aggiorna elenco",
     tablesError: "Impossibile aggiornare l’elenco: aggiorna quando torna la connessione.",
     loadingTables: "Caricamento dei conti aperti…",
@@ -333,7 +335,6 @@ export const billingMessages: Record<Language, typeof zh> = {
     online: {
       bill: "Conto",
       totalDue: "Da incassare",
-      active: "In corso",
       times: (accepted, closed) => `Accettato: ${accepted}${closed ? ` · Chiuso: ${closed}` : ""}`,
       estimated: (time) => `Previsto ${time}`,
       closedTitle: (name) => `${name} · ordine chiuso`,
@@ -434,8 +435,8 @@ export const billingMessages: Record<Language, typeof zh> = {
     historyDetail: "Dettaglio",
     historyDetailOf: (table) => `${table} · dettaglio`,
     loadingHistory: "Caricamento dello storico…",
-    historySummary: (from, to, zone, total, shown) =>
-      `Dal ${from} al ${to} · ${zone} · ${plural(total, "conto", "conti")} · ${shown} visualizzati`,
+    historySummary: (from, to, total) =>
+      `Dal ${from} al ${to} · ${plural(total, "conto", "conti")}`,
     noHistory: "Nessun conto chiuso con questi filtri.",
     closedAt: (time) => `Chiuso: ${time}`,
     loadMoreHistory: "Carica altri conti",
@@ -447,8 +448,6 @@ export const billingMessages: Record<Language, typeof zh> = {
       VOIDED: "All cancelled",
       NO_SHOW: "Not collected or delivered",
     },
-    orderNew: "To do",
-    orderProcessed: "Done",
     staffPlaced: "Staff order",
     orderDishes: (amount) => `Dishes ${amount}`,
     originalTotal: (amount) => `Original total: ${amount}`,
@@ -458,9 +457,14 @@ export const billingMessages: Record<Language, typeof zh> = {
     cancelledAt: (time) => `Cancelled: ${time}`,
     closedAmount: { received: "Received", notReceived: "Not received", bill: "Bill amount" },
     totalDue: "Total due",
-    dining: "Dining",
     counts: (orders, items, waiting, cancelled) =>
-      `${plural(orders, "order", "orders")}, ${plural(items, "dish", "dishes")} · to do ${waiting} · cancelled ${cancelled}`,
+      [
+        `${plural(orders, "order", "orders")}, ${plural(items, "dish", "dishes")}`,
+        waiting && `to do ${waiting}`,
+        cancelled && `cancelled ${cancelled}`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     times: (opened, closed) => `Opened: ${opened}${closed ? ` · Closed: ${closed}` : ""}`,
     details: "Bill details",
     readError: "Can’t update the bill: refresh when the connection is back.",
@@ -526,7 +530,6 @@ export const billingMessages: Record<Language, typeof zh> = {
     ownerOnly: "This page is for the owner only.",
     toFloor: "Back to floor",
     title: "Bill",
-    description: "Check the bill and close it after payment.",
     refreshTables: "Refresh list",
     tablesError: "Can’t update the list: refresh when the connection is back.",
     loadingTables: "Loading open bills…",
@@ -542,7 +545,6 @@ export const billingMessages: Record<Language, typeof zh> = {
     online: {
       bill: "Bill",
       totalDue: "Due",
-      active: "In progress",
       times: (accepted, closed) => `Accepted: ${accepted}${closed ? ` · Closed: ${closed}` : ""}`,
       estimated: (time) => `Expected ${time}`,
       closedTitle: (name) => `${name} · order closed`,
@@ -642,8 +644,7 @@ export const billingMessages: Record<Language, typeof zh> = {
     historyDetail: "Details",
     historyDetailOf: (table) => `${table} · details`,
     loadingHistory: "Loading history…",
-    historySummary: (from, to, zone, total, shown) =>
-      `${from} to ${to} · ${zone} · ${plural(total, "bill", "bills")} · ${shown} shown`,
+    historySummary: (from, to, total) => `${from} to ${to} · ${plural(total, "bill", "bills")}`,
     noHistory: "No closed bills match these filters.",
     closedAt: (time) => `Closed: ${time}`,
     loadMoreHistory: "Load more bills",

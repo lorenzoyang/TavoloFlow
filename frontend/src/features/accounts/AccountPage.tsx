@@ -57,7 +57,7 @@ function Home({ account, passwordChanged }: { account: CurrentAccount; passwordC
           <h2 id="home-management" className="text-sm font-medium text-muted-foreground">
             {m.management}
           </h2>
-          <div className="divide-y rounded-2xl border bg-card shadow-xs">
+          <div className="surface divide-y">
             {management.map((item) => (
               <ManagementRow key={item.to} item={item} />
             ))}

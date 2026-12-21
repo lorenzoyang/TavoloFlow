@@ -1,10 +1,11 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, RefreshCw, Trash2 } from "lucide-react";
+import { ExternalLink, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { RefreshButton } from "@/components/refresh-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +16,6 @@ import { originMapsUrl, parseOrigin } from "@/features/online/state";
 import { errorMessage } from "@/lib/api";
 import { isLanguage, LANGUAGE_NAMES, LANGUAGES } from "@/lib/language";
 import { isTheme } from "@/lib/theme";
-import { cn } from "@/lib/utils";
 import {
   deleteRestaurant,
   readRestaurant,
@@ -321,11 +321,11 @@ function RestaurantView({ identity, id }: { identity: PlatformIdentity; id: stri
         title={restaurant?.name ?? m.detailTitle}
         back={{ to: "/platform/restaurants", search: listSearch(), label: m.backToList }}
         actions={
-          <Button variant="outline" size="icon" aria-label={m.refreshRestaurant} onClick={refresh}>
-            <RefreshCw
-              className={cn((query.isFetching || subscriptionFetching) && "animate-spin")}
-            />
-          </Button>
+          <RefreshButton
+            label={m.refreshRestaurant}
+            fetching={query.isFetching || subscriptionFetching}
+            onClick={refresh}
+          />
         }
       />
       {query.isPending && <LoadingState label={m.loading} />}

@@ -5,14 +5,12 @@ type Outcome = "reached" | "changed" | "legacy-reviewed" | "missing" | "confirm-
 
 const zh = {
   title: "厨房",
-  description: "逐项标记出餐，等待最久的在前。",
   refresh: "刷新订单",
-  status: { NEW: "待处理", PROCESSED: "已处理" } as Record<OrderStatus, string>,
   view: { DISHES: "按菜品", NEW: "按订单", PROCESSED: "已处理" } as Record<KitchenView, string>,
   item: { NEW: "待出餐", READY: "已出餐", CANCELLED: "已取消" },
   orderedAt: (time: string) => `${time} 下单`,
   itemsWaiting: (waiting: number, total: number) => `待出餐 ${waiting} 项／共 ${total} 项`,
-  waited: (minutes: number, compact = false) => `${compact ? "" : "已等待 "}${minutes} 分钟`,
+  waited: (minutes: number) => `${minutes} 分钟`,
   estimated: (time: string) => `预计 ${time}`,
   allCancelled: "全部已取消",
   processed: "已处理",
@@ -23,7 +21,6 @@ const zh = {
   moreActions: (name: string) => `${name}的更多操作`,
   cancelItem: "取消菜品",
   processedAt: (time: string) => `处理完毕：${time}`,
-  pendingTotal: (count: number | string) => `全店待处理 ${count} 笔`,
   syncing: "正在同步订单。",
   maybeStale: "订单可能尚未更新。",
   writesPaused: "暂停状态修改，成功同步后即可继续。",
@@ -34,12 +31,11 @@ const zh = {
   pendingAction: (kind: "ready" | "cancel", order: string, item: string | null) =>
     `${kind === "ready" ? "完成" : "取消"}操作结果待确认 · 订单 #${order}${item ? ` · 菜品 #${item}` : " · 旧版整单操作"}`,
   viewTabs: "厨房视图",
-  listSummary: (status: string, total: number | string, shown: number) =>
-    `${status}共 ${total} 笔 · 已显示 ${shown} 笔。仅显示还没结账的订单。`,
+  processedSummary: (total: number) => `共 ${total} 笔，仅包括还没结账的订单`,
+  shownOf: (shown: number, total: number) => `已显示 ${shown} 笔，共 ${total} 笔`,
   loading: "正在读取订单…",
   empty: { NEW: "暂无待处理订单。", PROCESSED: "暂无已处理订单。" } as Record<OrderStatus, string>,
-  dishSummary: (dishes: number, portions: number) =>
-    `待出餐 ${dishes} 道菜，共 ${portions} 份。仅显示还没结账的订单。`,
+  dishSummary: (dishes: number, portions: number) => `待出餐 ${dishes} 道菜，共 ${portions} 份`,
   dishesIncomplete: "还有较新的订单未加载，以上数量可能不完整。",
   emptyDishes: "暂无待出餐菜品。",
   categories: "本屏分类",
@@ -85,9 +81,7 @@ export const kitchenMessages: Record<Language, typeof zh> = {
   zh,
   it: {
     title: "Cucina",
-    description: "Segna i piatti pronti uno alla volta; chi aspetta da più tempo è in alto.",
     refresh: "Aggiorna ordini",
-    status: { NEW: "Da fare", PROCESSED: "Evasi" },
     view: { DISHES: "Piatti", NEW: "Ordini", PROCESSED: "Evasi" },
     item: { NEW: "Da fare", READY: "Pronto", CANCELLED: "Annullato" },
     orderedAt: (time) => `Ordine delle ${time}`,
@@ -102,7 +96,6 @@ export const kitchenMessages: Record<Language, typeof zh> = {
     moreActions: (name) => `Altre azioni: ${name}`,
     cancelItem: "Annulla piatto",
     processedAt: (time) => `Evaso: ${time}`,
-    pendingTotal: (count) => `Ordini da fare: ${count}`,
     syncing: "Sincronizzazione degli ordini.",
     maybeStale: "Gli ordini potrebbero non essere aggiornati.",
     writesPaused: "Modifiche sospese fino al prossimo aggiornamento riuscito.",
@@ -114,12 +107,13 @@ export const kitchenMessages: Record<Language, typeof zh> = {
     pendingAction: (kind, order, item) =>
       `Esito da verificare: ${kind === "ready" ? "pronto" : "annullamento"} · ordine #${order}${item ? ` · piatto #${item}` : " · vecchia operazione sull’intero ordine"}`,
     viewTabs: "Vista della cucina",
-    listSummary: (status, total, shown) =>
-      `${status}: ${total} ordini, ${shown} visualizzati. Solo conti ancora aperti.`,
+    processedSummary: (total) =>
+      `${total === 1 ? "1 ordine" : `${total} ordini`}, solo conti ancora aperti`,
+    shownOf: (shown, total) => `${shown} ordini visualizzati su ${total}`,
     loading: "Caricamento ordini…",
     empty: { NEW: "Nessun ordine da fare.", PROCESSED: "Nessun ordine evaso." },
     dishSummary: (dishes, portions) =>
-      `Da fare: ${dishes === 1 ? "1 piatto" : `${dishes} piatti`}, ${portions === 1 ? "1 porzione" : `${portions} porzioni`}. Solo conti ancora aperti.`,
+      `Da fare: ${dishes === 1 ? "1 piatto" : `${dishes} piatti`}, ${portions === 1 ? "1 porzione" : `${portions} porzioni`}`,
     dishesIncomplete:
       "Ci sono ordini più recenti non ancora caricati: i totali potrebbero essere incompleti.",
     emptyDishes: "Nessun piatto da fare.",
@@ -166,9 +160,7 @@ export const kitchenMessages: Record<Language, typeof zh> = {
   },
   en: {
     title: "Kitchen",
-    description: "Mark dishes ready one at a time; the longest wait is at the top.",
     refresh: "Refresh orders",
-    status: { NEW: "To do", PROCESSED: "Done" },
     view: { DISHES: "Dishes", NEW: "Orders", PROCESSED: "Done" },
     item: { NEW: "To do", READY: "Ready", CANCELLED: "Cancelled" },
     orderedAt: (time) => `Ordered at ${time}`,
@@ -183,7 +175,6 @@ export const kitchenMessages: Record<Language, typeof zh> = {
     moreActions: (name) => `More actions: ${name}`,
     cancelItem: "Cancel dish",
     processedAt: (time) => `Done: ${time}`,
-    pendingTotal: (count) => `Orders to do: ${count}`,
     syncing: "Updating orders.",
     maybeStale: "Orders may be out of date.",
     writesPaused: "Changes paused until the next successful update.",
@@ -195,12 +186,12 @@ export const kitchenMessages: Record<Language, typeof zh> = {
     pendingAction: (kind, order, item) =>
       `Result to check: ${kind === "ready" ? "ready" : "cancellation"} · order #${order}${item ? ` · dish #${item}` : " · old whole-order action"}`,
     viewTabs: "Kitchen view",
-    listSummary: (status, total, shown) =>
-      `${status}: ${total} orders, ${shown} shown. Open bills only.`,
+    processedSummary: (total) => `${total === 1 ? "1 order" : `${total} orders`}, open bills only`,
+    shownOf: (shown, total) => `${shown} of ${total} orders shown`,
     loading: "Loading orders…",
     empty: { NEW: "No orders to do.", PROCESSED: "No orders done." },
     dishSummary: (dishes, portions) =>
-      `To do: ${dishes === 1 ? "1 dish" : `${dishes} dishes`}, ${portions === 1 ? "1 portion" : `${portions} portions`}. Open bills only.`,
+      `To do: ${dishes === 1 ? "1 dish" : `${dishes} dishes`}, ${portions === 1 ? "1 portion" : `${portions} portions`}`,
     dishesIncomplete: "Newer orders aren’t loaded yet: the totals may be incomplete.",
     emptyDishes: "No dishes to do.",
     categories: "Categories",

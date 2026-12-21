@@ -2,11 +2,12 @@ import { InstallSection } from "@/features/accounts/InstallSection";
 import { PushSection } from "@/features/push/PushSection";
 import { useEffect } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, Plus, RefreshCw, Search, Store } from "lucide-react";
+import { ChevronRight, Plus, Search, Store } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { RefreshButton } from "@/components/refresh-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
@@ -14,7 +15,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { errorMessage } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { PlatformBoundary } from "./PlatformAuth";
 import { rememberListSearch } from "./list-search";
 import { useManagement } from "./useManagement";
@@ -52,14 +52,11 @@ function Restaurants({ account, search, navigate }: ListProps & { account: Platf
         title={m.restaurants}
         actions={
           <>
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label={m.refreshList}
+            <RefreshButton
+              label={m.refreshList}
+              fetching={query.isFetching}
               onClick={() => void query.refetch()}
-            >
-              <RefreshCw className={cn(query.isFetching && "animate-spin")} />
-            </Button>
+            />
             {/* Only the icon on phones, so the page title keeps its width. */}
             <Link
               to="/platform/restaurants/new"

@@ -1,21 +1,46 @@
-import { RefreshCw, Sun, Volume2, VolumeX } from "lucide-react";
+import type { ReactNode } from "react";
+import { Sun, Volume2, VolumeX } from "lucide-react";
 import { Notice } from "@/components/notice";
+import { RefreshButton } from "@/components/refresh-button";
 import { Button } from "@/components/ui/button";
-import { formatDateTime, formatTime } from "@/lib/format";
+import { formatDateMinute } from "@/lib/format";
 import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
-import { cn } from "@/lib/utils";
 import type { useWakeLock } from "@/lib/useWakeLock";
 import type { useAlertSound } from "@/lib/useAlertSound";
-
-const toggleStyle =
-  "aria-pressed:border-primary/40 aria-pressed:bg-accent aria-pressed:text-accent-foreground";
 
 type QueueSound = Pick<
   ReturnType<typeof useAlertSound>,
   "sound" | "toggleSound" | "soundBlocked" | "soundUnsupported" | "unlockSound"
 >;
 type WakeLock = ReturnType<typeof useWakeLock>;
+
+// A switch of this device in the header: an icon, with its name beside it where the row has room.
+function DeviceToggle({
+  label,
+  icon,
+  pressed,
+  onClick,
+}: {
+  label: string;
+  icon: ReactNode;
+  pressed: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      className="min-w-11 px-3 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+      aria-pressed={pressed}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      {icon}
+      <span className="hidden xl:inline">{label}</span>
+    </Button>
+  );
+}
 
 export function QueueScreenActions({
   audio,
@@ -35,52 +60,38 @@ export function QueueScreenActions({
   const c = staffMessages[useStaffLanguage()];
   return (
     <>
-      <Button
-        variant="outline"
-        className={toggleStyle}
-        aria-pressed={audio.sound}
-        aria-label={c.sound}
+      <DeviceToggle
+        label={c.sound}
+        icon={audio.sound ? <Volume2 /> : <VolumeX />}
+        pressed={audio.sound}
         onClick={audio.toggleSound}
-      >
-        {audio.sound ? <Volume2 /> : <VolumeX />}
-        <span className="hidden sm:inline">{c.sound}</span>
-      </Button>
+      />
       {wakeLock.supported && (
-        <Button
-          variant="outline"
-          className={toggleStyle}
-          aria-pressed={wakeLock.enabled}
-          aria-label={c.wakeLock}
+        <DeviceToggle
+          label={c.wakeLock}
+          icon={<Sun />}
+          pressed={wakeLock.enabled}
           onClick={wakeLock.toggle}
-        >
-          <Sun />
-          <span className="hidden sm:inline">{c.wakeLock}</span>
-        </Button>
+        />
       )}
-      <Button
-        variant="outline"
-        size="icon"
-        aria-label={refreshLabel}
-        disabled={!active || fetching}
+      <RefreshButton
+        label={refreshLabel}
+        fetching={fetching}
+        disabled={!active}
         onClick={refresh}
-      >
-        <RefreshCw className={cn(fetching && "animate-spin")} />
-      </Button>
+      />
     </>
   );
 }
 
-export function QueueSyncStatus({
-  total,
+// Why the screen does not accept changes, once updates have stopped.
+export function QueueStaleNotice({
   receivedAt,
-  stalled,
   active,
   pending,
   messages,
 }: {
-  total: string;
   receivedAt?: number;
-  stalled: boolean;
   active: boolean;
   pending: boolean;
   messages: { syncing: string; maybeStale: string; writesPaused: string };
@@ -88,35 +99,13 @@ export function QueueSyncStatus({
   const language = useStaffLanguage();
   const c = staffMessages[language];
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border bg-card px-4 py-3 shadow-xs">
-        <p className="font-semibold">{total}</p>
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span
-            className={cn(
-              "size-2.5 rounded-full",
-              stalled
-                ? "bg-destructive"
-                : receivedAt !== undefined
-                  ? "bg-success"
-                  : "bg-muted-foreground/40",
-            )}
-          />
-          {/* The green dot says it is fresh; the full date matters only once updates stop. */}
-          {receivedAt !== undefined
-            ? stalled
-              ? c.lastSync(formatDateTime(receivedAt, language))
-              : c.synced(formatTime(receivedAt, language))
-            : c.notSynced}
-        </p>
-      </div>
-      {stalled && (
-        <Notice tone="error">
-          {!active ? c.disconnected : pending ? messages.syncing : messages.maybeStale}{" "}
-          {messages.writesPaused}
-        </Notice>
+    <Notice tone="error">
+      {!active ? c.disconnected : pending ? messages.syncing : messages.maybeStale}{" "}
+      {messages.writesPaused}
+      {receivedAt !== undefined && (
+        <span className="block">{c.lastSync(formatDateMinute(receivedAt, language))}</span>
       )}
-    </>
+    </Notice>
   );
 }
 

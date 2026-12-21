@@ -18,6 +18,8 @@ const variants = cva(
         // Soft basil: marks work done, many times in a row, beside the main actions.
         success:
           "bg-success-soft text-success-soft-foreground hover:bg-[color-mix(in_oklch,var(--success-soft),var(--success)_12%)]",
+        // Soft brand colour: one of several equal choices that act at once, such as accept times.
+        soft: "bg-accent font-semibold text-accent-foreground hover:bg-[color-mix(in_oklch,var(--accent),var(--primary)_12%)]",
         // Solid: reserved for the final confirmation of a destructive write.
         destructive:
           "bg-destructive text-white hover:bg-destructive/90 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",

@@ -52,6 +52,19 @@ export function formatDateTime(
   return new Date(value).toLocaleString(locales[language], { timeZone });
 }
 
+// A past moment to the minute, for lists and notices; bills keep the exact time.
+export function formatDateMinute(
+  value: string | number,
+  language: Language = "zh",
+  timeZone = RESTAURANT_TIME_ZONE,
+) {
+  return new Date(value).toLocaleString(locales[language], {
+    timeZone,
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
 export function formatPickupDateTime(value: string, language: Language) {
   return new Date(value).toLocaleString(locales[language], {
     timeZone: RESTAURANT_TIME_ZONE,

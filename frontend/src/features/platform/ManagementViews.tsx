@@ -84,7 +84,7 @@ export function TemporaryPasswords({
   return (
     <section
       aria-labelledby="temporary-passwords"
-      className="my-5 space-y-4 rounded-2xl border border-warning/60 bg-warning/12 p-4"
+      className="my-5 space-y-4 rounded-2xl border border-warning/60 bg-warning-soft p-4"
     >
       <div className="flex items-start gap-3">
         <KeyRound aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-warning-foreground" />

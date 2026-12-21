@@ -49,10 +49,7 @@ export function MenuDishList({
           en: item.descriptionEn,
         }[name.language];
         return (
-          <li
-            key={item.id}
-            className="flex flex-col gap-3 rounded-2xl border bg-card p-4 shadow-xs"
-          >
+          <li key={item.id} className="surface flex flex-col gap-3 p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 space-y-1">
                 <p className="text-xs text-muted-foreground wrap-break-word">
