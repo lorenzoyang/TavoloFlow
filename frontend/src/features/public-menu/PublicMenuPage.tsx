@@ -145,10 +145,10 @@ function MenuContent({
                     <TabsTrigger value="menu">{om.menuTab}</TabsTrigger>
                     <TabsTrigger value="orders">{om.orders}</TabsTrigger>
                   </TabsList>
-                  <TabsContent value="menu" keepMounted>
+                  <TabsContent value="menu" keepMounted className="text-base">
                     {menu}
                   </TabsContent>
-                  <TabsContent value="orders" keepMounted>
+                  <TabsContent value="orders" keepMounted className="text-base">
                     <TableOrders guest={guest} data={data} language={language} />
                   </TabsContent>
                 </Tabs>

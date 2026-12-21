@@ -138,11 +138,6 @@ export function DishCard({ group, controls }: { group: DishGroup; controls: Line
                     </span>
                   )}
                 </p>
-                {line.options.length > 0 && (
-                  <p className="mt-0.5 text-base leading-snug font-medium wrap-break-word">
-                    {optionSummary(line.options, order.defaultLanguage, language)}
-                  </p>
-                )}
               </div>
               <div className="-mr-2 flex shrink-0 gap-1">
                 <LineActions
@@ -156,6 +151,12 @@ export function DishCard({ group, controls }: { group: DishGroup; controls: Line
             {order.online?.requestedPickupAt && (
               <p className="text-base font-semibold tabular-nums">
                 {sessionDetail(order, language)?.time}
+              </p>
+            )}
+            {/* Full width below the buttons, so a phone shows the choices on one or two lines. */}
+            {line.options.length > 0 && (
+              <p className="text-base leading-snug font-medium wrap-break-word">
+                {optionSummary(line.options, order.defaultLanguage, language)}
               </p>
             )}
             {line.remark && <LineRemark>{line.remark}</LineRemark>}

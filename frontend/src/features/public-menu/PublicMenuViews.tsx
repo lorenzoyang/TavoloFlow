@@ -37,8 +37,8 @@ export type MenuCart = {
 type MenuData = { restaurant: { defaultLanguage: Language }; menu: PublicMenu["menu"] };
 
 // The restaurant's themed banner, shared by the QR and online pages. The language switch keeps the
-// name's row, so phones spend one row less on the header; details (the table, the services) sit below,
-// with actions (the phone, the status page's refresh) at their right.
+// name's row, so phones spend one row less on the header; details (the table, the services or the phone)
+// sit below, with actions (the phone, the status page's refresh) at their right.
 export function RestaurantHeader({
   name,
   language,
@@ -56,7 +56,14 @@ export function RestaurantHeader({
     <header className="restaurant-banner pt-safe">
       <div className="mx-auto max-w-6xl space-y-3 px-4 pt-4.5 pb-4">
         <div className="flex items-start justify-between gap-3">
-          <h1 className="min-w-0 flex-1 pt-1 font-display text-[1.75rem] leading-tight font-semibold tracking-tight wrap-break-word sm:pt-0 sm:text-4xl">
+          {/* A long name takes a smaller size on phones, so its words fit beside the switch
+              instead of breaking. */}
+          <h1
+            className={cn(
+              "min-w-0 flex-1 pt-1 font-display leading-tight font-semibold tracking-tight wrap-break-word sm:pt-0 sm:text-4xl",
+              name.length > 20 ? "text-[1.375rem]" : "text-[1.75rem]",
+            )}
+          >
             {name}
           </h1>
           <LanguageToggle
@@ -192,7 +199,7 @@ function DishRow({
           // it in full. Allergens are never shortened.
           <p
             lang={name.language}
-            className="line-clamp-2 leading-6 whitespace-pre-wrap text-muted-foreground wrap-break-word"
+            className="line-clamp-2 text-[0.9375rem] leading-normal whitespace-pre-wrap text-muted-foreground wrap-break-word"
           >
             {description}
           </p>

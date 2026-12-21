@@ -42,17 +42,21 @@ export function HomeNow({ account }: { account: CurrentAccount }) {
   ];
   return (
     <HomeSection title={m.title}>
-      <div className="grid auto-cols-fr grid-flow-col gap-3">
+      <div className="grid auto-cols-fr grid-flow-col gap-2 sm:gap-3">
         {tiles.map(({ to, label, value, urgent }) => (
           <Link
             key={to}
             to={to}
             className={cn(
-              "surface flex min-h-26 min-w-0 flex-col justify-between gap-3 p-3 transition-colors outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50 sm:p-4",
+              "surface flex min-h-26 min-w-0 flex-col justify-between gap-3 px-2.5 py-3 transition-colors outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50 sm:p-4",
               urgent && "border-transparent bg-warning text-warning-foreground",
             )}
           >
-            <span className="text-sm leading-tight font-medium wrap-break-word">{label}</span>
+            {/* Three tiles share a 320px phone: a long word ("accettare") is hyphenated where the
+                browser can, and only otherwise broken. */}
+            <span className="text-sm leading-tight font-medium hyphens-auto wrap-break-word">
+              {label}
+            </span>
             <span className="text-3xl leading-none font-bold tabular-nums">{value ?? "–"}</span>
           </Link>
         ))}

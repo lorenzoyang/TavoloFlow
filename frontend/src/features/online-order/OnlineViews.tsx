@@ -93,49 +93,47 @@ export function OnlineHeader({
 }: {
   name: string;
   phone: string | null;
-  // The fee bands, empty without delivery; the menu passes them, other pages leave the services out.
+  // The fee bands, empty without delivery; the menu passes them, other pages leave the services out
+  // and may pass an action instead.
   deliveryTiers?: OnlineMenu["restaurant"]["deliveryTiers"];
   language: Language;
   selectLanguage: (value: Language) => void;
   action?: ReactNode;
 }) {
   const m = onlineOrderMessages[language];
+  // Beside the services the number shows only where there is room, for customers without a phone at
+  // hand; on the pages without them the phone takes their place, always with its number.
+  const call = phone && (
+    <a
+      href={`tel:${phone}`}
+      aria-label={m.callNumber(formatPhone(phone))}
+      className={cn(
+        buttonVariants({ variant: "banner" }),
+        deliveryTiers && "min-w-11 px-0 max-sm:rounded-xl sm:px-4",
+      )}
+    >
+      <Phone aria-hidden="true" className="size-4.5" />
+      <span className={cn(deliveryTiers && "hidden sm:inline")}>{formatPhone(phone)}</span>
+    </a>
+  );
   return (
     <RestaurantHeader
       name={name}
       language={language}
       selectLanguage={selectLanguage}
       details={
-        deliveryTiers && (
+        deliveryTiers ? (
           <ul className="space-y-0.5">
             <ServiceLine icon={ShoppingBag} phrases={[m.pickup]} />
             {deliveryTiers.length > 0 && (
               <ServiceLine icon={Bike} phrases={deliveryPhrases(deliveryTiers, language)} />
             )}
           </ul>
+        ) : (
+          call
         )
       }
-      actions={
-        (phone || action) && (
-          <>
-            {phone && (
-              // The number itself shows where there is room, for customers without a phone at hand.
-              <a
-                href={`tel:${phone}`}
-                aria-label={m.callNumber(formatPhone(phone))}
-                className={cn(
-                  buttonVariants({ variant: "banner" }),
-                  "min-w-11 px-0 max-sm:rounded-xl sm:px-4",
-                )}
-              >
-                <Phone aria-hidden="true" className="size-4.5" />
-                <span className="hidden sm:inline">{formatPhone(phone)}</span>
-              </a>
-            )}
-            {action}
-          </>
-        )
-      }
+      actions={deliveryTiers ? call : action}
     />
   );
 }

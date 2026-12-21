@@ -61,7 +61,7 @@ function JoinCode({ guest, language }: { guest: Guest; language: Language }) {
         id="guest-current-code"
         value={guest.code}
         readOnly
-        className="h-16 pl-[0.5em] text-center font-mono text-3xl font-semibold tracking-[0.5em]"
+        className="h-16 pl-[0.5em] text-center font-mono text-3xl font-semibold md:text-3xl tracking-[0.5em]"
         onFocus={(e) => e.target.select()}
       />
       <p className="text-sm text-muted-foreground">{m.share}</p>
@@ -140,7 +140,7 @@ export function GuestPanel({ guest, language }: { guest: Guest; language: Langua
           {guest.codeRequired && (
             <Button
               variant="outline"
-              className="px-3"
+              className="px-3 aria-expanded:bg-card aria-expanded:text-foreground"
               aria-expanded={codeShown}
               aria-controls={codeShown ? "guest-join-code-details" : undefined}
               disabled={guest.busy || !guest.entranceAllowed || guest.stale}
@@ -219,7 +219,7 @@ export function GuestPanel({ guest, language }: { guest: Guest; language: Langua
             placeholder="····"
             value={guest.input}
             onChange={(e) => guest.setInput(e.target.value)}
-            className="mx-auto block h-16 w-56 pl-[0.5em] text-center font-mono text-3xl font-semibold tracking-[0.5em] placeholder:text-muted-foreground/40"
+            className="mx-auto block h-16 w-56 pl-[0.5em] text-center font-mono text-3xl font-semibold md:text-3xl tracking-[0.5em] placeholder:text-muted-foreground/40"
             aria-describedby="guest-feedback"
             disabled={guest.busy || !guest.entranceAllowed}
           />
