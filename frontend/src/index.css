@@ -21,14 +21,24 @@
   --font-display:
     "Fraunces Variable", "Songti SC", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC",
     var(--font-sans);
+  --color-shell: var(--shell);
+  --color-banner-chip: var(--restaurant-banner-chip);
+  --color-banner-text: var(--restaurant-banner-text);
+  --color-banner-detail: var(--restaurant-banner-detail);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-soft-foreground: var(--warning-soft-foreground);
   --color-success-foreground: var(--success-foreground);
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-soft-foreground: var(--success-soft-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-soft-foreground: var(--destructive-soft-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -52,41 +62,50 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* "Trattoria": cream surfaces, terracotta actions, basil for done, saffron for waiting, tomato for
-   destructive. One meaning per colour across guests, staff and owners; every text pair is >= 4.5:1. */
+/* One neutral palette for every restaurant: near-white surfaces, dark warm-grey text. Brand colour is
+   kept for the customer banner, main actions and the selected state. States have one meaning across
+   guests, staff and owners: basil for done, saffron for waiting, tomato for destructive. Each has a
+   soft pair for tinted areas; every text pair is >= 4.5:1. */
 :root {
-  --background: oklch(0.98 0.012 82);
-  --foreground: oklch(0.253 0.025 51);
-  --card: oklch(0.998 0.004 82);
-  --card-foreground: oklch(0.253 0.025 51);
+  --background: oklch(0.993 0.002 80);
+  --shell: oklch(0.966 0.003 80); /* the staff and platform page, a step below its white cards */
+  --foreground: oklch(0.225 0.008 60);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.225 0.008 60);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.253 0.025 51);
-  --primary: oklch(0.546 0.136 44);
-  --primary-foreground: oklch(0.995 0.003 70);
-  --secondary: oklch(0.946 0.023 78);
-  --secondary-foreground: oklch(0.253 0.025 51);
-  --muted: oklch(0.948 0.021 78);
-  --muted-foreground: oklch(0.477 0.032 55);
-  --accent: oklch(0.925 0.036 65);
-  --accent-foreground: oklch(0.421 0.106 43);
+  --popover-foreground: oklch(0.225 0.008 60);
+  --secondary: oklch(0.955 0.004 75);
+  --secondary-foreground: oklch(0.225 0.008 60);
+  --muted: oklch(0.955 0.004 75);
+  --muted-foreground: oklch(0.475 0.012 60);
+  --border: oklch(0.915 0.004 70);
+  --input: oklch(0.845 0.006 70);
   --success: oklch(0.535 0.098 149.9); /* basil #3F7D4E: ready, available, paid */
   --success-foreground: oklch(0.995 0.003 70);
+  --success-soft: oklch(0.95 0.03 150);
+  --success-soft-foreground: oklch(0.4 0.09 150);
   --warning: oklch(0.759 0.138 75.5); /* saffron #E3A33B: waiting, new, due soon */
   --warning-foreground: oklch(0.297 0.051 80.8);
+  --warning-soft: oklch(0.955 0.045 82);
+  --warning-soft-foreground: oklch(0.4 0.085 70);
   --destructive: oklch(0.555 0.184 28.5); /* tomato #C8372D: cancel, void, delete */
-  --border: oklch(0.898 0.027 75);
-  --input: oklch(0.854 0.034 72);
-  --ring: oklch(0.546 0.136 44);
+  --destructive-soft: oklch(0.95 0.028 25);
+  --destructive-soft-foreground: oklch(0.5 0.175 28.5);
   --radius: 0.75rem;
 
-  /* Fired clay and glazed tile. */
+  /* The default brand, terracotta: fired clay and glazed tile. */
+  --primary: oklch(0.546 0.136 44);
+  --primary-foreground: oklch(0.995 0.003 70);
+  --accent: oklch(0.945 0.028 58);
+  --accent-foreground: oklch(0.421 0.106 43);
+  --ring: oklch(0.546 0.136 44);
   --restaurant-banner-start: oklch(0.973 0.035 85);
-  --restaurant-banner-end: oklch(0.873 0.09 52);
+  --restaurant-banner-end: oklch(0.9 0.07 55);
   --restaurant-banner-text: oklch(0.324 0.082 42);
   --restaurant-banner-detail: oklch(0.397 0.068 44);
-  --restaurant-banner-edge: oklch(0.5 0.08 51);
+  --restaurant-banner-chip: oklch(1 0 0 / 0.72);
   --restaurant-banner-ink: oklch(0.554 0.139 40);
-  --restaurant-banner-pattern-opacity: 0.22;
+  --restaurant-banner-pattern-opacity: 0.13;
   --restaurant-banner-pattern: conic-gradient(
       from 45deg,
       var(--restaurant-banner-ink) 0% 25%,
@@ -95,42 +114,25 @@
       transparent 75% 100%
     )
     right bottom / 1.25rem 1.25rem;
-  --restaurant-banner-trim: linear-gradient(
-      90deg,
-      var(--restaurant-banner-ink) 0 25%,
-      var(--restaurant-banner-end) 25% 50%,
-      var(--restaurant-banner-ink) 50% 75%,
-      var(--restaurant-banner-end) 75%
-    )
-    left / 2.5rem 100%;
 }
 
-/* Restaurant themes set brand colours and the decorative customer banner. The platform preview uses
-   the same variables on each radio card. State colours and geometry are shared across themes. */
+/* Restaurant themes set only the brand colours and the decorative customer banner. The platform
+   preview uses the same variables on each radio card. Surfaces, text, state colours and geometry are
+   shared across themes. */
 [data-theme="lacquer"] {
-  --background: oklch(0.978 0.013 73);
-  --foreground: oklch(0.25 0.02 25);
-  --card-foreground: oklch(0.25 0.02 25);
-  --popover-foreground: oklch(0.25 0.02 25);
   --primary: oklch(0.438 0.146 18);
-  --secondary: oklch(0.943 0.02 69);
-  --secondary-foreground: oklch(0.25 0.02 25);
-  --muted: oklch(0.944 0.021 62);
-  --muted-foreground: oklch(0.474 0.031 34);
-  --accent: oklch(0.929 0.035 21);
+  --accent: oklch(0.948 0.022 20);
   --accent-foreground: oklch(0.42 0.13 18);
-  --border: oklch(0.895 0.024 58);
-  --input: oklch(0.855 0.03 53);
   --ring: oklch(0.438 0.146 18);
 
-  /* A lacquer sheen and two fine copper lines. */
+  /* A lacquer sheen. */
   --restaurant-banner-start: oklch(0.319 0.102 17);
-  --restaurant-banner-end: oklch(0.454 0.154 19);
+  --restaurant-banner-end: oklch(0.43 0.145 19);
   --restaurant-banner-text: oklch(0.985 0.02 79);
   --restaurant-banner-detail: oklch(0.946 0.031 70);
-  --restaurant-banner-edge: oklch(0.827 0.078 64);
+  --restaurant-banner-chip: oklch(1 0 0 / 0.16);
   --restaurant-banner-ink: oklch(0.801 0.107 64);
-  --restaurant-banner-pattern-opacity: 0.24;
+  --restaurant-banner-pattern-opacity: 0.16;
   --restaurant-banner-pattern: linear-gradient(
     128deg,
     transparent 31%,
@@ -139,84 +141,46 @@
     var(--restaurant-banner-ink) 72%,
     transparent 78%
   );
-  --restaurant-banner-trim: linear-gradient(
-    to bottom,
-    var(--restaurant-banner-ink) 1px,
-    transparent 1px 3px,
-    var(--restaurant-banner-ink) 3px
-  );
 }
 
 [data-theme="indigo"] {
-  --background: oklch(0.981 0.012 245);
-  --foreground: oklch(0.249 0.043 259);
-  --card: oklch(0.997 0.003 235);
-  --card-foreground: oklch(0.249 0.043 259);
-  --popover-foreground: oklch(0.249 0.043 259);
   --primary: oklch(0.431 0.13 259);
-  --secondary: oklch(0.945 0.021 246);
-  --secondary-foreground: oklch(0.249 0.043 259);
-  --muted: oklch(0.946 0.023 250);
-  --muted-foreground: oklch(0.475 0.045 257);
-  --accent: oklch(0.92 0.037 246);
+  --accent: oklch(0.945 0.024 250);
   --accent-foreground: oklch(0.395 0.115 259);
-  --border: oklch(0.891 0.028 250);
-  --input: oklch(0.855 0.037 250);
   --ring: oklch(0.431 0.13 259);
 
   /* Indigo glaze with concentric porcelain waves. */
   --restaurant-banner-start: oklch(0.287 0.078 260);
-  --restaurant-banner-end: oklch(0.424 0.125 251);
+  --restaurant-banner-end: oklch(0.41 0.118 253);
   --restaurant-banner-text: oklch(0.982 0.015 237);
   --restaurant-banner-detail: oklch(0.924 0.04 239);
-  --restaurant-banner-edge: oklch(0.793 0.072 238);
+  --restaurant-banner-chip: oklch(1 0 0 / 0.16);
   --restaurant-banner-ink: oklch(0.842 0.079 230);
-  --restaurant-banner-pattern-opacity: 0.19;
+  --restaurant-banner-pattern-opacity: 0.13;
   --restaurant-banner-pattern: repeating-radial-gradient(
     ellipse at 99% 120%,
     transparent 0 0.58rem,
     var(--restaurant-banner-ink) 0.61rem 0.68rem,
     transparent 0.72rem 0.88rem
   );
-  --restaurant-banner-trim: linear-gradient(
-    90deg,
-    var(--restaurant-banner-start),
-    var(--restaurant-banner-ink)
-  );
 }
 
 [data-theme="ink"] {
-  --background: oklch(0.972 0.016 90);
-  --foreground: oklch(0.228 0.012 72);
-  --card: oklch(0.996 0.007 90);
-  --card-foreground: oklch(0.228 0.012 72);
-  --popover-foreground: oklch(0.228 0.012 72);
   --primary: oklch(0.285 0.016 70);
-  --secondary: oklch(0.934 0.02 88);
-  --secondary-foreground: oklch(0.228 0.012 72);
-  --muted: oklch(0.94 0.018 89);
-  --muted-foreground: oklch(0.453 0.021 77);
-  --accent: oklch(0.913 0.022 85);
+  --accent: oklch(0.938 0.012 85);
   --accent-foreground: oklch(0.285 0.016 70);
-  --border: oklch(0.878 0.028 87);
-  --input: oklch(0.844 0.03 86);
   --ring: oklch(0.285 0.016 70);
 
   /* Sumi washes along the edge of warm washi. */
-  --restaurant-banner-start: oklch(0.984 0.019 94);
-  --restaurant-banner-end: oklch(0.913 0.032 83);
+  --restaurant-banner-start: oklch(0.984 0.012 94);
+  --restaurant-banner-end: oklch(0.925 0.022 83);
   --restaurant-banner-text: oklch(0.228 0.012 72);
   --restaurant-banner-detail: oklch(0.363 0.023 73);
-  --restaurant-banner-edge: oklch(0.444 0.031 74);
+  --restaurant-banner-chip: oklch(1 0 0 / 0.72);
   --restaurant-banner-ink: oklch(0.272 0.023 70);
-  --restaurant-banner-pattern-opacity: 0.3;
+  --restaurant-banner-pattern-opacity: 0.18;
   --restaurant-banner-pattern:
     radial-gradient(ellipse 54% 18% at 97% 81%, var(--restaurant-banner-ink) 22%, transparent 100%),
-    radial-gradient(
-      ellipse 45% 12% at 106% 70%,
-      var(--restaurant-banner-ink) 30%,
-      transparent 100%
-    ),
     linear-gradient(
       169deg,
       transparent 52%,
@@ -224,49 +188,26 @@
       transparent 87%,
       var(--restaurant-banner-ink) 100%
     );
-  --restaurant-banner-trim: linear-gradient(
-    90deg,
-    var(--restaurant-banner-end),
-    var(--restaurant-banner-ink)
-  );
 }
 
 [data-theme="taro"] {
-  --background: oklch(0.981 0.014 314);
-  --foreground: oklch(0.272 0.044 305);
-  --card: oklch(0.996 0.007 325);
-  --card-foreground: oklch(0.272 0.044 305);
-  --popover-foreground: oklch(0.272 0.044 305);
   --primary: oklch(0.489 0.142 311);
-  --secondary: oklch(0.944 0.025 315);
-  --secondary-foreground: oklch(0.272 0.044 305);
-  --muted: oklch(0.946 0.026 312);
-  --muted-foreground: oklch(0.476 0.049 309);
-  --accent: oklch(0.923 0.046 316);
+  --accent: oklch(0.948 0.028 314);
   --accent-foreground: oklch(0.425 0.121 310);
-  --border: oklch(0.889 0.041 310);
-  --input: oklch(0.852 0.045 310);
   --ring: oklch(0.489 0.142 311);
 
   /* Taro cream with soft bubbles and a berry tint. */
   --restaurant-banner-start: oklch(0.982 0.022 338);
-  --restaurant-banner-end: oklch(0.905 0.066 309);
+  --restaurant-banner-end: oklch(0.91 0.06 309);
   --restaurant-banner-text: oklch(0.294 0.088 307);
   --restaurant-banner-detail: oklch(0.414 0.078 309);
-  --restaurant-banner-edge: oklch(0.512 0.092 309);
+  --restaurant-banner-chip: oklch(1 0 0 / 0.72);
   --restaurant-banner-ink: oklch(0.693 0.135 317);
-  --restaurant-banner-pattern-opacity: 0.38;
+  --restaurant-banner-pattern-opacity: 0.22;
   --restaurant-banner-pattern:
     radial-gradient(circle 3.1rem at 97% 66%, var(--restaurant-banner-ink) 54%, transparent 72%),
     radial-gradient(circle 1.6rem at 83% 78%, var(--restaurant-banner-ink) 55%, transparent 72%),
-    radial-gradient(circle 1.1rem at 91% 29%, var(--restaurant-banner-ink) 41%, transparent 70%),
-    radial-gradient(circle 2.7rem at 72% 107%, var(--restaurant-banner-ink) 56%, transparent 73%);
-  --restaurant-banner-trim: linear-gradient(
-    90deg,
-    var(--restaurant-banner-end),
-    var(--restaurant-banner-ink) 62%,
-    var(--restaurant-banner-end)
-  );
+    radial-gradient(circle 1.1rem at 91% 29%, var(--restaurant-banner-ink) 41%, transparent 70%);
 }
 
 @layer components {
@@ -282,31 +223,17 @@
     );
   }
 
-  /* The artwork sits behind the existing content. Only the pattern fades toward the reading area. */
-  .restaurant-banner::before,
-  .restaurant-banner::after {
+  /* The artwork sits behind the content and fades toward the reading area. */
+  .restaurant-banner::before {
     content: "";
     position: absolute;
-    z-index: -1;
-    pointer-events: none;
-  }
-
-  .restaurant-banner::before {
     inset: 0;
+    z-index: -1;
     border-radius: inherit;
     background: var(--restaurant-banner-pattern);
-    mask-image: linear-gradient(108deg, transparent 31%, black 96%);
+    mask-image: linear-gradient(108deg, transparent 38%, black 100%);
     opacity: var(--restaurant-banner-pattern-opacity);
-  }
-
-  .restaurant-banner::after {
-    inset: auto 0 0;
-    height: 4px;
-    background: var(--restaurant-banner-trim);
-  }
-
-  .restaurant-banner :where(button, a) {
-    color: var(--card-foreground);
+    pointer-events: none;
   }
 
   @media (forced-colors: active) {
@@ -314,17 +241,10 @@
       background-image: none;
     }
 
-    .restaurant-banner::before,
-    .restaurant-banner::after {
+    .restaurant-banner::before {
       content: none;
     }
   }
-}
-
-/* Use the banner's contrast colours where the control meets the artwork. */
-.restaurant-banner :where([data-slot="toggle-group"], [data-slot="button"], a[href^="tel:"]) {
-  outline: 1px solid var(--restaurant-banner-edge);
-  outline-offset: -1px;
 }
 
 .restaurant-banner :where(button, a):focus-visible {
@@ -342,6 +262,11 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
+  }
+  /* StaffLayout and PlatformLayout mark their page. On the body, so it also covers what shows past
+     the page's ends when it is pulled. */
+  body:has([data-shell]) {
+    @apply bg-shell;
   }
   /* Browsers give fieldsets min-width: min-content, so one long word typed by a restaurant or a
      customer would widen the whole form or sheet instead of wrapping. */
@@ -372,4 +297,14 @@
 }
 @utility pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* The one look of a card. Cards use it through ui/card.tsx; list rows, articles and asides that need
+   their own element use the class. Single utilities (bg-*, border-*) still override it. */
+@utility surface {
+  border: 1px solid color-mix(in oklch, var(--foreground) 7%, transparent);
+  border-radius: var(--radius-2xl);
+  background-color: var(--card);
+  color: var(--card-foreground);
+  box-shadow: 0 1px 2px color-mix(in oklch, var(--foreground) 6%, transparent);
 }

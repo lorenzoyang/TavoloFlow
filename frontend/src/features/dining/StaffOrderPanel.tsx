@@ -179,9 +179,10 @@ export function StaffOrderPanel({
             defaultLanguage={defaultLanguage}
             language={language}
             disabled={frozen}
+            lines={cart.lines}
             close={options.hide}
-            add={(item, ids) => {
-              model.add(item, menu, ids);
+            add={(item, ids, quantity) => {
+              model.add(item, menu, ids, quantity);
               options.hide();
             }}
           />

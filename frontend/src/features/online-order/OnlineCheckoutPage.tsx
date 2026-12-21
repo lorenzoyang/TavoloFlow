@@ -1,3 +1,4 @@
+import { LanguageToggle } from "@/components/language-toggle";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
@@ -6,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CartLines } from "@/features/orders/OrderViews";
 import { reveal } from "@/features/menu/form-values";
-import { LanguageToggle } from "@/features/public-menu/PublicMenuViews";
+import { messages as menuMessages } from "@/features/public-menu/messages";
 import { useOnlineCheckout, type OnlineCheckoutContextValue } from "./checkout-context";
 import { onlineOrderMessages } from "./messages";
 import { MessageNotices, PendingNotice, PhoneLink } from "./OnlineViews";
@@ -149,7 +150,12 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
           <h1 className="min-w-0 flex-1 text-lg leading-tight font-semibold wrap-break-word">
             {m.checkoutTitle}
           </h1>
-          <LanguageToggle language={language} select={selectLanguage} />
+          <LanguageToggle
+            short
+            label={menuMessages[language].languages}
+            language={language}
+            select={selectLanguage}
+          />
         </div>
       </header>
       <main className="mx-auto w-full max-w-xl flex-1 space-y-4 px-4 pt-4 pb-6">

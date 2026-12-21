@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  addableQuantity,
   addItem,
   cartKey,
   CartError,
@@ -287,6 +288,32 @@ test("cart lines keep their options: identical choices merge, prices include del
     "options",
   );
   throwsIssue(() => refreshCart(cart, [tea], []), "options");
+});
+
+test("the dish sheet adds several portions at once, up to what the cart can still take", () => {
+  let cart = addItem(blank(), tea, groups, [large], 15);
+  const { options } = cart.lines[0];
+  assert.equal(cart.lines[0].quantity, 15);
+  // Five more of the same choice fit its line; another choice is a line of its own.
+  assert.equal(addableQuantity(cart.lines, tea, options), 5);
+  assert.equal(addableQuantity(cart.lines, tea, []), 20);
+  throwsIssue(() => addItem(cart, tea, groups, [large], 6), "limits");
+  cart = addItem(cart, tea, groups, [large], 5);
+  assert.equal(addableQuantity(cart.lines, tea, options), 0);
+  // A line with a note stays apart, so its portions leave the plain choice its own room.
+  const noted = editLine(cart, 0, { remark: "less ice" });
+  assert.equal(addableQuantity(noted.lines, tea, options), 20);
+  // 100 portions in all.
+  const many = [1, 2, 3, 4].map((n) => ({ ...cart.lines[0], item: { ...tea, id: uuid(200 + n) } }));
+  assert.equal(addableQuantity([...many, { ...many[0], quantity: 12 }], item, []), 8);
+  // 30 lines: only a choice already in the cart still fits.
+  const full = Array.from({ length: 30 }, (_, n) => ({
+    ...cart.lines[0],
+    quantity: 1,
+    item: { ...tea, id: uuid(300 + n) },
+  }));
+  assert.equal(addableQuantity(full, item, []), 0);
+  assert.equal(addableQuantity(full, full[0].item, options), 19);
 });
 
 test("a saved cart restores its options and pending option ids; damaged options never restore", () => {

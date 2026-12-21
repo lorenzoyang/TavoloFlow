@@ -226,8 +226,8 @@ export function useStaffOrder({
     feedback,
     notFound,
     ended,
-    add: (item: MenuItem, menu: Menu, options: string[] = []) =>
-      edit((draft) => addItem(draft, item, menu.optionGroups, options)),
+    add: (item: MenuItem, menu: Menu, options: string[] = [], quantity = 1) =>
+      edit((draft) => addItem(draft, item, menu.optionGroups, options, quantity)),
     line: (index: number, patch: Partial<Pick<CartLine, "quantity" | "remark">>) =>
       edit((draft) => editLine(draft, index, patch)),
     prepare,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Minus, Plus, ShoppingBag } from "lucide-react";
+import { Plus, ShoppingBag } from "lucide-react";
 import { LoadingState } from "@/components/loading-state";
 import { Notice, type NoticeTone } from "@/components/notice";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +14,8 @@ import { ApiError } from "@/lib/api";
 import { cn, uniqueBy } from "@/lib/utils";
 import { ordersKey, readOrders, type Order, type OrderItemStatus } from "./api";
 import { orderMessages, type OrderMessage } from "./messages";
-import { linePrice, totalCents, type CartLine } from "./state";
+import { QuantityStepper } from "./QuantityStepper";
+import { linePrice, MAX_LINE_QUANTITY, totalCents, type CartLine } from "./state";
 import { selectionIssue } from "./options";
 import { optionNames, optionSummary } from "@/lib/options";
 import type { useCart } from "./useCart";
@@ -38,7 +39,7 @@ function OrderCard({ order, language }: { order: Order; language: Language }) {
   const m = orderMessages[language];
   const cancelled = order.items.every((line) => line.status === "CANCELLED");
   return (
-    <article className="space-y-3 rounded-2xl border bg-card p-4 shadow-xs">
+    <article className="surface space-y-3 p-4">
       <header className="flex items-start justify-between gap-3">
         <p className="font-medium tabular-nums">{formatTime(order.createdAt, language)}</p>
         <Badge variant={order.status === "NEW" ? "secondary" : cancelled ? "outline" : "success"}>
@@ -280,7 +281,6 @@ export function TableOrders({
   const anyCancelled = orders.some((order) =>
     order.items.some((line) => line.status === "CANCELLED"),
   );
-  // The page header's refresh button also reloads these orders.
   return (
     <section id="table-orders" aria-labelledby="orders-title" className="space-y-4">
       <div>
@@ -395,32 +395,16 @@ export function CartLines({
             ) : (
               <>
                 <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="rounded-full"
-                    aria-label={`${m.decrease}: ${name.text}`}
-                    disabled={frozen}
-                    onClick={() => change(index, { quantity: line.quantity - 1 })}
-                  >
-                    <Minus />
-                  </Button>
-                  <span
-                    className="min-w-8 text-center text-lg font-semibold tabular-nums"
-                    aria-label={m.quantity}
-                  >
-                    {line.quantity}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="rounded-full"
-                    aria-label={`${m.increase}: ${name.text}`}
-                    disabled={frozen || !available || !optionsValid || line.quantity >= 20}
-                    onClick={() => change(index, { quantity: line.quantity + 1 })}
-                  >
-                    <Plus />
-                  </Button>
+                  <QuantityStepper
+                    quantity={line.quantity}
+                    change={(quantity) => change(index, { quantity })}
+                    canDecrease={!frozen}
+                    canIncrease={
+                      !frozen && !!available && optionsValid && line.quantity < MAX_LINE_QUANTITY
+                    }
+                    name={name.text}
+                    language={language}
+                  />
                   <span className="text-xs text-muted-foreground">
                     {m.unitPrice(formatMoney(unit, language))}
                   </span>

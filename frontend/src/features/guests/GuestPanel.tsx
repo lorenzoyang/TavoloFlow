@@ -119,7 +119,7 @@ export function GuestPanel({ guest, language }: { guest: Guest; language: Langua
   if (!guest.visit.sessionId) return null;
   if (guest.checking)
     return (
-      <p role="status" className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
+      <p role="status" className="surface p-4 text-sm text-muted-foreground">
         {m.checking}
       </p>
     );
@@ -128,7 +128,7 @@ export function GuestPanel({ guest, language }: { guest: Guest; language: Langua
     return (
       <section
         aria-labelledby="guest-title"
-        className="relative flex flex-col gap-3 rounded-2xl border border-success/30 bg-success/8 px-3 py-2"
+        className="relative flex flex-col gap-3 rounded-2xl bg-success-soft px-3 py-2"
       >
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <div className="flex min-w-0 items-center gap-2">
@@ -161,7 +161,7 @@ export function GuestPanel({ guest, language }: { guest: Guest; language: Langua
   // The page joins by itself without join codes; this button covers a failed or expired join.
   if (!guest.codeRequired)
     return (
-      <Card className="ring-primary/30">
+      <Card className="border-primary/30">
         <CardContent className="relative flex flex-col gap-4">
           <div className="space-y-1">
             <h2 className="text-lg font-semibold">{m.title}</h2>
@@ -182,7 +182,7 @@ export function GuestPanel({ guest, language }: { guest: Guest; language: Langua
     );
   if (guest.visit.skipped)
     return (
-      <section className="relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4">
+      <section className="surface relative flex flex-wrap items-center justify-between gap-3 p-4">
         <h2 className="font-semibold">{m.title}</h2>
         <Button variant="outline" disabled={!guest.entranceAllowed} onClick={guest.enter}>
           {m.enter}
@@ -191,7 +191,7 @@ export function GuestPanel({ guest, language }: { guest: Guest; language: Langua
       </section>
     );
   return (
-    <Card className="ring-primary/30">
+    <Card className="border-primary/30">
       <CardContent className="relative flex flex-col gap-4">
         <div className="space-y-1">
           <h2 className="text-lg font-semibold">{m.title}</h2>

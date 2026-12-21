@@ -72,23 +72,16 @@ test("each preset maps to exactly one data-theme block, and the default uses :ro
   assert.equal(themeAttribute("TARO"), "taro");
 });
 
-test("theme presets share state colours and geometry", () => {
+test("theme presets change only the brand, never the shared surfaces, text, states or geometry", () => {
+  const brand = ["primary", "accent", "accent-foreground", "ring"];
   for (const [name, body] of Object.entries(blocks)) {
     const properties = [...body.matchAll(/--([\w-]+):/g)].map((m) => m[1]);
     for (const property of properties)
       assert.ok(
-        !states.some((s) => property.startsWith(s)) && property !== "radius",
+        brand.includes(property) || property.startsWith("restaurant-banner-"),
         `${name} redefines --${property}`,
       );
-    for (const token of [
-      "background",
-      "foreground",
-      "primary",
-      "accent",
-      "muted-foreground",
-      "border",
-      "ring",
-    ])
+    for (const token of brand)
       assert.ok(properties.includes(token), `${name} keeps the default --${token}`);
   }
 });
@@ -98,20 +91,28 @@ test("every theme keeps text readable (WCAG AA) on its surfaces", () => {
     const p = { ...tokens(root), ...overrides };
     const pairs: [string, string, number][] = [
       ["foreground", "background", 4.5],
+      ["foreground", "shell", 4.5],
       ["foreground", "secondary", 4.5],
       ["foreground", "accent", 4.5],
       ["card-foreground", "card", 4.5],
       ["popover-foreground", "popover", 4.5],
       ["muted-foreground", "background", 4.5],
+      ["muted-foreground", "shell", 4.5],
       ["muted-foreground", "muted", 4.5],
       ["muted-foreground", "card", 4.5],
       ["primary-foreground", "primary", 4.5],
       ["primary", "background", 4.5],
       ["primary", "card", 4.5],
+      ["primary", "shell", 4.5],
       ["accent-foreground", "accent", 4.5],
       ["secondary-foreground", "secondary", 4.5],
       ["destructive", "background", 4.5],
       ["success", "background", 3],
+      ...states.flatMap((state): [string, string, number][] => [
+        ["foreground", `${state}-soft`, 4.5],
+        ["muted-foreground", `${state}-soft`, 4.5],
+        [`${state}-soft-foreground`, `${state}-soft`, 4.5],
+      ]),
       ["muted-foreground", "accent", 4.5],
       ["primary", "accent", 3],
     ];
@@ -122,41 +123,45 @@ test("every theme keeps text readable (WCAG AA) on its surfaces", () => {
   }
 });
 
-test("every banner has a distinct pattern and trim", () => {
-  for (const property of ["pattern", "trim"]) {
-    const values = [root, ...Object.values(blocks)].map(
-      (body) => new RegExp(`--restaurant-banner-${property}:\\s*([^;]+);`).exec(body)?.[1],
-    );
-    assert.ok(values.every(Boolean), `missing banner ${property}`);
-    assert.equal(new Set(values).size, THEMES.length, `shared banner ${property}`);
-  }
+test("every banner has a distinct pattern", () => {
+  const values = [root, ...Object.values(blocks)].map(
+    (body) => /--restaurant-banner-pattern:\s*([^;]+);/.exec(body)?.[1],
+  );
+  assert.ok(values.every(Boolean), "missing banner pattern");
+  assert.equal(new Set(values).size, THEMES.length, "shared banner pattern");
 });
 
-test("banner text, controls and focus have contrast at both ends and over the artwork", () => {
+test("banner text has contrast at both ends, over the artwork and on its controls", () => {
   for (const theme of THEMES) {
     const palette = palettes[theme];
     const source = blocks[themeAttribute(theme) ?? ""] ?? root;
     const opacity = Number(/--restaurant-banner-pattern-opacity:\s*([\d.]+);/.exec(source)?.[1]);
     assert.ok(opacity > 0 && opacity < 1, `${theme}: invalid artwork opacity`);
-    const ink = linearRgb(palette["restaurant-banner-ink"]).map(toSrgb);
+    // The controls' fill: white, more or less opaque.
+    const chip = Number(
+      /--restaurant-banner-chip:\s*oklch\(1 0 0 \/ ([\d.]+)\);/.exec(source)?.[1],
+    );
+    assert.ok(chip > 0 && chip < 1, `${theme}: invalid chip opacity`);
+    const over = (surface: number[], color: number[], alpha: number) =>
+      surface.map((v, i) => toLinear(toSrgb(v) * (1 - alpha) + toSrgb(color[i]) * alpha));
+    const ink = linearRgb(palette["restaurant-banner-ink"]);
     for (const stop of ["start", "end"]) {
       const base = linearRgb(palette[`restaurant-banner-${stop}`]);
       // The mask and transparent parts can only reduce coverage below this maximum.
-      const withInk = base.map((v, i) => toLinear(toSrgb(v) * (1 - opacity) + ink[i] * opacity));
-      for (const surface of [base, withInk]) {
-        for (const [property, minimum] of [
-          ["text", 4.5],
-          ["detail", 4.5],
-          ["edge", 3],
-        ] as const) {
+      const plain = [base, over(base, ink, opacity)];
+      const chips = plain.map((surface) => over(surface, [1, 1, 1], chip));
+      for (const [property, surfaces] of [
+        ["text", [...plain, ...chips]],
+        ["detail", plain],
+      ] as const)
+        for (const surface of surfaces) {
           const fg = luminance(linearRgb(palette[`restaurant-banner-${property}`]));
           const ratio = contrastRatio(fg, luminance(surface));
           assert.ok(
-            ratio >= minimum,
+            ratio >= 4.5,
             `${theme}: banner ${property} at ${stop} is ${ratio.toFixed(2)}:1`,
           );
         }
-      }
     }
   }
 });

@@ -14,6 +14,8 @@ import { DishPhoto } from "@/features/menu/ItemImage";
 import { usePhoto } from "@/features/menu/usePhoto";
 import { allergenNames, messages } from "@/features/public-menu/messages";
 import { orderMessages } from "./messages";
+import { QuantityStepper } from "./QuantityStepper";
+import { addableQuantity, type CartLine } from "./state";
 import {
   combinedAllergens,
   dishPriceCents,
@@ -30,11 +32,13 @@ type Props = {
   defaultLanguage: Language;
   language: Language;
   disabled: boolean;
+  // The cart the dish goes to: it sets how many portions can still be added.
+  lines: readonly CartLine[];
   // Guests also see the dish's photo, price, code and full description above its options; staff know
   // the menu and only choose options.
   details?: boolean;
   close: () => void;
-  add: (item: MenuItem, optionIds: string[]) => void;
+  add: (item: MenuItem, optionIds: string[], quantity: number) => void;
 };
 
 // A dish's allergens, in full: a shortened list would read as complete. A dish whose allergens the
@@ -54,12 +58,12 @@ export function AllergenLine({
   return (
     <p className="text-xs leading-5 text-muted-foreground">
       <span className="font-medium text-foreground">{m.allergens}: </span>
-      {codes.map((code) => allergenNames[language][code] ?? m.unreviewed).join(" · ")}
+      {codes.map((code) => allergenNames[language][code] ?? m.unreviewed).join("\u00a0· ")}
     </p>
   );
 }
 
-// One sheet per dish: what it is, then its options, then the button that adds it to the cart. Required
+// One sheet per dish: what it is, then its options, then how many and the button that adds them. Required
 // groups start empty: nothing is preselected, so every required choice is the guest's own.
 export function DishSheet(props: Props) {
   // Adding the dish clears it at once; the sheet keeps showing the dish while it slides down.
@@ -85,18 +89,23 @@ function DishContent({
   defaultLanguage,
   language,
   disabled,
+  lines,
   details = false,
   add,
 }: Props & { item: MenuItem }) {
   const m = orderMessages[language];
   const menu = messages[language];
   const [selected, setSelected] = useState<string[]>([]);
+  const [wanted, setWanted] = useState(1);
   const photo = usePhoto(details ? item.imageId : null);
   const own = itemGroups(item, groups);
   const options = own.flatMap((group) => group.options).filter((o) => selected.includes(o.id));
   const missing = missingGroups(item, groups, selected);
   const reason = unavailableReason(item, groups);
   const price = unitPriceCents(item, options);
+  // Another choice of options may already be in the cart, with less room left.
+  const room = addableQuantity(lines, item, options);
+  const quantity = Math.max(1, Math.min(wanted, room));
   const name = displayName(item, defaultLanguage, language);
   const description = details
     ? { zh: item.descriptionZh, it: item.descriptionIt, en: item.descriptionEn }[name.language]
@@ -125,8 +134,7 @@ function DishContent({
             aria-label={m.close}
             className={cn(
               "absolute top-8 right-3 z-10 rounded-full",
-              photo.shown &&
-                "right-7 bg-background shadow-md ring-1 ring-foreground/10 hover:bg-background",
+              photo.shown && "right-7 bg-card shadow-md ring-1 ring-foreground/10 hover:bg-card",
             )}
           />
         }
@@ -150,22 +158,21 @@ function DishContent({
         )}
         <div className="space-y-2 px-4 pt-5 pb-4">
           {/* Without a photo the first row leaves room for the close button. */}
-          <div className={cn("flex items-start justify-between gap-3", !photo.shown && "pr-12")}>
-            <div className="min-w-0 space-y-1">
-              <DrawerTitle
-                lang={name.language}
-                className="text-lg leading-snug font-semibold wrap-break-word"
-              >
-                {name.text}
-              </DrawerTitle>
+          <div className={cn("space-y-1", !photo.shown && "pr-12")}>
+            <DrawerTitle
+              lang={name.language}
+              className="text-xl leading-snug font-bold tracking-tight wrap-break-word sm:text-2xl"
+            >
+              {name.text}
               {details && item.itemCode && (
-                <p className="text-xs text-muted-foreground wrap-break-word">{item.itemCode}</p>
+                <span className="ml-2 text-sm font-medium tracking-normal text-muted-foreground">
+                  {item.itemCode}
+                </span>
               )}
-            </div>
+            </DrawerTitle>
             {details && (
               <DishPrice
-                stacked
-                className="text-lg leading-snug font-semibold text-primary"
+                className="text-lg font-semibold"
                 regular={
                   item.salePriceCents === null ? null : formatMoney(item.priceCents, language)
                 }
@@ -178,7 +185,7 @@ function DishContent({
           {description && (
             <p
               lang={name.language}
-              className="text-sm leading-6 whitespace-pre-wrap text-muted-foreground wrap-break-word"
+              className="leading-6 whitespace-pre-wrap text-muted-foreground wrap-break-word"
             >
               {description}
             </p>
@@ -194,13 +201,16 @@ function DishContent({
           )}
         </div>
         {own.length > 0 && (
-          <div className="space-y-5 border-t px-4 py-4">
+          <div className="space-y-6 px-4 pt-2 pb-4">
             {own.map((group) => {
               const groupName = label(group);
               const chosen = inGroup(group);
               const heading = (
                 <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <span lang={groupName.language} className="min-w-0 font-semibold wrap-break-word">
+                  <span
+                    lang={groupName.language}
+                    className="min-w-0 text-lg font-bold wrap-break-word"
+                  >
                     {groupName.text}
                   </span>
                   <span
@@ -218,9 +228,10 @@ function DishContent({
               // maximum, where a single optional choice is replaced by tapping another.
               if (group.minSelect > 0 && group.maxSelect === 1)
                 return (
-                  <fieldset key={group.id} className="space-y-2">
-                    <legend className="mb-2 w-full">{heading}</legend>
+                  <fieldset key={group.id}>
+                    <legend className="w-full pb-1">{heading}</legend>
                     <RadioGroup
+                      className="gap-0 divide-y"
                       value={chosen[0] ?? null}
                       onValueChange={(value) => choose(group, [String(value)])}
                       aria-label={groupName.text}
@@ -242,8 +253,8 @@ function DishContent({
                   </fieldset>
                 );
               return (
-                <fieldset key={group.id} className="space-y-2">
-                  <legend className="mb-2 w-full">{heading}</legend>
+                <fieldset key={group.id} className="divide-y">
+                  <legend className="w-full pb-1">{heading}</legend>
                   {group.options.map((option) => {
                     const checked = chosen.includes(option.id);
                     const full = group.maxSelect > 1 && chosen.length >= group.maxSelect;
@@ -289,19 +300,33 @@ function DishContent({
             {reason === "SOLD_OUT" ? menu.soldOut : menu.unreviewed}
           </p>
         )}
-        <Button
-          size="lg"
-          className="w-full"
-          disabled={disabled || reason !== null || missing.length > 0}
-          onClick={() => add(item, selected)}
-        >
-          {/* Group names are restaurant text and may be one long word. */}
-          <span className="min-w-0 wrap-break-word">
-            {missing.length > 0 && !reason
-              ? m.chooseGroups(missing.map((group) => label(group).text).join(" · "))
-              : m.addFor(formatMoney(price, language))}
-          </span>
-        </Button>
+        {!reason && room === 0 && (
+          <p className="text-center text-sm text-muted-foreground">{m.limits}</p>
+        )}
+        <div className="flex items-center gap-3">
+          <QuantityStepper
+            className="h-12"
+            quantity={quantity}
+            change={setWanted}
+            canDecrease={!disabled && quantity > 1}
+            canIncrease={!disabled && reason === null && quantity < room}
+            name={name.text}
+            language={language}
+          />
+          <Button
+            size="lg"
+            className="min-w-0 flex-1 px-3"
+            disabled={disabled || reason !== null || missing.length > 0 || room === 0}
+            onClick={() => add(item, selected, quantity)}
+          >
+            {/* Group names are restaurant text and may be one long word. */}
+            <span className="min-w-0 wrap-break-word">
+              {missing.length > 0 && !reason
+                ? m.chooseGroups(missing.map((group) => label(group).text).join(" · "))
+                : m.addFor(formatMoney(price * quantity, language))}
+            </span>
+          </Button>
+        </div>
       </div>
     </>
   );
@@ -326,22 +351,22 @@ function OptionRow({
   return (
     <label
       className={cn(
-        "flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent",
+        "flex min-h-13 min-w-0 cursor-pointer items-center gap-3 py-2.5 has-data-checked:font-semibold",
         dimmed && "cursor-not-allowed text-muted-foreground",
       )}
     >
       {control}
       <span className="min-w-0 flex-1">
-        <span lang={label.language} className="font-medium wrap-break-word">
+        <span lang={label.language} className="wrap-break-word">
           {label.text}
         </span>
         {option.allergenCodes.length > 0 && (
-          <span className="block text-xs text-muted-foreground">
+          <span className="block text-xs font-normal text-muted-foreground">
             {option.allergenCodes.map((code) => allergenNames[language][code] ?? code).join(" · ")}
           </span>
         )}
       </span>
-      <span className="shrink-0 text-right tabular-nums">
+      <span className="shrink-0 text-right font-normal text-muted-foreground tabular-nums">
         {!option.isAvailable
           ? soldOut
           : option.priceDeltaCents > 0 && m.extra(formatMoney(option.priceDeltaCents, language))}

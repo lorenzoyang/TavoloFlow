@@ -1,12 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronUp, Plus, RefreshCw, ShoppingBag, UtensilsCrossed } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronUp, Plus, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import { DishPrice } from "@/components/dish-price";
 import { EmptyState } from "@/components/empty-state";
+import { LanguageToggle } from "@/components/language-toggle";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatMoney } from "@/lib/format";
-import { displayName, isLanguage, LANGUAGES, type Language } from "@/lib/language";
+import { displayName, type Language } from "@/lib/language";
 import { useHistorySheet } from "@/lib/useHistorySheet";
 import { cn } from "@/lib/utils";
 import type { MenuItem, OptionGroup } from "@/features/menu/api";
@@ -23,127 +22,54 @@ import {
 import { totalCents, type CartLine } from "@/features/orders/state";
 import type { PublicMenu } from "./api";
 import { MenuCategoryNav } from "./MenuCategoryNav";
-import { languageLabels, messages } from "./messages";
+import { messages } from "./messages";
+import { categoryHeadingId, useCategorySpy } from "./useCategorySpy";
 import { useFallbackLanguage } from "./useGuestLanguage";
-
-const shortLabels: Record<Language, string> = { zh: "中文", it: "IT", en: "EN" };
 
 // What the menu reads from a cart; the QR cart (useCart) and the online cart (useOnlineCart) both have it.
 export type MenuCart = {
   cart: { lines: CartLine[]; pending: unknown };
   busy: boolean;
   review: unknown;
-  add: (item: MenuItem, optionIds?: string[]) => void;
+  add: (item: MenuItem, optionIds?: string[], quantity?: number) => void;
 };
 // The menu and the language its names fall back to: the QR and online bootstraps both carry them.
 type MenuData = { restaurant: { defaultLanguage: Language }; menu: PublicMenu["menu"] };
 
-export function LanguageToggle({
-  language,
-  select,
-}: {
-  language: Language;
-  select: (value: Language) => void;
-}) {
-  return (
-    <ToggleGroup
-      aria-label={messages[language].languages}
-      variant="outline"
-      spacing={0}
-      value={[language]}
-      // Pressing the current language again would empty the group; keep the selection instead.
-      onValueChange={(values) => {
-        if (isLanguage(values[0])) select(values[0]);
-      }}
-    >
-      {LANGUAGES.map((value) => (
-        <ToggleGroupItem
-          key={value}
-          value={value}
-          lang={value}
-          aria-label={languageLabels[value]}
-          className="bg-card px-2.5 aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-        >
-          {shortLabels[value]}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  );
-}
-
-export function MenuHeader({
-  data,
-  language,
-  selectLanguage,
-  refreshing,
-  refresh,
-}: {
-  data: PublicMenu;
-  language: Language;
-  selectLanguage: (value: Language) => void;
-  refreshing: boolean;
-  refresh: () => void;
-}) {
-  const m = messages[language];
-  return (
-    <RestaurantHeader
-      name={data.restaurant.name}
-      language={language}
-      selectLanguage={selectLanguage}
-      details={
-        <p className="grid min-h-11 grid-cols-1 content-center font-medium wrap-break-word">
-          {m.table} {data.table.tableLabel}
-        </p>
-      }
-      refresh={
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label={m.retry}
-          disabled={refreshing}
-          onClick={refresh}
-        >
-          <RefreshCw className={cn(refreshing && "animate-spin")} />
-        </Button>
-      }
-    />
-  );
-}
-
-// The restaurant's themed banner is shared by the QR and online pages. The
-// language switch keeps the name's row, so phones spend one row less on the header; details (the
-// table, the services) and actions (the phone) sit below, with the refresh button at their right.
+// The restaurant's themed banner, shared by the QR and online pages. The language switch keeps the
+// name's row, so phones spend one row less on the header; details (the table, the services) sit below,
+// with actions (the phone, the status page's refresh) at their right.
 export function RestaurantHeader({
   name,
   language,
   selectLanguage,
   details,
   actions,
-  refresh,
 }: {
   name: string;
   language: Language;
   selectLanguage: (value: Language) => void;
   details?: ReactNode;
   actions?: ReactNode;
-  refresh?: ReactNode;
 }) {
   return (
-    <header className="restaurant-banner border-b border-border/70 pt-safe">
-      <div className="mx-auto max-w-6xl space-y-3 px-4 pt-5 pb-4">
+    <header className="restaurant-banner pt-safe">
+      <div className="mx-auto max-w-6xl space-y-3 px-4 pt-4.5 pb-4">
         <div className="flex items-start justify-between gap-3">
-          <h1 className="min-w-0 flex-1 pt-1.5 font-display text-2xl leading-tight font-semibold wrap-break-word sm:pt-1 sm:text-3xl">
+          <h1 className="min-w-0 flex-1 pt-1 font-display text-[1.75rem] leading-tight font-semibold tracking-tight wrap-break-word sm:pt-0 sm:text-4xl">
             {name}
           </h1>
-          <LanguageToggle language={language} select={selectLanguage} />
+          <LanguageToggle
+            short
+            label={messages[language].languages}
+            language={language}
+            select={selectLanguage}
+          />
         </div>
-        {(details || actions || refresh) && (
-          <div className="flex items-end justify-between gap-3">
-            <div className="min-w-0 flex-1 space-y-3 text-(--restaurant-banner-detail)">
-              {details}
-              {actions}
-            </div>
-            {refresh}
+        {(details || actions) && (
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 text-banner-detail">{details}</div>
+            {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
           </div>
         )}
       </div>
@@ -156,14 +82,14 @@ export function RestaurantHeader({
 export function MenuSkeleton() {
   const [language] = useFallbackLanguage();
   const m = messages[language];
-  const block = "animate-pulse rounded-lg bg-muted";
+  const block = "animate-pulse rounded-lg bg-foreground/6";
   return (
     <div lang={language} className="min-h-dvh">
       <p role="status" className="sr-only">
         {m.loading}
       </p>
       <div aria-hidden="true">
-        <div className="border-b border-border/70 bg-linear-to-b from-accent to-background pt-safe">
+        <div className="bg-accent pt-safe">
           <div className="mx-auto max-w-6xl space-y-3 px-4 pt-5 pb-4">
             <div className="flex items-start justify-between gap-3">
               <div className={cn(block, "mt-1 h-8 w-48 min-w-0")} />
@@ -180,13 +106,13 @@ export function MenuSkeleton() {
             ))}
           </div>
           {[0, 1, 2].map((index) => (
-            <div key={index} className="flex gap-3 rounded-2xl border bg-card p-4">
+            <div key={index} className="flex gap-3.5 border-b py-4">
               <div className="min-w-0 flex-1 space-y-2.5">
                 <div className={cn(block, "h-5 w-2/3")} />
                 <div className={cn(block, "h-4 w-full")} />
                 <div className={cn(block, "h-4 w-1/2")} />
               </div>
-              <div className={cn(block, "size-24 shrink-0 rounded-xl")} />
+              <div className={cn(block, "size-28 shrink-0 rounded-2xl")} />
             </div>
           ))}
         </div>
@@ -225,36 +151,17 @@ function DishRow({
     name.language
   ];
   const photo = usePhoto(item.imageId);
-  const addButton = (
-    <Button
-      size="icon-lg"
-      // Above the card's stretched button, which opens the dish sheet.
-      className={cn(
-        "relative z-10 rounded-full",
-        photo.shown && "absolute -right-2 -bottom-2 border-2 border-card shadow-sm",
-      )}
-      disabled={disabled || reason !== null}
-      aria-label={`${orderMessages[language].add}: ${name.text}`}
-      onClick={add}
-    >
-      <Plus />
-      {/* Inverted against the button, so it stands out in every theme (ink's primary is nearly the
-          foreground colour); a new count remounts it to replay the pop. */}
-      {count > 0 && (
-        <span
-          key={count}
-          className="absolute -top-1.5 -right-1.5 flex min-w-6 animate-in items-center justify-center rounded-full border-2 border-primary bg-card px-1 text-xs font-semibold text-primary tabular-nums duration-200 zoom-in-50"
-        >
-          {count}
-        </span>
-      )}
-    </Button>
-  );
   return (
-    <li className="relative flex min-w-0 gap-3 rounded-2xl border bg-card p-4 shadow-xs transition-colors has-[[data-dish-open]:active]:bg-accent/60">
-      <div className="min-w-0 flex-1 space-y-1.5">
-        <h3 lang={name.language} className="text-base leading-snug font-semibold wrap-break-word">
-          {/* Its overlay covers the card, photo included (z-1 lifts it over the photo's positioned
+    <li className="relative flex min-w-0 gap-3.5 border-b py-4">
+      <div className="min-w-0 flex-1 space-y-1">
+        <h3
+          lang={name.language}
+          className={cn(
+            "text-lg leading-snug font-semibold wrap-break-word",
+            soldOut && "text-muted-foreground",
+          )}
+        >
+          {/* Its overlay covers the row, photo included (z-1 lifts it over the photo's positioned
               frame), so a tap anywhere but the add button (z-10) opens the dish sheet; the name stays
               its accessible label. A block, so a long word in the name breaks inside the column
               instead of widening an inline button. */}
@@ -262,21 +169,30 @@ function DishRow({
             type="button"
             data-dish-open=""
             onClick={open}
-            className="block w-full cursor-pointer text-left wrap-break-word outline-none after:absolute after:inset-0 after:z-1 after:rounded-2xl after:transition-shadow focus-visible:after:ring-3 focus-visible:after:ring-ring/50"
+            className="block w-full cursor-pointer text-left wrap-break-word outline-none after:absolute after:-inset-x-2 after:inset-y-0 after:z-1 after:rounded-xl after:transition-colors focus-visible:after:ring-3 focus-visible:after:ring-ring/50 active:after:bg-foreground/5"
           >
             {name.text}
+            {item.itemCode && (
+              <span className="ml-1.5 text-sm font-medium text-muted-foreground">
+                {item.itemCode}
+              </span>
+            )}
           </button>
         </h3>
-        {item.itemCode && (
-          <p className="text-xs text-muted-foreground wrap-break-word">{item.itemCode}</p>
-        )}
+        <DishPrice
+          className="flex font-semibold"
+          regular={item.salePriceCents === null ? null : formatMoney(item.priceCents, language)}
+          regularLabel={orderMessages[language].regularPrice}
+        >
+          {hasExtraCost(item, groups) ? orderMessages[language].fromPrice(price) : price}
+        </DishPrice>
         {soldOut && <Badge variant="secondary">{m.soldOut}</Badge>}
         {description && (
-          // Two lines at most, so a long description never stretches the card; the dish sheet shows
+          // Two lines at most, so a long description never stretches the row; the dish sheet shows
           // it in full. Allergens are never shortened.
           <p
             lang={name.language}
-            className="line-clamp-2 text-sm leading-6 whitespace-pre-wrap text-muted-foreground wrap-break-word"
+            className="line-clamp-2 leading-6 whitespace-pre-wrap text-muted-foreground wrap-break-word"
           >
             {description}
           </p>
@@ -287,48 +203,80 @@ function DishRow({
           language={language}
         />
       </div>
-      {/* The text column never moves; a photo only fills the price column, with the add button
-          on its corner so that button stays at the card's bottom right either way. */}
-      <div className="flex shrink-0 flex-col items-end justify-between gap-3">
-        <DishPrice
-          stacked
-          className="text-base leading-snug font-semibold text-primary"
-          regular={item.salePriceCents === null ? null : formatMoney(item.priceCents, language)}
-          regularLabel={orderMessages[language].regularPrice}
-        >
-          {hasExtraCost(item, groups) ? orderMessages[language].fromPrice(price) : price}
-        </DishPrice>
-        {photo.shown ? (
-          <div className="relative mr-2 mb-2">
-            <DishPhoto
-              imageId={photo.shown}
-              onError={photo.fail}
-              // Two columns from xl make each card about a phone's width again.
-              className={cn("size-24 sm:size-28 xl:size-24", soldOut && "opacity-60 grayscale")}
-            />
-            {addButton}
-          </div>
-        ) : (
-          addButton
+      {/* The add button keeps the same place at the row's right, on the photo's corner or alone. A
+          dish without a photo leaves the width to its text. */}
+      <div className={cn("relative shrink-0", photo.shown ? "size-28" : "w-11 self-stretch")}>
+        {photo.shown && (
+          <DishPhoto
+            imageId={photo.shown}
+            onError={photo.fail}
+            className={cn("size-28 rounded-2xl", soldOut && "opacity-60 grayscale")}
+          />
         )}
+        <AddButton
+          label={`${orderMessages[language].add}: ${name.text}`}
+          count={count}
+          disabled={disabled || reason !== null}
+          add={add}
+        />
       </div>
     </li>
   );
 }
 
-// Categories filter the list; the chip bar stays reachable while scrolling a long menu.
+// A small round button inside a 44px tap area, above the row's stretched button. Once the dish is in
+// the cart it is filled and carries the number of portions; a new count remounts it to replay the pop.
+function AddButton({
+  label,
+  count,
+  disabled,
+  add,
+}: {
+  label: string;
+  count: number;
+  disabled: boolean;
+  add: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={add}
+      className="group absolute -right-1.5 -bottom-1.5 z-10 flex size-11 items-center justify-center outline-none"
+    >
+      <span
+        className={cn(
+          "flex size-9 items-center justify-center rounded-full border shadow-md transition-transform group-focus-visible:ring-3 group-focus-visible:ring-ring/50 group-active:scale-90 group-disabled:text-muted-foreground group-disabled:shadow-none",
+          count > 0
+            ? "border-primary bg-primary text-primary-foreground group-disabled:border-border group-disabled:bg-secondary"
+            : "border-foreground/6 bg-card text-primary",
+        )}
+      >
+        <Plus aria-hidden="true" strokeWidth={2.4} className="size-5" />
+      </span>
+      {count > 0 && (
+        <span
+          key={count}
+          className="absolute -top-0.5 -right-0.5 flex h-5.5 min-w-5.5 animate-in items-center justify-center rounded-full border-2 border-primary bg-card px-1 text-xs font-semibold text-primary tabular-nums duration-200 zoom-in-50"
+        >
+          {count}
+        </span>
+      )}
+    </button>
+  );
+}
+
+// The whole menu as one page: the category bar stays on top, jumps to a category and follows the
+// scrolling.
 export function MenuList({
   data,
   language,
   cart,
-  categoryId,
-  selectCategory,
 }: {
   data: MenuData;
   language: Language;
   cart: MenuCart;
-  categoryId: string;
-  selectCategory: (id: string) => void;
 }) {
   const m = messages[language];
   const groups = data.menu.optionGroups;
@@ -345,78 +293,46 @@ export function MenuList({
   useEffect(() => {
     if (lostDish) dish.hide();
   });
-  // A removed category falls back to the full menu.
-  const selected = data.menu.categories.find((category) => category.id === categoryId);
-  useEffect(() => {
-    if (categoryId && !selected) selectCategory("");
-  }, [categoryId, selected, selectCategory]);
-
   const empty = data.menu.items.length === 0;
-  const categories = empty ? [] : selected ? [selected] : data.menu.categories;
-  const chips = useMemo(
+  const categories = useMemo(
     () =>
-      empty
-        ? []
-        : [
-            { value: "", label: m.all },
-            ...data.menu.categories.map((category) => {
-              const name = displayName(category, data.restaurant.defaultLanguage, language);
-              return { value: category.id, label: name.text, lang: name.language };
-            }),
-          ],
-    [data.menu.categories, data.restaurant.defaultLanguage, empty, language, m.all],
+      (empty ? [] : data.menu.categories).map((category) => {
+        const name = displayName(category, data.restaurant.defaultLanguage, language);
+        return { id: category.id, label: name.text, lang: name.language };
+      }),
+    [data.menu.categories, data.restaurant.defaultLanguage, empty, language],
   );
   const bar = useRef<HTMLDivElement>(null);
-  const firstHeading = useRef<HTMLHeadingElement>(null);
-  const [reveal, setReveal] = useState<{ focusHeading: boolean } | null>(null);
-  function chooseCategory(id: string, focusHeading = false) {
-    selectCategory(data.menu.categories.some((category) => category.id === id) ? id : "");
-    setReveal({ focusHeading });
-  }
-  useLayoutEffect(() => {
-    const heading = firstHeading.current;
-    if (!reveal || !heading || !bar.current) return;
-    if (reveal.focusHeading) heading.focus({ preventScroll: true });
-    const top =
-      window.scrollY + heading.getBoundingClientRect().top - bar.current.offsetHeight - 12;
-    window.scrollTo({ top, behavior: "instant" });
-  }, [reveal]);
+  const spy = useCategorySpy(categories, bar);
 
   const counts = new Map<string, number>();
   for (const line of cart.cart.lines)
     counts.set(line.item.id, (counts.get(line.item.id) ?? 0) + line.quantity);
   const disabled = cart.busy || !!cart.cart.pending || !!cart.review;
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <MenuCategoryNav
         barRef={bar}
         language={language}
-        items={chips}
-        value={selected?.id ?? ""}
-        select={chooseCategory}
+        items={categories}
+        value={spy.active}
+        select={spy.jump}
       />
       {empty && <EmptyState icon={UtensilsCrossed} title={m.empty} />}
-      {categories.map((category, index) => {
-        const name = displayName(category, data.restaurant.defaultLanguage, language);
+      {categories.map((category) => {
         const items = data.menu.items.filter((item) => item.categoryId === category.id);
         return (
-          <section
-            key={category.id}
-            className="space-y-3"
-            aria-labelledby={`category-${category.id}`}
-          >
+          <section key={category.id} aria-labelledby={categoryHeadingId(category.id)}>
             <h2
-              ref={index === 0 ? firstHeading : undefined}
-              id={`category-${category.id}`}
+              id={categoryHeadingId(category.id)}
               tabIndex={-1}
-              lang={name.language}
-              className="flex items-start gap-2.5 font-display text-xl font-semibold"
+              lang={category.lang}
+              className="text-2xl leading-tight font-bold tracking-tight wrap-break-word outline-none"
             >
-              <span aria-hidden="true" className="mt-1 h-5 w-1 shrink-0 rounded-full bg-primary" />
-              <span className="min-w-0 wrap-break-word">{name.text}</span>
+              {category.label}
             </h2>
             {items.length ? (
-              <ul className="grid gap-3 xl:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-x-9 xl:grid-cols-2">
                 {items.map((item) => {
                   const open = () => {
                     setShown(item);
@@ -440,7 +356,7 @@ export function MenuList({
                 })}
               </ul>
             ) : (
-              <p className="text-sm text-muted-foreground">{m.emptyCategory}</p>
+              <p className="border-b py-4 text-muted-foreground">{m.emptyCategory}</p>
             )}
           </section>
         );
@@ -452,9 +368,10 @@ export function MenuList({
         defaultLanguage={data.restaurant.defaultLanguage}
         language={language}
         disabled={disabled}
+        lines={cart.cart.lines}
         close={dish.hide}
-        add={(item, optionIds) => {
-          cart.add(item, optionIds);
+        add={(item, optionIds, quantity) => {
+          cart.add(item, optionIds, quantity);
           dish.hide();
         }}
       />
@@ -490,7 +407,7 @@ export function CartBar({
         type="button"
         onClick={open}
         className={cn(
-          "mx-auto flex min-h-14 w-full max-w-lg items-center gap-3 rounded-2xl px-4 py-3 text-left shadow-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+          "mx-auto flex min-h-14 w-full max-w-lg items-center gap-3 rounded-2xl px-4 py-3 text-left shadow-lg shadow-primary/25 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
           pending ? "bg-warning text-warning-foreground" : "bg-primary text-primary-foreground",
         )}
       >

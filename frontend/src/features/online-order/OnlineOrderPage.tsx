@@ -35,7 +35,7 @@ import {
 
 // Each state's icon on a round badge. State colours keep one meaning in every theme; an accepted
 // order in preparation takes the restaurant's own accent.
-const failed = { Icon: X, className: "bg-destructive/10 text-destructive" };
+const failed = { Icon: X, className: "bg-destructive-soft text-destructive-soft-foreground" };
 const done = { Icon: Check, className: "bg-success text-success-foreground" };
 const viewIcons: Record<OrderView, { Icon: LucideIcon; className: string }> = {
   awaitingPayment: { Icon: CreditCard, className: "bg-warning text-warning-foreground" },
@@ -244,7 +244,7 @@ function OrderContent({
         action={
           ended ? undefined : (
             <Button
-              variant="outline"
+              variant="banner"
               size="icon"
               aria-label={m.refresh}
               disabled={refreshing}
@@ -390,7 +390,7 @@ function OrderContent({
           <h2 id="order-items" className="font-semibold">
             {m.items}
           </h2>
-          <ul className="divide-y rounded-2xl border bg-card px-4">
+          <ul className="surface divide-y px-4">
             {order.items.map((item, index) => {
               const name = displayName(item, order.restaurant.defaultLanguage, language);
               const cancelled = item.status === "CANCELLED";

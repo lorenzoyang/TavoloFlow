@@ -4,7 +4,6 @@ type Messages = {
   menu: string;
   table: string;
   languages: string;
-  all: string;
   categories: string;
   soldOut: string;
   loading: string;
@@ -25,17 +24,11 @@ type Messages = {
   scanToOrder: string;
 };
 
-export const languageLabels: Record<Language, string> = {
-  zh: "中文",
-  it: "Italiano",
-  en: "English",
-};
 export const messages: Record<Language, Messages> = {
   zh: {
     menu: "菜单",
     table: "桌号",
     languages: "选择语言",
-    all: "全部",
     categories: "分类",
     soldOut: "已售罄",
     loading: "正在读取菜单…",
@@ -59,7 +52,6 @@ export const messages: Record<Language, Messages> = {
     menu: "Menu",
     table: "Tavolo",
     languages: "Scegli la lingua",
-    all: "Tutto",
     categories: "Categorie",
     soldOut: "Esaurito",
     loading: "Caricamento del menu…",
@@ -87,7 +79,6 @@ export const messages: Record<Language, Messages> = {
     menu: "Menu",
     table: "Table",
     languages: "Choose language",
-    all: "All",
     categories: "Categories",
     soldOut: "Sold out",
     loading: "Loading menu…",

@@ -18,6 +18,7 @@ import { pickupMessages } from "@/features/online/pickup-messages";
 import { formatPickupDateTime } from "@/lib/format";
 import {
   clearOrderToken,
+  deliveryHeadline,
   forgetReservations,
   orderEnded,
   orderView,
@@ -46,28 +47,54 @@ export function PhoneLink({
 }
 
 // What the restaurant offers, as plain text: no border or fill, so it never reads as a button beside
-// the real ones (the phone, the language switch).
-function ServiceTag({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+// the real ones (the phone, the language switch). Phrases never break inside: when one does not fit, it
+// starts a new line, where the dot before it falls outside the clipped edge.
+function ServiceLine({ icon: Icon, phrases }: { icon: LucideIcon; phrases: string[] }) {
   return (
-    <li className="inline-flex items-center gap-1.5 whitespace-nowrap">
-      <Icon aria-hidden="true" className="size-4 shrink-0" />
-      {children}
+    <li className="flex items-start gap-2">
+      <Icon aria-hidden="true" className="mt-0.75 size-4.5 shrink-0" />
+      <span className="min-w-0 overflow-hidden">
+        <span className="-ml-4 flex flex-wrap">
+          {phrases.map((phrase) => (
+            <span
+              key={phrase}
+              className="relative pl-4 whitespace-nowrap tabular-nums before:absolute before:left-1.5 before:content-['·']"
+            >
+              {phrase}
+            </span>
+          ))}
+        </span>
+      </span>
     </li>
   );
+}
+
+function deliveryPhrases(tiers: OnlineMenu["restaurant"]["deliveryTiers"], language: Language) {
+  const m = onlineOrderMessages[language];
+  const headline = deliveryHeadline(tiers);
+  if (!headline) return [m.delivery];
+  const fees = headline.feesCents.map((cents) => (cents ? formatMoney(cents, language) : m.free));
+  const { minimum } = headline;
+  return [
+    `${m.delivery} ${fees.join("–")}`,
+    ...(minimum
+      ? [(minimum.varies ? m.minOrderFrom : m.minOrderOption)(formatMoney(minimum.cents, language))]
+      : []),
+  ];
 }
 
 export function OnlineHeader({
   name,
   phone,
-  delivery,
+  deliveryTiers,
   language,
   selectLanguage,
   action,
 }: {
   name: string;
   phone: string | null;
-  // Whether delivery is offered next to pickup; the menu passes it, other pages leave the services out.
-  delivery?: boolean;
+  // The fee bands, empty without delivery; the menu passes them, other pages leave the services out.
+  deliveryTiers?: OnlineMenu["restaurant"]["deliveryTiers"];
   language: Language;
   selectLanguage: (value: Language) => void;
   action?: ReactNode;
@@ -79,15 +106,36 @@ export function OnlineHeader({
       language={language}
       selectLanguage={selectLanguage}
       details={
-        delivery === undefined ? undefined : (
-          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            <ServiceTag icon={ShoppingBag}>{m.pickup}</ServiceTag>
-            {delivery && <ServiceTag icon={Bike}>{m.delivery}</ServiceTag>}
+        deliveryTiers && (
+          <ul className="space-y-0.5">
+            <ServiceLine icon={ShoppingBag} phrases={[m.pickup]} />
+            {deliveryTiers.length > 0 && (
+              <ServiceLine icon={Bike} phrases={deliveryPhrases(deliveryTiers, language)} />
+            )}
           </ul>
         )
       }
-      actions={phone ? <PhoneLink phone={phone} language={language} /> : undefined}
-      refresh={action}
+      actions={
+        (phone || action) && (
+          <>
+            {phone && (
+              // The number itself shows where there is room, for customers without a phone at hand.
+              <a
+                href={`tel:${phone}`}
+                aria-label={m.callNumber(formatPhone(phone))}
+                className={cn(
+                  buttonVariants({ variant: "banner" }),
+                  "min-w-11 px-0 max-sm:rounded-xl sm:px-4",
+                )}
+              >
+                <Phone aria-hidden="true" className="size-4.5" />
+                <span className="hidden sm:inline">{formatPhone(phone)}</span>
+              </a>
+            )}
+            {action}
+          </>
+        )
+      }
     />
   );
 }
@@ -284,7 +332,7 @@ export function RecentReservations({
                 {m.recentEmpty}
               </p>
             ) : (
-              <ul className="divide-y rounded-xl border bg-card">
+              <ul className="surface divide-y">
                 {shown.map(({ reservation, order }) => (
                   <li key={reservation.statusToken}>
                     <Link

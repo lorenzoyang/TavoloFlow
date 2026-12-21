@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Check, List, X } from "lucide-react";
-import { FilterChips, type FilterChip } from "@/components/filter-chips";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -12,10 +11,13 @@ import {
 import { orderMessages } from "@/features/orders/messages";
 import type { Language } from "@/lib/language";
 import { useHistorySheet } from "@/lib/useHistorySheet";
+import { cn } from "@/lib/utils";
 import { messages } from "./messages";
 
+export type MenuCategory = { id: string; label: string; lang: Language };
+
 function selectedChip(viewport: HTMLElement | null) {
-  return viewport?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+  return viewport?.querySelector<HTMLButtonElement>('button[aria-current="true"]');
 }
 
 // Runs `run` once the page can scroll again. A modal sheet locks the page by hiding its overflow (Base
@@ -34,6 +36,8 @@ function whenPageScrolls(run: () => void) {
   check();
 }
 
+// The categories as one row that stays on top of the menu: each jumps to its heading, and the one being
+// read is marked. A long row swipes sideways and also offers all of them in a sheet.
 export function MenuCategoryNav({
   barRef,
   language,
@@ -43,8 +47,8 @@ export function MenuCategoryNav({
 }: {
   barRef: Ref<HTMLDivElement>;
   language: Language;
-  items: FilterChip[];
-  value: string;
+  items: MenuCategory[];
+  value: string | undefined;
   select: (id: string, focusHeading?: boolean) => void;
 }) {
   const m = messages[language];
@@ -72,14 +76,11 @@ export function MenuCategoryNav({
       // Compare with the whole toolbar, so showing the trigger cannot keep itself visible.
       setOverflows(row.getBoundingClientRect().width > available);
 
+      // The selected category sits in the middle, so the ones before and after it show too.
       const chip = selectedChip(rail)?.getBoundingClientRect();
       if (chip) {
         const bounds = rail.getBoundingClientRect();
-        const left = bounds.left + 4;
-        // Keep the selected label clear of the fade when bringing it into view.
-        const right = bounds.right - 12;
-        if (chip.left < left || chip.width > right - left) rail.scrollLeft += chip.left - left;
-        else if (chip.right > right) rail.scrollLeft += chip.right - right;
+        rail.scrollLeft += chip.left + chip.width / 2 - (bounds.left + bounds.width / 2);
       }
       measureScrollEdge();
     };
@@ -107,7 +108,7 @@ export function MenuCategoryNav({
   return (
     <div
       ref={barRef}
-      className="sticky top-0 z-20 -mx-4 bg-(--menu-category-surface) px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 [--menu-category-surface:color-mix(in_oklch,var(--background)_65%,var(--accent))] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-(--menu-category-surface) after:to-transparent"
+      className="sticky top-0 z-20 -mx-4 border-b bg-background/95 px-4 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 backdrop-blur-md"
     >
       <Drawer
         open={open}
@@ -126,24 +127,40 @@ export function MenuCategoryNav({
         }}
       >
         <div ref={toolbar} className="flex min-w-0 items-center gap-2">
-          <FilterChips
-            label={m.menu}
-            items={items}
-            value={value}
-            onChange={select}
-            className={
-              canScrollRight
-                ? "mask-[linear-gradient(to_right,black_calc(100%-12px),transparent)] has-focus-visible:mask-none"
-                : undefined
-            }
-            singleRow
-            viewportRef={viewport}
-            contentRef={content}
-          />
+          <nav
+            ref={viewport}
+            aria-label={m.categories}
+            className={cn(
+              "min-w-0 flex-1 overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden",
+              canScrollRight &&
+                "mask-[linear-gradient(to_right,black_calc(100%-20px),transparent)] has-focus-visible:mask-none",
+            )}
+          >
+            <div ref={content} className="flex w-max gap-0.5">
+              {items.map((item) => {
+                const selected = item.id === value;
+                return (
+                  <Button
+                    key={item.id}
+                    variant={selected ? "default" : "ghost"}
+                    aria-current={selected ? "true" : undefined}
+                    lang={item.lang}
+                    className={cn(
+                      "rounded-full px-3.5 text-base focus-visible:ring-inset",
+                      selected ? "font-semibold" : "text-muted-foreground",
+                    )}
+                    onClick={() => select(item.id)}
+                  >
+                    <span className="max-w-[min(14rem,60vw)] truncate">{item.label}</span>
+                  </Button>
+                );
+              })}
+            </div>
+          </nav>
           {(overflows || open) && (
             <DrawerTrigger
               aria-label={m.categories}
-              render={<Button variant="outline" size="icon" />}
+              render={<Button variant="ghost" size="icon" />}
             >
               <List aria-hidden="true" className="size-5" />
             </DrawerTrigger>
@@ -169,17 +186,17 @@ export function MenuCategoryNav({
           </div>
           <ul className="min-h-0 space-y-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-2">
             {items.map((item) => {
-              const selected = item.value === value;
+              const selected = item.id === value;
               return (
-                <li key={item.value}>
+                <li key={item.id}>
                   <Button
                     variant={selected ? "default" : "ghost"}
-                    aria-pressed={selected}
+                    aria-current={selected ? "true" : undefined}
                     lang={item.lang}
-                    className="w-full justify-between text-left"
+                    className="w-full justify-between text-left text-base"
                     onClick={() => {
                       if (pendingSelection.current !== null) return;
-                      const id = item.value;
+                      const { id } = item;
                       pendingSelection.current = id;
                       // Shown once the history step has landed and the page can scroll, so the
                       // menu and the chip row change under the closing sheet rather than after it

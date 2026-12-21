@@ -9,6 +9,7 @@ import {
   couponDiscountCents,
   createOnlineIntent,
   currentQuote,
+  deliveryHeadline,
   deliveryMinimumLabel,
   deliveryMinOrderCents,
   deliveryNote,
@@ -938,6 +939,25 @@ test("a delivery must reach its band's minimum: the quoted band's, otherwise the
   });
   assert.equal(deliveryMinimumLabel([band(3000, null), band(6000, 2500)]), null);
   assert.equal(deliveryMinimumLabel([]), null);
+});
+
+test("the menu's header says one fee or a range, and the minimum only when there is one", () => {
+  const band = (maxMeters: number, feeCents: number, minOrderCents: number | null) => ({
+    maxMeters,
+    feeCents,
+    minOrderCents,
+    freeDeliveryMinCents: null,
+  });
+  assert.equal(deliveryHeadline([]), null);
+  assert.deepEqual(deliveryHeadline([band(2000, 200, 1500), band(6000, 450, 2500)]), {
+    feesCents: [200, 450],
+    minimum: { cents: 1500, varies: true },
+  });
+  assert.deepEqual(deliveryHeadline([band(2000, 300, 1500), band(6000, 300, 1500)]), {
+    feesCents: [300],
+    minimum: { cents: 1500, varies: false },
+  });
+  assert.deepEqual(deliveryHeadline([band(2000, 0, null)]), { feesCents: [0], minimum: null });
 });
 
 test("an unknown submission keeps its saved coupon amount after reload, ahead of the form", () => {

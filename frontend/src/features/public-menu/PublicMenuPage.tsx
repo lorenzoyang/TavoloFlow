@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, X } from "lucide-react";
 import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
@@ -11,12 +11,11 @@ import { useDocumentTheme } from "@/lib/useDocumentTheme";
 import { publicMenuQuery, type PublicMenu } from "./api";
 import { GuestFallback } from "./GuestFallback";
 import { messages } from "./messages";
-import { CartBar, MenuHeader, MenuList, MenuSkeleton } from "./PublicMenuViews";
+import { CartBar, MenuList, MenuSkeleton, RestaurantHeader } from "./PublicMenuViews";
 import { useRestaurantLanguage } from "./useGuestLanguage";
 import { GuestPanel } from "@/features/guests/GuestPanel";
 import { guestKeys } from "@/features/guests/api";
 import { useGuestVisit } from "@/features/guests/useGuestVisit";
-import { ordersKey } from "@/features/orders/api";
 import { useCart } from "@/features/orders/useCart";
 import { CartPanel, TableOrders } from "@/features/orders/OrderViews";
 import { orderMessages } from "@/features/orders/messages";
@@ -46,18 +45,7 @@ function MenuContent({
   useDocumentTheme(data.restaurant.theme);
   const guest = useGuestVisit(token, data, confirmedAt, error);
   const cart = useCart(token, data, guest, confirmedAt);
-  // The header's refresh button is the page's only one: it also reloads the table's orders.
-  const client = useQueryClient();
-  const sessionId = guest.visit.sessionId;
-  const tableOrders = ordersKey(data.restaurant.id, data.table.id, sessionId ?? "");
-  const ordersFetching = useIsFetching({ queryKey: tableOrders, exact: true }) > 0;
-  function refreshAll() {
-    refresh();
-    if (guest.verified && sessionId)
-      void client.invalidateQueries({ queryKey: tableOrders, exact: true });
-  }
   const wide = useMediaQuery(WIDE_SCREEN);
-  const [categoryId, setCategoryId] = useState("");
   const [view, setView] = useState<"menu" | "orders">("menu");
   // The phone cart is a history step, so the back gesture closes it instead of leaving the menu.
   const canRestoreCart =
@@ -106,23 +94,18 @@ function MenuContent({
       onDone={wide ? undefined : cartSheet.hide}
     />
   );
-  const menu = (
-    <MenuList
-      data={data}
-      language={language}
-      cart={cart}
-      categoryId={categoryId}
-      selectCategory={setCategoryId}
-    />
-  );
+  const menu = <MenuList data={data} language={language} cart={cart} />;
   return (
     <div lang={language} className="min-h-dvh">
-      <MenuHeader
-        data={data}
+      <RestaurantHeader
+        name={data.restaurant.name}
         language={language}
         selectLanguage={selectLanguage}
-        refreshing={refreshing || ordersFetching}
-        refresh={refreshAll}
+        details={
+          <p className="font-medium wrap-break-word">
+            {m.table} {data.table.tableLabel}
+          </p>
+        }
       />
       <div className="mx-auto max-w-6xl px-4 pb-36 lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-8 lg:pb-12">
         <main className="min-w-0 space-y-5 pt-5">
@@ -172,14 +155,14 @@ function MenuContent({
               ) : (
                 menu
               )}
-              <footer className="border-t pt-5 text-xs leading-6 text-muted-foreground">
+              <footer className="text-sm leading-6 text-muted-foreground">
                 <p>{m.allergyHint}</p>
               </footer>
             </>
           )}
         </main>
         {wide && !guest.visit.ended && (
-          <aside className="sticky top-6 mt-5 max-h-[calc(100dvh-3rem)] overflow-y-auto rounded-2xl border bg-card p-5 shadow-xs">
+          <aside className="surface sticky top-6 mt-5 max-h-[calc(100dvh-3rem)] overflow-y-auto p-5">
             {cartPanel}
           </aside>
         )}
