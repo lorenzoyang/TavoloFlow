@@ -28,7 +28,7 @@ export function ThemeChoices({
             <label
               key={theme}
               data-theme={themeAttribute(theme) ?? undefined}
-              className="group flex min-w-0 cursor-pointer flex-col rounded-xl border bg-background focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring has-checked:border-primary has-disabled:cursor-not-allowed has-disabled:opacity-50"
+              className="group flex min-w-0 cursor-pointer flex-col rounded-xl border bg-card focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring has-checked:border-primary has-disabled:cursor-not-allowed has-disabled:opacity-50"
             >
               <input
                 type="radio"
@@ -143,13 +143,7 @@ export function Section({
 }) {
   const id = useId();
   return (
-    <section
-      aria-labelledby={id}
-      className={cn(
-        "rounded-2xl bg-card p-4 shadow-xs ring-1 ring-foreground/10 sm:p-5",
-        className,
-      )}
-    >
+    <section aria-labelledby={id} className={cn("surface p-4 sm:p-5", className)}>
       <h2 id={id} className="text-lg font-semibold">
         {title}
       </h2>

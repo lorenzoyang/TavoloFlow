@@ -173,7 +173,7 @@ function TablesContent({ account }: { account: CurrentAccount }) {
           />
         }
       />
-      <div className="mb-5 space-y-3">
+      <div className="mb-5 space-y-3 empty:hidden">
         <ServiceSuspendedNotice account={account} />
         {notice && inline === null && <Notice tone="success">{notice}</Notice>}
         {(query.isError || query.fetchStatus === "paused") && (
@@ -211,7 +211,7 @@ function TablesContent({ account }: { account: CurrentAccount }) {
                 <h2 className="min-w-0 text-lg font-semibold wrap-break-word">
                   {table.tableLabel}
                 </h2>
-                <Badge variant={table.activeSessionId ? "default" : "outline"}>
+                <Badge variant={table.activeSessionId ? "soft" : "outline"}>
                   {table.activeSessionId ? m.dining : m.free}
                 </Badge>
                 {!owner && !table.isEnabled && <Badge variant="outline">{m.disabled}</Badge>}

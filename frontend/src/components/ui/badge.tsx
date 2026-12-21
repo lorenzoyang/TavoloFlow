@@ -9,6 +9,8 @@ const badgeVariants = cva(
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground [a]:hover:bg-primary/80",
+        // Soft brand colour: in use, selected.
+        soft: "bg-accent text-accent-foreground",
         secondary: "bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80",
         success: "bg-success-soft text-success-soft-foreground",
         warning: "bg-warning text-warning-foreground",

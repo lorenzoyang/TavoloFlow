@@ -182,7 +182,7 @@ function MenuContent({ account }: { account: CurrentAccount }) {
           />
         }
       />
-      <div className="mb-5 space-y-3">
+      <div className="mb-5 space-y-3 empty:hidden">
         {notice && inline === null && <Notice tone="success">{notice}</Notice>}
         {query.isError && <Notice tone="error">{m.readError}</Notice>}
       </div>

@@ -23,7 +23,8 @@ export function CategoryOrder({
   return (
     <div className="space-y-3">
       <Button
-        variant="outline"
+        variant="ghost"
+        className="-ml-3"
         disabled={disabled}
         aria-expanded={open}
         aria-controls={id}

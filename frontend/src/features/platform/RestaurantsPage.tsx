@@ -88,7 +88,7 @@ function Restaurants({ account, search, navigate }: ListProps & { account: Platf
         </Notice>
       )}
       {actions.message && <Notice className="mb-4">{actions.message}</Notice>}
-      <div className="mb-5 grid grid-cols-2 items-end gap-3 rounded-2xl bg-card p-4 shadow-xs ring-1 ring-foreground/10 lg:grid-cols-[1.5fr_1fr_1fr_1fr]">
+      <div className="surface mb-5 grid grid-cols-2 items-end gap-3 p-4 lg:grid-cols-[1.5fr_1fr_1fr_1fr]">
         <form
           role="search"
           className="col-span-2 space-y-2 lg:col-span-1"
@@ -163,7 +163,7 @@ function Restaurants({ account, search, navigate }: ListProps & { account: Platf
             key={r.id}
             to="/platform/restaurants/$restaurantId"
             params={{ restaurantId: r.id }}
-            className="flex min-w-0 flex-col gap-3 rounded-2xl bg-card p-4 shadow-xs ring-1 ring-foreground/10 transition-colors outline-none hover:bg-accent/40 focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="surface flex min-w-0 flex-col gap-3 p-4 transition-colors outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <span className="flex items-start justify-between gap-3">
               <span className="min-w-0 text-lg font-semibold wrap-break-word">{r.name}</span>

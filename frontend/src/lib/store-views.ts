@@ -4,6 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 // factory from storeKey, so other features can refresh a view without importing that feature.
 export type StoreView =
   | "kitchen"
+  | "kitchen-count"
   | "pass"
   | "floor"
   | "dining"

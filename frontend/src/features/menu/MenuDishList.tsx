@@ -91,7 +91,7 @@ export function MenuDishList({
             ) : (
               <div className="flex flex-wrap gap-1.5">
                 {item.allergenCodes.map((code) => (
-                  <Badge variant="outline" key={code}>
+                  <Badge variant="secondary" key={code}>
                     {allergenLabel(
                       menu.allergens.find((option) => option.code === code) ?? {
                         code,
