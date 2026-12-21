@@ -102,7 +102,7 @@ export function JoinCode({
         id="staff-join-code"
         readOnly
         value={code.joinCode}
-        className="h-16 bg-card pl-[0.5em] text-center font-mono text-4xl font-semibold tracking-[0.5em]"
+        className="h-16 bg-card pl-[0.5em] text-center font-mono text-4xl font-semibold tracking-[0.5em] md:text-4xl"
         onFocus={(e) => e.target.select()}
       />
     </div>

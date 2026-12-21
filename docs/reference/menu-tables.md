@@ -313,7 +313,8 @@ orders, bill, account, subscription/contact information or platform-only map URL
 `publicRequest` omits credentials and store-auth failure handling. The guest route stays outside store
 AuthBoundary and never fetches store `/me`. The anonymous query key is `["public", "qr", token]` and
 survives store login/logout. Bootstrap refreshes every 30 seconds while foreground polling is allowed,
-and on focus/reconnect or manual refresh. Access and ordering use separate guest-scoped requests.
+and on focus/reconnect; the menu has no permanent refresh button, and a failed read offers its retry
+in the warning. Access and ordering use separate guest-scoped requests.
 
 Suspended service, dine-in that the platform has not turned on (`dineInEnabled: false`), disabled table
 and paused ordering still permit menu browsing. The primary entrance notice prioritizes service
@@ -329,31 +330,42 @@ restaurant that loads afterwards. Guest pages set `<html lang>`, which sheets in
 A confirmed `QR_NOT_FOUND` replaces cached menu data and hides the old menu. Network failures retain
 earlier data with a warning. Sold-out dishes remain visible.
 After guests join a table, a compact status row confirms access and offers the join code when
-required. The code opens inline and can be copied. The QR and online menus share a sticky,
-single-row category filter tinted with the restaurant theme. When the category buttons
-exceed the available width, a fixed list icon button labelled Categories opens a scrollable
-directory in menu order, starting with All. The right edge fades while more categories can be
-scrolled into view and clears at the end or when a category button has visible keyboard focus.
-Selecting a category filters the dishes and brings its heading into view. A category picked in the
-directory is shown while the directory is still closing, so the menu and the category row are
-already in place when it has gone; its heading then takes focus. Closing the directory
-with the back gesture or dismissing it keeps the current filter and scroll position.
-On both menus, dish cards place the name and price at the top and show the dish code below the
-name when set. A card shows at most two lines of the description, so a long one never stretches the
-card or its neighbour in the two-column layout. Cards list declared allergens in full, never shortened,
-omit the line for a reviewed empty list, and show a pending-review message for unreviewed dishes. Both
-menus show a cross-contact notice in the footer.
-A dish on sale shows its regular price struck through above the sale price. A tap anywhere on a card
+required. The code opens inline and can be copied.
+
+The QR and online menus are one continuous page: every category has its heading, in menu order, and
+there is no "All" filter. A sticky single-row category bar sits on top: tapping a category brings its
+heading under the bar, and the bar marks the category being read as the page scrolls
+(`useCategorySpy`, with its pure rules in `features/public-menu/category-spy.ts`): the last heading
+that has reached the bar's lower edge, the last category once the page ends (a short last category can
+never bring its heading up), and a tapped category until the page moves from where the tap left it.
+Nothing is tracked while the menu is hidden behind the checkout. When the category buttons exceed the
+available width, a fixed list icon button labelled Categories opens a scrollable directory in menu
+order. The right edge fades while more categories can be scrolled into view and clears at the end or
+when a category button has visible keyboard focus. A category picked in the directory is shown while
+the directory is still closing, so the menu and the category row are already in place when it has
+gone; its heading then takes focus. Closing the directory with the back gesture or dismissing it keeps
+the scroll position.
+
+On both menus each dish is a row between thin lines: the name with its code, the price, at most two
+lines of the description and the allergens on the left, and the photo (112px, rounded) on the right.
+A dish without a photo uses the same row without a placeholder, and the add button keeps one right
+edge with or without a photo; once the dish is in the cart the button is filled and shows the number of
+portions. From the widest screens the rows form two columns. Rows list declared allergens in full,
+never shortened, omit the line for a reviewed empty list, and show a pending-review message for
+unreviewed dishes. Both menus show a cross-contact notice in the footer.
+A dish on sale shows its regular price struck through before the sale price. A tap anywhere on a row
 but its add button opens the dish sheet (`features/orders/DishSheet.tsx`), a bottom sheet of at most
 90% of the screen height: the photo across its width (a 4:3 crop of the stored square, at most 40% of
 the screen height), the name, code and price, the full description, the allergens of the dish and of the
-options chosen so far, the option groups and an "Add · price" button. A sold-out or unreviewed dish
-still opens; the sheet names the reason above the disabled button (`unavailableReason` in
-`features/orders/options.ts`, shared with the card). The add button puts a dish without option groups
-straight into the cart; a dish with option groups opens its sheet instead, its price reads "from" when
-an option costs extra, and it shows as sold out once a required group has fewer options in
-stock than its minimum. Staff take orders with the same sheet without the photo, code, price and
-description. The dish sheet and the phone cart sheet are history steps (`lib/useHistorySheet.ts`):
+options chosen so far, the option groups, then a quantity stepper beside an "Add · price" button whose
+price is for every portion. The stepper starts at 1 and stops at what the line and the cart still take
+(20 per line, 100 portions, `addableQuantity` in `features/orders/state.ts`). A sold-out or unreviewed
+dish still opens; the sheet names the reason above the disabled button (`unavailableReason` in
+`features/orders/options.ts`, shared with the row). The add button puts one portion of a dish without
+option groups straight into the cart; a dish with option groups opens its sheet instead, its price
+reads "from" when an option costs extra, and it shows as sold out once a required group has fewer
+options in stock than its minimum. Staff take orders with the same sheet without the photo, code, price
+and description. The dish sheet and the phone cart sheet are history steps (`lib/useHistorySheet.ts`):
 the back gesture closes them rather than leaving the menu, which keeps its scroll position. They and
 the category directory are drawers (`components/ui/drawer.tsx`) with a handle strip on top: a swipe
 down closes them once their content is scrolled to the top, past half the sheet or with a flick, and

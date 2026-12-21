@@ -918,8 +918,15 @@ QR page, the phone cart sheet and the dish sheet are history steps (`lib/useHist
 the back gesture closes them instead of leaving the page, and the menu keeps its scroll position; like
 the close buttons, a swipe down closes them and the category directory once their content is at the
 top. The header
-shows the restaurant's phone as a `tel:` button in every status, and the services offered as plain
-text with icons, never styled like a button. Customer pages and staff order and bill cards group
+shows the restaurant's phone as a `tel:` button in every status (an icon on phones, with the full number
+as its accessible name; the number beside it on wider screens), and the services offered as plain text
+with icons, never styled like a button: "Pickup", and with delivery its fee and minimum order
+(`deliveryHeadline` in `state.ts`): one fee when every band costs the same, otherwise the lowest and the
+highest, "free" for a zero fee, then the minimum order as in the checkout's delivery option, left out
+when some band has none. The fee and the minimum are two phrases that never break inside: the minimum
+moves to a second line when the row is too narrow, with no separator left at the end of the first.
+The order status and privacy pages show the phone with its number in the header's second row, beside
+the status page's reread. Customer pages and staff order and bill cards group
 digits for display. Dial links use the stored phone. A status other than `OPEN` is
 explained by a text-only notice below it and keeps the checkout closed; browsing and building a cart
 stay possible. The cart repeats the reason as a warning above its disabled button, and the phone cart
@@ -1278,8 +1285,9 @@ then shows the address with the doorbell notes as text and a route icon button b
 the driving route from the restaurant's coordinates (`routeUrl`, the customer's own text as
 destination, so Google Maps shows the road distance that decides the band) or, without coordinates, a
 plain search (`mapsUrl`, labelled "Open in Maps"), right above the band choice it decides. The line
-that says how to accept carries a small outlined red "Reject" button on its right. One tap on 10, 20, 30 or 45
-minutes accepts an immediate pickup. A reservation shows the requested date and time and offers only
+that says how to accept carries a small outlined red "Reject" button on its right. The times are soft buttons in the
+restaurant's accent colour, two to a row, so the one-tap choices never read as a single main action.
+One tap on 10, 20, 30 or 45 minutes accepts an immediate pickup. A reservation shows the requested date and time and offers only
 the preparation times that still fit. A quoted delivery shows "delivery fee X · about Y km · quoted to the
 customer", with no band to pick and its times enabled at once. Any other delivery first takes a band,
 picked from the restaurant's current ones (compact cells, four to a row, so eight bands fit two rows,
