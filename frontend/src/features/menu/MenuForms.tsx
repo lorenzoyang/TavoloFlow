@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, FieldLabel, FieldDescription, FieldError, FieldSet } from "@/components/ui/field";
+import { salePercentOff } from "@/features/orders/options";
 import { ApiError, fieldErrors } from "@/lib/api";
 import { formatCents, formatMoney, parsePrice } from "@/lib/format";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
@@ -351,7 +352,8 @@ export function ItemForm({
     typedPrice !== null && typedSale !== null && typedSale < typedPrice
       ? {
           amount: formatMoney(typedPrice - typedSale, language),
-          percent: Math.round(((typedPrice - typedSale) * 100) / typedPrice),
+          // The same figure as the badge guests see.
+          percent: salePercentOff({ priceCents: typedPrice, salePriceCents: typedSale }) ?? 0,
         }
       : null;
   function submit(event: FormEvent<HTMLFormElement>) {

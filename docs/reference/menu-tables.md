@@ -381,7 +381,7 @@ never shortened, omit the line for a reviewed empty list, and show a pending-rev
 unreviewed dishes. Both menus show a cross-contact notice in the footer.
 A dish on sale shows its regular price struck through before the sale price, with a "−N%" badge in the
 restaurant's brand colour here and in the dish sheet: whole percent, rounded down, and none below 1%
-(`salePercentOff` in `features/orders/options.ts`). A tap anywhere on a row
+(`salePercentOff` in `features/orders/options.ts`, also shown in the owner's dish form). A tap anywhere on a row
 but its add button opens the dish sheet (`features/orders/DishSheet.tsx`), a bottom sheet of at most
 90% of the screen height: the photo across its width (a 4:3 crop of the stored square, at most 40% of
 the screen height), the name, code and price, the full description, the allergens of the dish and of the
