@@ -376,7 +376,7 @@ function PaymentForm({
         {PAYMENT_MODES.map((mode) => (
           <label
             key={mode}
-            className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent has-data-disabled:cursor-not-allowed has-data-disabled:opacity-60"
+            className="choice-row items-start has-data-disabled:cursor-not-allowed has-data-disabled:opacity-60"
           >
             <RadioGroupItem
               value={mode}

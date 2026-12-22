@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Receipt } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
@@ -10,7 +9,6 @@ import { PageHeader } from "@/components/page-header";
 import { RefreshButton } from "@/components/refresh-button";
 import { SyncStatus } from "@/components/sync-status";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button-variants";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import type { CurrentAccount } from "@/features/accounts/api";
 import { SessionName } from "@/components/session-name";
@@ -22,24 +20,10 @@ import { cn } from "@/lib/utils";
 import { activeSessionsQuery } from "./api";
 import { ActiveBillPanel } from "./BillViews";
 import { billingMessages } from "./messages";
+import { OwnerOnlyNotice } from "./OwnerOnlyNotice";
 import { refundOnClose, type BillSummary } from "./state";
 import { useLiveView } from "@/lib/useLiveView";
 
-export function OwnerOnlyNotice() {
-  const m = billingMessages[useStaffLanguage()];
-  return (
-    <Notice
-      tone="warning"
-      action={
-        <Link to="/staff/floor" className={buttonVariants({ variant: "outline" })}>
-          {m.toFloor}
-        </Link>
-      }
-    >
-      {m.ownerOnly}
-    </Notice>
-  );
-}
 // What closing a bill paid online gives back, while dishes are cancelled.
 function RefundSummary({ bill }: { bill: BillSummary }) {
   const language = useStaffLanguage();
@@ -124,7 +108,7 @@ function BillingContent({ account, sessionId, select }: Props & { account: Curre
                 aria-pressed={sessionId === bill.sessionId}
                 onClick={() => select(bill.sessionId)}
                 className={cn(
-                  "surface flex min-w-0 flex-col gap-2 p-4 text-left transition-colors outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50",
+                  "surface surface-action flex min-w-0 flex-col gap-2 p-4 text-left",
                   sessionId === bill.sessionId && "ring-2 ring-primary",
                 )}
               >

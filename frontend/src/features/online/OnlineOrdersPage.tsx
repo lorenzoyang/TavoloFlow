@@ -757,10 +757,7 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
         >
           {(["NONE", ...rejectReasons(rejecting?.fulfillment ?? "PICKUP")] as const).map(
             (value) => (
-              <label
-                key={value}
-                className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm font-medium transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent"
-              >
+              <label key={value} className="choice-row font-medium">
                 <RadioGroupItem value={value} />
                 {value === "NONE" ? m.noReason : m.reasons[value]}
               </label>

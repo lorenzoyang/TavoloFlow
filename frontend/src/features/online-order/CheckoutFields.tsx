@@ -68,10 +68,7 @@ export function FulfillmentFields({
             {(["PICKUP", "DELIVERY"] as const).map((value) => {
               const Icon = value === "PICKUP" ? ShoppingBag : Bike;
               return (
-                <label
-                  key={value}
-                  className="flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm font-medium transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent"
-                >
+                <label key={value} className="choice-row font-medium">
                   <RadioGroupItem value={value} />
                   <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
                   <span className="min-w-0">
@@ -189,10 +186,7 @@ export function PaymentFields({
         {(["ONLINE", "OFFLINE"] as const).map((method) => {
           const Icon = method === "ONLINE" ? CreditCard : Banknote;
           return (
-            <label
-              key={method}
-              className="flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm font-medium transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent"
-            >
+            <label key={method} className="choice-row font-medium">
               <RadioGroupItem value={method} aria-invalid={showMissing || undefined} />
               <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
               <span className="min-w-0">

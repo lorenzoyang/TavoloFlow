@@ -39,7 +39,7 @@ import {
   type HistorySearch,
 } from "./state";
 import { HistoricalBill } from "./BillViews";
-import { OwnerOnlyNotice } from "./BillingPage";
+import { OwnerOnlyNotice } from "./OwnerOnlyNotice";
 
 const label = "space-y-2 text-sm font-medium";
 // A native date input needs about 160px for the date and its calendar button, more than half a
@@ -262,7 +262,7 @@ function HistoryContent({ account, search, navigate }: Props & { account: Curren
                 })
               }
               className={cn(
-                "surface flex w-full items-center gap-3 p-4 text-left transition-colors outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50",
+                "surface surface-action flex w-full items-center gap-3 p-4 text-left",
                 row.sessionId === search.sessionId && "ring-2 ring-primary",
               )}
             >

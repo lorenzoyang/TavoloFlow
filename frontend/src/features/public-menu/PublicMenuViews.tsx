@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/empty-state";
 import { LanguageToggle } from "@/components/language-toggle";
 import { Badge } from "@/components/ui/badge";
 import { formatMoney } from "@/lib/format";
-import { displayName, type Language } from "@/lib/language";
+import { descriptionIn, displayName, type Language } from "@/lib/language";
 import { useHistorySheet } from "@/lib/useHistorySheet";
 import { cn } from "@/lib/utils";
 import type { MenuItem, OptionGroup } from "@/features/menu/api";
@@ -156,9 +156,7 @@ function DishRow({
   const soldOut = reason === "SOLD_OUT";
   const price = formatMoney(dishPriceCents(item), language);
   const name = displayName(item, defaultLanguage, language);
-  const description = { zh: item.descriptionZh, it: item.descriptionIt, en: item.descriptionEn }[
-    name.language
-  ];
+  const description = descriptionIn(item, name.language);
   const photo = usePhoto(item.imageId);
   return (
     <li className="relative flex min-w-0 gap-3.5 border-b py-4">

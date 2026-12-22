@@ -6,7 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Drawer, DrawerClose, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { formatMoney } from "@/lib/format";
-import { displayName, type Language } from "@/lib/language";
+import { descriptionIn, displayName, type Language } from "@/lib/language";
 import { useClosingContent } from "@/lib/useClosingContent";
 import { cn } from "@/lib/utils";
 import type { MenuItem, MenuOption, OptionGroup } from "@/features/menu/api";
@@ -108,9 +108,7 @@ function DishContent({
   const room = addableQuantity(lines, item, options);
   const quantity = Math.max(1, Math.min(wanted, room));
   const name = displayName(item, defaultLanguage, language);
-  const description = details
-    ? { zh: item.descriptionZh, it: item.descriptionIt, en: item.descriptionEn }[name.language]
-    : null;
+  const description = details ? descriptionIn(item, name.language) : null;
   const dishPrice = formatMoney(dishPriceCents(item), language);
   const label = (value: Parameters<typeof displayName>[0]) =>
     displayName(value, defaultLanguage, language);

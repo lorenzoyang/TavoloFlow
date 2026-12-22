@@ -308,3 +308,12 @@
   color: var(--card-foreground);
   box-shadow: 0 1px 2px color-mix(in oklch, var(--foreground) 6%, transparent);
 }
+/* A whole card that opens something: written after `surface`. */
+@utility surface-action {
+  @apply transition-colors outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50;
+}
+/* The label around a radio or checkbox: the whole row is the target and takes the brand accent once
+   chosen. Its text, spacing and disabled look stay with the caller. */
+@utility choice-row {
+  @apply flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent;
+}

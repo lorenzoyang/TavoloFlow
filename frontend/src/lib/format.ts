@@ -94,6 +94,10 @@ export function formatPickupDate(date: string, language: Language) {
   };
 }
 
+// Whole minutes since a moment, never negative when clocks disagree.
+export const minutesSince = (at: string, now: number) =>
+  Math.max(0, Math.floor((now - Date.parse(at)) / 60_000));
+
 // "19:05" in the restaurant's time zone, for compact rows where the date is implied.
 export function formatTime(
   value: string | number,
