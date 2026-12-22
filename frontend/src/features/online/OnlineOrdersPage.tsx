@@ -6,6 +6,7 @@ import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { RefreshButton } from "@/components/refresh-button";
+import { SyncStatus } from "@/components/sync-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -603,6 +604,7 @@ function OnlineOrdersContent({ account }: { account: CurrentAccount }) {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title={m.title}
+        status={<SyncStatus receivedAt={model.pending.data?.receivedAt} stalled={model.stalled} />}
         actions={
           <RefreshButton
             label={m.refresh}

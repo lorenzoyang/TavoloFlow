@@ -299,7 +299,6 @@ function BillTotal({
                 {feeAction && (
                   <Button
                     variant="outline"
-                    size="sm"
                     aria-label={m.online.editFee}
                     disabled={feeAction.disabled}
                     onClick={feeAction.onClick}
@@ -487,10 +486,7 @@ export function ActiveBillPanel({
         )}
         <div className="ml-auto flex items-center gap-2">
           {bill?.newItemCount ? (
-            <Link
-              to="/staff/kitchen"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-            >
+            <Link to="/staff/kitchen" className={buttonVariants({ variant: "outline" })}>
               {m.toKitchen}
             </Link>
           ) : null}

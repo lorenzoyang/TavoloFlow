@@ -34,6 +34,7 @@ import {
 } from "./state";
 import type { SettingsCardProps } from "./settings-card";
 import { useCardEditor } from "./useCardEditor";
+import { SettingsTitle } from "./SettingsTitle";
 
 // OWNER: the week of hours. Folded, the card shows a summary; the form opens from its edit button
 // and folds again after a save or Cancel.
@@ -76,11 +77,7 @@ export function HoursSettingsCard({ settings, busy, send, feedback, edited }: Se
     setError("");
     close();
   }
-  const heading = (
-    <h2 ref={headingRef} tabIndex={-1} className="font-semibold outline-none">
-      {m.hoursTitle}
-    </h2>
-  );
+  const heading = <SettingsTitle ref={headingRef}>{m.hoursTitle}</SettingsTitle>;
   if (!editing)
     return (
       <Card>

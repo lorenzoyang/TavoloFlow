@@ -113,7 +113,7 @@ const zh = {
         ? "接受线上订单后，会出现在这里。"
         : "开桌后，用餐中的桌会出现在这里。",
   pendingBadge: (count: number) => `待处理 ${count}`,
-  tableSummary: (orders: number, time: string) => `共 ${orders} 笔 · ${time} 开桌`,
+  tableSummary: (orders: number, time: string) => `共 ${orders} 笔 · ${time}\u00a0开桌`,
   // Accepted online orders (pickup): the same bill, worded for a customer who collects.
   online: {
     bill: "账单",
@@ -123,7 +123,7 @@ const zh = {
     estimated: (time: string) => `预计 ${time}`,
     closedTitle: (name: string) => `${name} · 已结束`,
     closedHint: "这一单已结束，顾客的订单页会显示结果。",
-    summary: (time: string) => `${time} 接单`,
+    summary: (time: string) => `${time}\u00a0接单`,
     paidButton: "已取餐，核对收款",
     paidTitle: "确认已取餐并收款",
     confirmPaid: "请确认顾客已取餐并完成线下收款，再关闭这一单。",
@@ -339,7 +339,7 @@ export const billingMessages: Record<Language, typeof zh> = {
           ? "Gli ordini online accettati compaiono qui."
           : "I tavoli aperti compaiono qui.",
     pendingBadge: (count) => `Da fare ${count}`,
-    tableSummary: (orders, time) => `${plural(orders, "ordine", "ordini")} · aperto ${time}`,
+    tableSummary: (orders, time) => `${plural(orders, "ordine", "ordini")} · aperto\u00a0${time}`,
     online: {
       bill: "Conto",
       totalDue: "Da incassare",
@@ -347,7 +347,7 @@ export const billingMessages: Record<Language, typeof zh> = {
       estimated: (time) => `Previsto ${time}`,
       closedTitle: (name) => `${name} · ordine chiuso`,
       closedHint: "Ordine concluso: la pagina del cliente mostra l’esito.",
-      summary: (time) => `accettato ${time}`,
+      summary: (time) => `accettato\u00a0${time}`,
       paidButton: "Ritirato, verifica incasso",
       paidTitle: "Conferma ritiro e incasso",
       confirmPaid: "Conferma che il cliente ha ritirato l’ordine e hai incassato, poi chiudilo.",
@@ -550,7 +550,7 @@ export const billingMessages: Record<Language, typeof zh> = {
           ? "Accepted online orders show up here."
           : "Open tables show up here.",
     pendingBadge: (count) => `To do ${count}`,
-    tableSummary: (orders, time) => `${plural(orders, "order", "orders")} · opened ${time}`,
+    tableSummary: (orders, time) => `${plural(orders, "order", "orders")} · opened\u00a0${time}`,
     online: {
       bill: "Bill",
       totalDue: "Due",
@@ -558,7 +558,7 @@ export const billingMessages: Record<Language, typeof zh> = {
       estimated: (time) => `Expected ${time}`,
       closedTitle: (name) => `${name} · order closed`,
       closedHint: "This order is closed: the customer’s order page shows the outcome.",
-      summary: (time) => `accepted ${time}`,
+      summary: (time) => `accepted\u00a0${time}`,
       paidButton: "Collected, check payment",
       paidTitle: "Confirm collection and payment",
       confirmPaid: "Confirm the customer collected the order and paid, then close it.",
