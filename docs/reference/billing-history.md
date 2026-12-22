@@ -95,15 +95,16 @@ refund. An open bill's orders follow one another without cards of their own and 
 checkout needs: each line's quantity, name, options, remark, price and state, the state as coloured
 text (saffron to do, basil ready, muted cancelled) rather than a badge, the unit price only for several
 portions, and for a table each round's time (online
-orders have one order, so no header). History rows mark only the closure reason with a badge and give the closing time to the minute,
-with the date; history cards add what disputes need: the order's status, exact
-time and ID, its remaining amount labelled "dishes" (菜品, Piatti, Dishes), never "due", the original
-amount when it differs, dish codes and READY/cancellation times. Only the bill total, which adds the
-delivery fee and takes off a coupon, says what to collect. Online bills omit the order and line counts
-(one order each), and a table that never ordered shows "This table ordered nothing" instead of a total.
-A line's unit price already includes its chosen options' deltas; the options appear under its name.
-Cancelled lines retain original prices and content and are shown as excluded from receivables.
-There is no cancellation reason or whole-order note.
+orders have one order, so no header). History rows mark only the closure reason with a badge and
+give the closing time to the minute, with the date unless the list covers a single day; history
+cards add what disputes need: the order's status, exact time and ID, its remaining amount labelled
+"dishes" (菜品, Piatti, Dishes), never "due", the original amount when it differs, dish codes and
+READY/cancellation times. Only the bill total, which adds the delivery fee and takes off a coupon,
+says what to collect. Online bills omit the order and line counts (one order each), and a table that
+never ordered shows "This table ordered nothing" instead of a total. A line's unit price already
+includes its chosen options' deltas; the options appear under its name. Cancelled lines retain
+original prices and content and are shown as excluded from receivables. There is no cancellation
+reason or whole-order note.
 
 Bill paging is over **orders**, ascending `(createdAt, id)`, including all lines for each loaded order.
 Cursors bind restaurant, visit, active/history mode and bill version. An old active-bill cursor after a
@@ -194,9 +195,11 @@ the same bill never run together.
 
 The selected session ID stays in URL search on Bill and Floor. OWNER-only pages check role before
 mounting restricted queries. Activity polling runs every 30 seconds while visible/online, refreshing
-on resume, reconnect and relevant writes. Failed, stale (30 seconds) or not-yet-synchronized-after-resume
-bills cannot close. Routine initial/resume synchronization only warns after a three-second grace;
-offline/errors warn immediately. This grace does not permit writes.
+on resume, reconnect and relevant writes. Failed, stale (30 seconds) or
+not-yet-synchronized-after-resume bills cannot close. Routine initial/resume synchronization only
+warns after a three-second grace; offline/errors warn immediately. This grace does not permit
+writes. The bills page shows its last read time beside the title (`SyncStatus`) and warns when the
+list itself is more than 45 seconds old.
 
 Entering confirmation copies the displayed summary. Later polling cannot replace that snapshot. A
 changed version, amount, order count or relevant state invalidates it. POST uses exactly the version
@@ -222,6 +225,13 @@ session, table, bill, kitchen and history data. The separate pass screen refresh
 state and protected responses.
 
 ## History filters
+
+Four chips cover the usual questions: today, yesterday, the last 7 days (today included) and this
+month so far. They send explicit dates counted from the restaurant's local day (`historyDates` in
+`features/billing/state.ts`), except today, which is the page without dates. "Filters" folds the rest:
+two dates, the table and the closure reason, sent together with "Search". Its badge counts the active
+ones, with dates outside the chips counted as one, because no chip shows them. "Clear filters" keeps
+the chosen quick range. The line above the list names the range, the filters and the number of bills.
 
 Parameters: `fromDate`, `toDate` (`YYYY-MM-DD`), `tableLabel`, `closeReason`, cursor and limit. Omit both
 dates to use the restaurant's local today from TimeProvider; explicit dates must be paired. Both dates
