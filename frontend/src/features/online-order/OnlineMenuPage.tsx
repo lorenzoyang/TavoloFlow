@@ -165,7 +165,7 @@ function MenuContent({
         <OnlineHeader
           name={data.restaurant.name}
           phone={phone}
-          deliveryTiers={data.restaurant.deliveryEnabled ? data.restaurant.deliveryTiers : []}
+          delivery={data.restaurant.deliveryEnabled}
           language={language}
           selectLanguage={selectLanguage}
         />

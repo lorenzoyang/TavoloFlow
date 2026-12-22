@@ -920,11 +920,10 @@ the close buttons, a swipe down closes them and the category directory once thei
 top. The header
 shows the restaurant's phone as a `tel:` button in every status (an icon on phones, with the full number
 as its accessible name; the number beside it on wider screens), and the services offered as plain text
-with icons, never styled like a button: "Pickup", and with delivery its fee and minimum order
-(`deliveryHeadline` in `state.ts`): one fee when every band costs the same, otherwise the lowest and the
-highest, "free" for a zero fee, then the minimum order as in the checkout's delivery option, left out
-when some band has none. The fee and the minimum are two phrases that never break inside: the minimum
-moves to a second line when the row is too narrow, with no separator left at the end of the first.
+with icons on one row, never styled like a button: "Pickup" and, with delivery, "Delivery". The header
+names no fee or minimum order: both depend on the customer's distance, which the menu does not know, so
+checkout tells them (the delivery option's minimum, then the quote or the price list), and the header
+keeps the same height in every language.
 The order status and privacy pages show the phone with its number in the header's second row, beside
 the status page's reread. Customer pages and staff order and bill cards group
 digits for display. Dial links use the stored phone. A status other than `OPEN` is

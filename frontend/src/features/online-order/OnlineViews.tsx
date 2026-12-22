@@ -18,7 +18,6 @@ import { pickupMessages } from "@/features/online/pickup-messages";
 import { formatPickupDateTime } from "@/lib/format";
 import {
   clearOrderToken,
-  deliveryHeadline,
   forgetReservations,
   orderEnded,
   orderView,
@@ -47,60 +46,36 @@ export function PhoneLink({
 }
 
 // What the restaurant offers, as plain text: no border or fill, so it never reads as a button beside
-// the real ones (the phone, the language switch). Phrases never break inside: when one does not fit, it
-// starts a new line, where the dot before it falls outside the clipped edge.
-function ServiceLine({ icon: Icon, phrases }: { icon: LucideIcon; phrases: string[] }) {
+// the real ones (the phone, the language switch). Only the services' names, never fees or minimums:
+// those depend on the customer's distance, which checkout tells them.
+function ServiceTag({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return (
-    <li className="flex items-start gap-2">
-      <Icon aria-hidden="true" className="mt-0.75 size-4.5 shrink-0" />
-      <span className="min-w-0 overflow-hidden">
-        <span className="-ml-4 flex flex-wrap">
-          {phrases.map((phrase) => (
-            <span
-              key={phrase}
-              className="relative pl-4 whitespace-nowrap tabular-nums before:absolute before:left-1.5 before:content-['·']"
-            >
-              {phrase}
-            </span>
-          ))}
-        </span>
-      </span>
+    <li className="flex items-center gap-1.5 whitespace-nowrap">
+      <Icon aria-hidden="true" className="size-4.5 shrink-0" />
+      {children}
     </li>
   );
-}
-
-function deliveryPhrases(tiers: OnlineMenu["restaurant"]["deliveryTiers"], language: Language) {
-  const m = onlineOrderMessages[language];
-  const headline = deliveryHeadline(tiers);
-  if (!headline) return [m.delivery];
-  const fees = headline.feesCents.map((cents) => (cents ? formatMoney(cents, language) : m.free));
-  const { minimum } = headline;
-  return [
-    `${m.delivery} ${fees.join("–")}`,
-    ...(minimum
-      ? [(minimum.varies ? m.minOrderFrom : m.minOrderOption)(formatMoney(minimum.cents, language))]
-      : []),
-  ];
 }
 
 export function OnlineHeader({
   name,
   phone,
-  deliveryTiers,
+  delivery,
   language,
   selectLanguage,
   action,
 }: {
   name: string;
   phone: string | null;
-  // The fee bands, empty without delivery; the menu passes them, other pages leave the services out
+  // Whether delivery is offered beside pickup; the menu passes it, other pages leave the services out
   // and may pass an action instead.
-  deliveryTiers?: OnlineMenu["restaurant"]["deliveryTiers"];
+  delivery?: boolean;
   language: Language;
   selectLanguage: (value: Language) => void;
   action?: ReactNode;
 }) {
   const m = onlineOrderMessages[language];
+  const services = delivery !== undefined;
   // Beside the services the number shows only where there is room, for customers without a phone at
   // hand; on the pages without them the phone takes their place, always with its number.
   const call = phone && (
@@ -109,11 +84,11 @@ export function OnlineHeader({
       aria-label={m.callNumber(formatPhone(phone))}
       className={cn(
         buttonVariants({ variant: "banner" }),
-        deliveryTiers && "min-w-11 px-0 max-sm:rounded-xl sm:px-4",
+        services && "min-w-11 px-0 max-sm:rounded-xl sm:px-4",
       )}
     >
       <Phone aria-hidden="true" className="size-4.5" />
-      <span className={cn(deliveryTiers && "hidden sm:inline")}>{formatPhone(phone)}</span>
+      <span className={cn(services && "hidden sm:inline")}>{formatPhone(phone)}</span>
     </a>
   );
   return (
@@ -122,18 +97,16 @@ export function OnlineHeader({
       language={language}
       selectLanguage={selectLanguage}
       details={
-        deliveryTiers ? (
-          <ul className="space-y-0.5">
-            <ServiceLine icon={ShoppingBag} phrases={[m.pickup]} />
-            {deliveryTiers.length > 0 && (
-              <ServiceLine icon={Bike} phrases={deliveryPhrases(deliveryTiers, language)} />
-            )}
+        services ? (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1">
+            <ServiceTag icon={ShoppingBag}>{m.pickup}</ServiceTag>
+            {delivery && <ServiceTag icon={Bike}>{m.delivery}</ServiceTag>}
           </ul>
         ) : (
           call
         )
       }
-      actions={deliveryTiers ? call : action}
+      actions={services ? call : action}
     />
   );
 }

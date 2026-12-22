@@ -367,18 +367,6 @@ export function feeRange(tiers: readonly { maxMeters: number; feeCents: number }
   };
 }
 
-// What the menu's header says about delivery: one fee when every band costs the same, otherwise the
-// lowest and the highest, and the minimum order; null without bands. Checkout tells the exact fee.
-export function deliveryHeadline(tiers: readonly DeliveryTier[]) {
-  const range = feeRange(tiers);
-  if (!range) return null;
-  const { minCents, maxCents } = range;
-  return {
-    feesCents: minCents === maxCents ? [minCents] : [minCents, maxCents],
-    minimum: deliveryMinimumLabel(tiers),
-  };
-}
-
 // Why "Place order" cannot be tapped now, shown right above it; null when it can. The first reason
 // wins: the browser must be live and the ordering context known, then the address must be in range
 // and the dishes must reach the minimum. While the fee still has to be asked for, the same button asks
