@@ -21,14 +21,6 @@ export const isPageEnd = (scrollY: number, viewHeight: number, pageHeight: numbe
   scrollY > 0 && scrollY + viewHeight >= pageHeight - 2;
 
 // Where the category row scrolls to bring the marked category to its middle (offset: how far that
-// category's centre is from the row's), and whether it glides there. Only a move of at most the row's
-// own width glides, so a pick far along the row never sweeps every category past the customer.
-export function centeredScroll(
-  scrollLeft: number,
-  offset: number,
-  width: number,
-  maxScroll: number,
-) {
-  const left = Math.min(Math.max(scrollLeft + offset, 0), Math.max(maxScroll, 0));
-  return { left, glide: Math.abs(left - scrollLeft) <= width };
-}
+// category's centre is from the row's), as far as the row can go.
+export const centeredScroll = (scrollLeft: number, offset: number, maxScroll: number) =>
+  Math.min(Math.max(scrollLeft + offset, 0), Math.max(maxScroll, 0));

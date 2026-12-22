@@ -340,9 +340,9 @@ that has reached the bar's lower edge, the last category once the page ends (a s
 never bring its heading up), and a tapped category until the page moves from where the tap left it.
 Nothing is tracked while the menu is hidden behind the checkout. The jump to a heading is instant,
 never a long scroll. The bar keeps the marked category in its middle, so the ones before and after it
-show too: a change glides the row there when the move is at most the row's own width and jumps
-otherwise, so a far pick never sweeps every category past; the first paint, a resize and reduced
-motion move it at once (`centeredScroll`). Only the colour marks the category, never a bolder label
+show too: a change glides the row there however far, because a row jumping sideways reads as a
+flash, most of all under the directory as it closes; the first paint, a resize and reduced motion move
+it at once (`centeredScroll`). Only the colour marks the category, never a bolder label
 that would push the others along. The row scrolls only sideways, and a pressed category does not sink
 like other buttons: a row taller than its bar let a swipe drag it up and down on iOS. When the
 category buttons exceed the available width, a fixed list icon button labelled Categories opens a

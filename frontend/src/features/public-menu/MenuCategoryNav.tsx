@@ -22,22 +22,21 @@ function selectedChip(viewport: HTMLElement | null) {
 }
 
 // The selected category sits in the middle, so the ones before and after it show too. A change of
-// category glides there over a short way (never with reduced motion), so the row moves along instead of
-// jumping at every heading; the first paint, a resize and a far pick put it there at once.
+// category glides there (never with reduced motion), however far: a row that jumps sideways reads as a
+// flash, most of all under the category directory as it closes. The first paint and a resize put it
+// there at once.
 function centerSelected(rail: HTMLElement, mayGlide: boolean) {
   const chip = selectedChip(rail)?.getBoundingClientRect();
   if (!chip) return;
   const bounds = rail.getBoundingClientRect();
   const current = Math.max(0, rail.scrollLeft);
-  const { left, glide } = centeredScroll(
+  const left = centeredScroll(
     current,
     chip.left + chip.width / 2 - (bounds.left + bounds.width / 2),
-    rail.clientWidth,
     rail.scrollWidth - rail.clientWidth,
   );
   if (Math.abs(left - current) < 1) return;
-  const smooth =
-    mayGlide && glide && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const smooth = mayGlide && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   rail.scrollTo({ left, behavior: smooth ? "smooth" : "instant" });
 }
 
