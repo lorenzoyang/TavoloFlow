@@ -338,9 +338,15 @@ heading under the bar, and the bar marks the category being read as the page scr
 (`useCategorySpy`, with its pure rules in `features/public-menu/category-spy.ts`): the last heading
 that has reached the bar's lower edge, the last category once the page ends (a short last category can
 never bring its heading up), and a tapped category until the page moves from where the tap left it.
-Nothing is tracked while the menu is hidden behind the checkout. When the category buttons exceed the
-available width, a fixed list icon button labelled Categories opens a scrollable directory in menu
-order. The right edge fades while more categories can be scrolled into view and clears at the end or
+Nothing is tracked while the menu is hidden behind the checkout. The jump to a heading is instant,
+never a long scroll. The bar keeps the marked category in its middle, so the ones before and after it
+show too: a change glides the row there when the move is at most the row's own width and jumps
+otherwise, so a far pick never sweeps every category past; the first paint, a resize and reduced
+motion move it at once (`centeredScroll`). Only the colour marks the category, never a bolder label
+that would push the others along. The row scrolls only sideways, and a pressed category does not sink
+like other buttons: a row taller than its bar let a swipe drag it up and down on iOS. When the
+category buttons exceed the available width, a fixed list icon button labelled Categories opens a
+scrollable directory in menu order. The right edge fades while more categories can be scrolled into view and clears at the end or
 when a category button has visible keyboard focus. A category picked in the directory is shown while
 the directory is still closing, so the menu and the category row are already in place when it has
 gone; its heading then takes focus. Closing the directory with the back gesture or dismissing it keeps
@@ -348,6 +354,8 @@ the scroll position.
 
 On both menus each dish is a row between thin lines: the name with its code, the price, at most two
 lines of the description and the allergens on the left, and the photo (112px, rounded) on the right.
+A photo still loading shows a grey square and fades in once it arrives, so a jump to a far category
+never makes photos pop in; one the browser already has shows at once (`DishPhoto`).
 A dish without a photo uses the same row without a placeholder, and the add button keeps one right
 edge with or without a photo; once the dish is in the cart the button is filled and shows the number of
 portions. From the widest screens the rows form two columns. Rows list declared allergens in full,

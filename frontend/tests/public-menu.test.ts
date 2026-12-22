@@ -9,7 +9,12 @@ import {
   saveLanguage,
   selectedLanguage,
 } from "../src/features/public-menu/language.ts";
-import { categoryAt, isHeld, isPageEnd } from "../src/features/public-menu/category-spy.ts";
+import {
+  categoryAt,
+  centeredScroll,
+  isHeld,
+  isPageEnd,
+} from "../src/features/public-menu/category-spy.ts";
 import { publicMenuUrl, isLocalOnlyUrl } from "../src/features/tables/qr-url.ts";
 
 test("guest language uses the owner's preference unless a valid explicit choice exists", () => {
@@ -191,4 +196,20 @@ test("only a scrolled page has an end, so a short menu starts at its first categ
   assert.equal(isPageEnd(0, 800, 700), false);
   assert.equal(isPageEnd(1200, 800, 2000), true);
   assert.equal(isPageEnd(1000, 800, 2000), false);
+});
+
+test("the category row glides to the marked category only over a short way", () => {
+  // The next category, about one chip along: it glides.
+  assert.deepEqual(centeredScroll(200, 90, 320, 1000), { left: 290, glide: true });
+  // Exactly the row's width still glides; farther jumps.
+  assert.deepEqual(centeredScroll(0, 320, 320, 1000), { left: 320, glide: true });
+  assert.deepEqual(centeredScroll(0, 700, 320, 1000), { left: 700, glide: false });
+  assert.deepEqual(centeredScroll(900, -800, 320, 1000), { left: 100, glide: false });
+  // The row cannot scroll past its ends, and the clamped distance decides the glide.
+  assert.deepEqual(centeredScroll(50, -120, 320, 1000), { left: 0, glide: true });
+  assert.deepEqual(centeredScroll(950, 2000, 320, 1000), { left: 1000, glide: true });
+  assert.deepEqual(centeredScroll(400, 900, 320, 600), { left: 600, glide: true });
+  // A row that fits the screen never moves.
+  assert.deepEqual(centeredScroll(0, 80, 320, 0), { left: 0, glide: true });
+  assert.deepEqual(centeredScroll(0, 80, 320, -4), { left: 0, glide: true });
 });

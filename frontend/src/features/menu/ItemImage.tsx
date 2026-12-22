@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { ImageOff, ImagePlus, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,9 @@ import { menuMessages } from "./messages";
 // Matches the API's upload limit, so an oversized photo is refused before it is sent.
 const maxPhotoBytes = 15 * 1024 * 1024;
 
-// The dish name sits next to every photo, so the image itself is decorative.
+// The dish name sits next to every photo, so the image itself is decorative. className sizes the grey
+// square the photo fades in over once it arrives, so a photo still loading (for example after a jump to
+// a far category) never pops in; one the browser already has shows at once.
 export function DishPhoto({
   imageId,
   onError,
@@ -22,17 +24,41 @@ export function DishPhoto({
   onError: () => void;
   className?: string;
 }) {
+  const image = useRef<HTMLImageElement>(null);
+  // The photo shown and whether it fades in. Only a photo that arrives later fades, so the transition
+  // is switched on together with it: a sheet measuring itself as it opens makes the browser style the
+  // photo as waiting first, and a transition there from the start would fade in a photo it already had.
+  const [loaded, setLoaded] = useState<{ id: string; fade: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const element = image.current;
+    if (element?.complete && element.naturalWidth > 0) setLoaded({ id: imageId, fade: false });
+  }, [imageId]);
+  const shown = loaded?.id === imageId ? loaded : null;
   return (
-    <img
-      src={menuImageUrl(imageId)}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      width={640}
-      height={640}
-      onError={onError}
-      className={cn("aspect-square shrink-0 rounded-xl bg-muted object-cover", className)}
-    />
+    <div
+      className={cn(
+        "relative aspect-square shrink-0 overflow-hidden rounded-xl bg-muted",
+        className,
+      )}
+    >
+      <img
+        ref={image}
+        src={menuImageUrl(imageId)}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        width={640}
+        height={640}
+        onLoad={() =>
+          setLoaded((current) => (current?.id === imageId ? current : { id: imageId, fade: true }))
+        }
+        onError={onError}
+        className={cn(
+          "absolute inset-0 size-full rounded-[inherit] object-cover",
+          !shown ? "opacity-0" : shown.fade && "transition-opacity duration-200",
+        )}
+      />
+    </div>
   );
 }
 

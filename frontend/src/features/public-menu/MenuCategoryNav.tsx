@@ -12,12 +12,33 @@ import { orderMessages } from "@/features/orders/messages";
 import type { Language } from "@/lib/language";
 import { useHistorySheet } from "@/lib/useHistorySheet";
 import { cn } from "@/lib/utils";
+import { centeredScroll } from "./category-spy";
 import { messages } from "./messages";
 
 export type MenuCategory = { id: string; label: string; lang: Language };
 
 function selectedChip(viewport: HTMLElement | null) {
   return viewport?.querySelector<HTMLButtonElement>('button[aria-current="true"]');
+}
+
+// The selected category sits in the middle, so the ones before and after it show too. A change of
+// category glides there over a short way (never with reduced motion), so the row moves along instead of
+// jumping at every heading; the first paint, a resize and a far pick put it there at once.
+function centerSelected(rail: HTMLElement, mayGlide: boolean) {
+  const chip = selectedChip(rail)?.getBoundingClientRect();
+  if (!chip) return;
+  const bounds = rail.getBoundingClientRect();
+  const current = Math.max(0, rail.scrollLeft);
+  const { left, glide } = centeredScroll(
+    current,
+    chip.left + chip.width / 2 - (bounds.left + bounds.width / 2),
+    rail.clientWidth,
+    rail.scrollWidth - rail.clientWidth,
+  );
+  if (Math.abs(left - current) < 1) return;
+  const smooth =
+    mayGlide && glide && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  rail.scrollTo({ left, behavior: smooth ? "smooth" : "instant" });
 }
 
 // Runs `run` once the page can scroll again. A modal sheet locks the page by hiding its overflow (Base
@@ -75,13 +96,7 @@ export function MenuCategoryNav({
       if (!available) return;
       // Compare with the whole toolbar, so showing the trigger cannot keep itself visible.
       setOverflows(row.getBoundingClientRect().width > available);
-
-      // The selected category sits in the middle, so the ones before and after it show too.
-      const chip = selectedChip(rail)?.getBoundingClientRect();
-      if (chip) {
-        const bounds = rail.getBoundingClientRect();
-        rail.scrollLeft += chip.left + chip.width / 2 - (bounds.left + bounds.width / 2);
-      }
+      centerSelected(rail, false);
       measureScrollEdge();
     };
 
@@ -95,7 +110,13 @@ export function MenuCategoryNav({
       rail.removeEventListener("scroll", measureScrollEdge);
       observer.disconnect();
     };
-  }, [items, value]);
+  }, [items]);
+
+  // Runs after the measurement above, which has already centred the first category on the first
+  // paint. Kept apart from it, so the observer's first report after a change cannot cut a glide short.
+  useLayoutEffect(() => {
+    if (viewport.current) centerSelected(viewport.current, true);
+  }, [value]);
 
   const { open, show, hide, hideThen } = sheet;
   useLayoutEffect(() => {
@@ -127,11 +148,13 @@ export function MenuCategoryNav({
         }}
       >
         <div ref={toolbar} className="flex min-w-0 items-center gap-2">
+          {/* Scrolls only sideways: a row that could also move up and down follows the slant of a
+              swipe on iOS, dragging the categories inside the bar. */}
           <nav
             ref={viewport}
             aria-label={m.categories}
             className={cn(
-              "min-w-0 flex-1 overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden",
+              "min-w-0 flex-1 overflow-x-auto overflow-y-hidden scrollbar-none [&::-webkit-scrollbar]:hidden",
               canScrollRight &&
                 "mask-[linear-gradient(to_right,black_calc(100%-20px),transparent)] has-focus-visible:mask-none",
             )}
@@ -145,9 +168,12 @@ export function MenuCategoryNav({
                     variant={selected ? "default" : "ghost"}
                     aria-current={selected ? "true" : undefined}
                     lang={item.lang}
+                    // Only the colour marks the selected category: a bolder label would widen it
+                    // and push the others along. Unlike other buttons, a pressed category does not
+                    // sink, which would make the row taller than the bar and let it move up and down.
                     className={cn(
-                      "rounded-full px-3.5 text-base focus-visible:ring-inset",
-                      selected ? "font-semibold" : "text-muted-foreground",
+                      "rounded-full px-3.5 text-base transition-colors duration-200 focus-visible:ring-inset active:not-aria-[haspopup]:translate-y-0",
+                      !selected && "text-muted-foreground",
                     )}
                     onClick={() => select(item.id)}
                   >
