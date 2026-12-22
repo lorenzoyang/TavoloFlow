@@ -1,5 +1,6 @@
 import type { MenuItem, OptionGroup } from "../menu/api.ts";
 import { isUuid } from "../../lib/ids.ts";
+import type { OrderItemStatus } from "./api.ts";
 import { chosenOptions, selectionIssue, unitPriceCents, type ChosenOption } from "./options.ts";
 
 // expectedUnitPriceCents includes the chosen options' deltas.
@@ -336,6 +337,16 @@ export function persistCart(
   } catch {
     throw new CartError("storage");
   }
+}
+
+// The one state an order's heading shows a guest: received while the kitchen still has any of it,
+// cancelled when every dish is, ready otherwise. A line repeats its own state only when it differs.
+export function orderHeadline(order: {
+  status: "NEW" | "PROCESSED";
+  items: readonly { status: OrderItemStatus }[];
+}): OrderItemStatus {
+  if (order.status === "NEW") return "NEW";
+  return order.items.every((line) => line.status === "CANCELLED") ? "CANCELLED" : "READY";
 }
 
 type FailureDisposition = "ended" | "reauthenticate" | "editable" | "unknown";

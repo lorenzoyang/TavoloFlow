@@ -13,7 +13,7 @@ import { GuestFallback } from "./GuestFallback";
 import { messages } from "./messages";
 import { CartBar, MenuList, MenuSkeleton, RestaurantHeader } from "./PublicMenuViews";
 import { useRestaurantLanguage } from "./useGuestLanguage";
-import { GuestPanel } from "@/features/guests/GuestPanel";
+import { GuestPanel, JoinCodeButton, JoinedMark } from "@/features/guests/GuestPanel";
 import { guestKeys } from "@/features/guests/api";
 import { useGuestVisit } from "@/features/guests/useGuestVisit";
 import { useCart } from "@/features/orders/useCart";
@@ -102,13 +102,20 @@ function MenuContent({
         language={language}
         selectLanguage={selectLanguage}
         details={
-          <p className="font-medium wrap-break-word">
-            {m.table} {data.table.tableLabel}
+          <p className="flex items-center gap-1.5 font-medium">
+            <span className="min-w-0 wrap-break-word">
+              {m.table} {data.table.tableLabel}
+            </span>
+            <JoinedMark guest={guest} language={language} />
           </p>
+        }
+        actions={
+          guest.verified &&
+          guest.codeRequired && <JoinCodeButton guest={guest} language={language} />
         }
       />
       <div className="mx-auto max-w-6xl px-4 pb-36 lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-8 lg:pb-12">
-        <main className="min-w-0 space-y-5 pt-5">
+        <main className="relative min-w-0 space-y-5 pt-5">
           <GuestPanel guest={guest} language={language} />
           {guest.visit.ended ? (
             cartPanel
@@ -119,7 +126,7 @@ function MenuContent({
                   {serviceNotice}
                 </Notice>
               )}
-              {!serviceNotice && !guest.verified && (
+              {!serviceNotice && !guest.verified && !guest.checking && (
                 <p className="text-sm leading-6 text-muted-foreground">{m.order}</p>
               )}
               {error && (

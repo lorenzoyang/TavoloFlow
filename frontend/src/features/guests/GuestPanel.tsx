@@ -53,7 +53,7 @@ function JoinCode({ guest, language }: { guest: Guest; language: Language }) {
   const m = guestCopy(language, guest.codeRequired);
   const [copyNotice, setCopyNotice] = useState("");
   return (
-    <div id="guest-join-code-details" className="space-y-3 rounded-xl bg-card p-4">
+    <div id="guest-join-code-details" className="surface space-y-3 p-4">
       <label htmlFor="guest-current-code" className="text-sm font-medium">
         {m.code}
       </label>
@@ -89,6 +89,40 @@ function JoinCode({ guest, language }: { guest: Guest; language: Language }) {
   );
 }
 
+const codeShown = (guest: Guest) =>
+  Boolean(guest.codeRequired && guest.code && guest.visible && !guest.stale);
+
+// Marks the table's name in the banner once this device has joined its visit.
+export function JoinedMark({ guest, language }: { guest: Guest; language: Language }) {
+  if (!guest.verified) return null;
+  return (
+    <>
+      <CircleCheck aria-hidden="true" className="size-4.5 shrink-0" />
+      <span className="sr-only">{guestCopy(language, guest.codeRequired).verified}</span>
+    </>
+  );
+}
+
+// Shows and hides the visit's join code, which opens below the banner, for the others at the table.
+export function JoinCodeButton({ guest, language }: { guest: Guest; language: Language }) {
+  const m = guestCopy(language, guest.codeRequired);
+  const shown = codeShown(guest);
+  return (
+    <Button
+      variant="banner"
+      aria-expanded={shown}
+      aria-controls={shown ? "guest-join-code-details" : undefined}
+      disabled={guest.busy || !guest.entranceAllowed || guest.stale}
+      onClick={() => {
+        if (guest.code) guest.clearCode();
+        else void guest.reveal();
+      }}
+    >
+      {guest.code ? m.hide : m.show}
+    </Button>
+  );
+}
+
 export function GuestPanel({ guest, language }: { guest: Guest; language: Language }) {
   const m = guestCopy(language, guest.codeRequired);
   if (guest.visit.ended)
@@ -118,46 +152,23 @@ export function GuestPanel({ guest, language }: { guest: Guest; language: Langua
     );
   if (!guest.visit.sessionId) return null;
   if (guest.checking)
+    // As tall as the tabs that take its place once joined, so the menu below keeps still.
     return (
-      <p role="status" className="surface p-4 text-sm text-muted-foreground">
+      <p
+        role="status"
+        className="flex min-h-11 items-center rounded-xl bg-secondary px-4 text-sm text-muted-foreground"
+      >
         {m.checking}
       </p>
     );
-  if (guest.verified) {
-    const codeShown = Boolean(guest.codeRequired && guest.code && guest.visible && !guest.stale);
+  // Once joined, the banner carries the state and the code's button: the menu starts right below it.
+  if (guest.verified)
     return (
-      <section
-        aria-labelledby="guest-title"
-        className="relative flex flex-col gap-3 rounded-2xl bg-success-soft px-3 py-2"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <CircleCheck aria-hidden="true" className="size-5 shrink-0 text-success" />
-            <h2 id="guest-title" className="min-w-0 text-sm font-semibold">
-              {m.verified}
-            </h2>
-          </div>
-          {guest.codeRequired && (
-            <Button
-              variant="outline"
-              className="px-3 aria-expanded:bg-card aria-expanded:text-foreground"
-              aria-expanded={codeShown}
-              aria-controls={codeShown ? "guest-join-code-details" : undefined}
-              disabled={guest.busy || !guest.entranceAllowed || guest.stale}
-              onClick={() => {
-                if (guest.code) guest.clearCode();
-                else void guest.reveal();
-              }}
-            >
-              {guest.code ? m.hide : m.show}
-            </Button>
-          )}
-        </div>
-        {codeShown && <JoinCode key={guest.code} guest={guest} language={language} />}
+      <>
+        {codeShown(guest) && <JoinCode key={guest.code} guest={guest} language={language} />}
         <Feedback guest={guest} language={language} />
-      </section>
+      </>
     );
-  }
   // The page joins by itself without join codes; this button covers a failed or expired join.
   if (!guest.codeRequired)
     return (

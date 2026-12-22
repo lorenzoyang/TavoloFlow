@@ -22,6 +22,7 @@ import {
   hasExtraCost,
   itemGroups,
   missingGroups,
+  salePercentOff,
   unavailableReason,
   unitPriceCents,
 } from "./options";
@@ -177,6 +178,7 @@ function DishContent({
                   item.salePriceCents === null ? null : formatMoney(item.priceCents, language)
                 }
                 regularLabel={m.regularPrice}
+                percentOff={salePercentOff(item)}
               >
                 {hasExtraCost(item, groups) ? m.fromPrice(dishPrice) : dishPrice}
               </DishPrice>

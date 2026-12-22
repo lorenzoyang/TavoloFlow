@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronUp, Plus, ShoppingBag, UtensilsCrossed } from "lucide-react";
+import { ChevronUp, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import { DishPrice } from "@/components/dish-price";
 import { EmptyState } from "@/components/empty-state";
 import { LanguageToggle } from "@/components/language-toggle";
@@ -11,12 +11,14 @@ import { cn } from "@/lib/utils";
 import type { MenuItem, OptionGroup } from "@/features/menu/api";
 import { DishPhoto } from "@/features/menu/ItemImage";
 import { usePhoto } from "@/features/menu/usePhoto";
+import { AddButton } from "@/features/orders/AddButton";
 import { AllergenLine, DishSheet } from "@/features/orders/DishSheet";
 import { orderMessages } from "@/features/orders/messages";
 import {
   dishPriceCents,
   hasExtraCost,
   itemGroups,
+  salePercentOff,
   unavailableReason,
 } from "@/features/orders/options";
 import { totalCents, type CartLine } from "@/features/orders/state";
@@ -190,6 +192,7 @@ function DishRow({
           className="flex font-semibold"
           regular={item.salePriceCents === null ? null : formatMoney(item.priceCents, language)}
           regularLabel={orderMessages[language].regularPrice}
+          percentOff={salePercentOff(item)}
         >
           {hasExtraCost(item, groups) ? orderMessages[language].fromPrice(price) : price}
         </DishPrice>
@@ -221,6 +224,7 @@ function DishRow({
           />
         )}
         <AddButton
+          className="absolute -right-1.5 -bottom-1.5 z-10"
           label={`${orderMessages[language].add}: ${name.text}`}
           count={count}
           disabled={disabled || reason !== null}
@@ -228,49 +232,6 @@ function DishRow({
         />
       </div>
     </li>
-  );
-}
-
-// A small round button inside a 44px tap area, above the row's stretched button. Once the dish is in
-// the cart it is filled and carries the number of portions; a new count remounts it to replay the pop.
-function AddButton({
-  label,
-  count,
-  disabled,
-  add,
-}: {
-  label: string;
-  count: number;
-  disabled: boolean;
-  add: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      disabled={disabled}
-      onClick={add}
-      className="group absolute -right-1.5 -bottom-1.5 z-10 flex size-11 items-center justify-center outline-none"
-    >
-      <span
-        className={cn(
-          "flex size-9 items-center justify-center rounded-full border shadow-md transition-transform group-focus-visible:ring-3 group-focus-visible:ring-ring/50 group-active:scale-90 group-disabled:text-muted-foreground group-disabled:shadow-none",
-          count > 0
-            ? "border-primary bg-primary text-primary-foreground group-disabled:border-border group-disabled:bg-secondary"
-            : "border-foreground/6 bg-card text-primary",
-        )}
-      >
-        <Plus aria-hidden="true" strokeWidth={2.4} className="size-5" />
-      </span>
-      {count > 0 && (
-        <span
-          key={count}
-          className="absolute -top-0.5 -right-0.5 flex h-5.5 min-w-5.5 animate-in items-center justify-center rounded-full border-2 border-primary bg-card px-1 text-xs font-semibold text-primary tabular-nums duration-200 zoom-in-50"
-        >
-          {count}
-        </span>
-      )}
-    </button>
   );
 }
 

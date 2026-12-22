@@ -9,6 +9,7 @@ import {
   editLine,
   emptyCart,
   intentItems,
+  orderHeadline,
   persistCart,
   refreshCart,
   restoreCart,
@@ -23,6 +24,7 @@ import {
   hasExtraCost,
   missingGroups,
   orderable,
+  salePercentOff,
   selectionIssue,
   unavailableReason,
   unitPriceCents,
@@ -508,4 +510,19 @@ test("the accepting-orders switch restores as a GET-only recovery action", () =>
     enabled: false,
   });
   assert.equal(parsePendingAction('{"kind":"accepting","enabled":"false"}'), null);
+});
+
+test("a sale names its percentage rounded down, and nothing below one percent", () => {
+  assert.equal(salePercentOff({ priceCents: 600, salePriceCents: null }), null);
+  assert.equal(salePercentOff({ priceCents: 1000, salePriceCents: 850 }), 15);
+  assert.equal(salePercentOff({ priceCents: 600, salePriceCents: 500 }), 16);
+  assert.equal(salePercentOff({ priceCents: 1000, salePriceCents: 995 }), null);
+});
+
+test("an order's heading is received until every dish is settled, and cancelled only when all are", () => {
+  const items = (...statuses: ("NEW" | "READY" | "CANCELLED")[]) =>
+    statuses.map((status) => ({ status }));
+  assert.equal(orderHeadline({ status: "NEW", items: items("READY", "NEW") }), "NEW");
+  assert.equal(orderHeadline({ status: "PROCESSED", items: items("READY", "CANCELLED") }), "READY");
+  assert.equal(orderHeadline({ status: "PROCESSED", items: items("CANCELLED") }), "CANCELLED");
 });
