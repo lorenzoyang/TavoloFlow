@@ -1,4 +1,4 @@
-import type { MenuItem } from "../menu/api.ts";
+import type { MenuItem } from "./api.ts";
 
 type SearchedDish = Pick<MenuItem, "itemCode" | "nameZh" | "nameIt" | "nameEn">;
 

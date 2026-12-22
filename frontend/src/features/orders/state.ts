@@ -78,6 +78,16 @@ export function totalCents(lines: CartLine[]): number {
   return Number(total);
 }
 
+// How many portions of each dish a cart holds, whatever their options: the number on its add button.
+export function portionCounts(
+  lines: readonly { item: { id: string }; quantity: number }[],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const line of lines)
+    counts.set(line.item.id, (counts.get(line.item.id) ?? 0) + line.quantity);
+  return counts;
+}
+
 const MAX_LINES = 30;
 export const MAX_LINE_QUANTITY = 20;
 const MAX_PORTIONS = 100;

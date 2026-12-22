@@ -438,7 +438,6 @@ function OnlineSettingsContent({ account }: { account: CurrentAccount }) {
     <div className="mx-auto max-w-2xl">
       <PageHeader
         title={m.title}
-        description={account.restaurantName}
         back={{ to: "/staff", label: c.home }}
         actions={
           <RefreshButton

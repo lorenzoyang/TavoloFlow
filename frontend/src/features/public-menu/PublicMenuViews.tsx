@@ -21,7 +21,7 @@ import {
   salePercentOff,
   unavailableReason,
 } from "@/features/orders/options";
-import { totalCents, type CartLine } from "@/features/orders/state";
+import { portionCounts, totalCents, type CartLine } from "@/features/orders/state";
 import type { PublicMenu } from "./api";
 import { MenuCategoryNav } from "./MenuCategoryNav";
 import { messages } from "./messages";
@@ -273,9 +273,7 @@ export function MenuList({
   const bar = useRef<HTMLDivElement>(null);
   const spy = useCategorySpy(categories, bar);
 
-  const counts = new Map<string, number>();
-  for (const line of cart.cart.lines)
-    counts.set(line.item.id, (counts.get(line.item.id) ?? 0) + line.quantity);
+  const counts = portionCounts(cart.cart.lines);
   const disabled = cart.busy || !!cart.cart.pending || !!cart.review;
   return (
     <div className="space-y-7">

@@ -27,7 +27,6 @@ function OwnerSubscription({ account }: { account: CurrentAccount }) {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title={m.title}
-        description={account.restaurantName}
         back={{ to: "/staff", label: staffMessages[language].home }}
         actions={
           <RefreshButton

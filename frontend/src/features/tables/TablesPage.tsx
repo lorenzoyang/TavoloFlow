@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal, Pencil, Plus, QrCode, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { CreateButton } from "@/components/create-button";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
@@ -162,15 +163,23 @@ function TablesContent({ account }: { account: CurrentAccount }) {
     <div>
       <PageHeader
         title={m.title}
-        description={owner ? m.ownerHint : m.staffHint}
         back={{ to: "/staff", label: c.home }}
         actions={
-          <RefreshButton
-            label={m.refresh}
-            fetching={query.isFetching}
-            disabled={busy}
-            onClick={() => void query.refetch()}
-          />
+          <>
+            <RefreshButton
+              label={m.refresh}
+              fetching={query.isFetching}
+              disabled={busy}
+              onClick={() => void query.refetch()}
+            />
+            {owner && (
+              <CreateButton
+                label={m.add}
+                disabled={busy || !!editor}
+                onClick={() => open({ kind: "create" })}
+              />
+            )}
+          </>
         }
       />
       <div className="mb-5 space-y-3 empty:hidden">
@@ -178,12 +187,6 @@ function TablesContent({ account }: { account: CurrentAccount }) {
         {notice && inline === null && <Notice tone="success">{notice}</Notice>}
         {(query.isError || query.fetchStatus === "paused") && (
           <Notice tone="error">{m.readError}</Notice>
-        )}
-        {owner && (
-          <Button disabled={busy || !!editor} onClick={() => open({ kind: "create" })}>
-            <Plus />
-            {m.add}
-          </Button>
         )}
       </div>
       {query.isPending && (
@@ -194,6 +197,14 @@ function TablesContent({ account }: { account: CurrentAccount }) {
           icon={QrCode}
           title={m.empty}
           description={owner ? m.ownerEmpty : m.staffEmpty}
+          action={
+            owner && (
+              <Button disabled={busy || !!editor} onClick={() => open({ kind: "create" })}>
+                <Plus />
+                {m.add}
+              </Button>
+            )
+          }
         />
       )}
       {/* One compact row per table. Columns follow the width left beside the nav rail. */}

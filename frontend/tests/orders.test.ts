@@ -11,6 +11,7 @@ import {
   intentItems,
   orderHeadline,
   persistCart,
+  portionCounts,
   refreshCart,
   restoreCart,
   submissionFailure,
@@ -525,4 +526,16 @@ test("an order's heading is received until every dish is settled, and cancelled 
   assert.equal(orderHeadline({ status: "NEW", items: items("READY", "NEW") }), "NEW");
   assert.equal(orderHeadline({ status: "PROCESSED", items: items("READY", "CANCELLED") }), "READY");
   assert.equal(orderHeadline({ status: "PROCESSED", items: items("CANCELLED") }), "CANCELLED");
+});
+
+test("a dish's add button counts its portions across every choice of options", () => {
+  const line = (id: string, quantity: number) => ({ item: { id }, quantity });
+  const counts = portionCounts([line("a", 2), line("b", 1), line("a", 3)]);
+  assert.deepEqual(
+    [...counts],
+    [
+      ["a", 5],
+      ["b", 1],
+    ],
+  );
 });
