@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { ApiError } from "@/lib/api";
 import { onLifecycleChange } from "@/lib/useLiveView";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { connectStripe, disconnectStripe, setPayment } from "./api";
+import { SettingEditor } from "./EditableSetting";
 import { Section, SettingRow } from "./ManagementViews";
 import {
   STRIPE_PERMISSIONS,
@@ -120,9 +121,7 @@ export function StripeSection({
     setEditing("payment");
   };
   // Money moves differently from then on, so the choice goes through the confirmation.
-  const proposePayment = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (locked) return;
+  const proposePayment = () => {
     if (samePayment(draft, payment)) setEditing(null);
     else ask({ kind: "payment", from: payment, to: draft });
   };
@@ -131,9 +130,7 @@ export function StripeSection({
     setConfirmation(c);
     setConfirming(true);
   };
-  const propose = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (locked) return;
+  const propose = () => {
     if (!isRestrictedKey(key)) {
       setKeyError(s.keyInvalid);
       return;
@@ -205,11 +202,14 @@ export function StripeSection({
             )}
           </SettingRow>
           {keyEditing && (
-            <form
-              onSubmit={propose}
-              className="ml-1 space-y-3 border-l-2 pb-3 pl-4"
-              aria-label={s.form}
+            <SettingEditor
+              nested
+              label={s.form}
+              submitLabel={s.checkContinue}
               noValidate
+              locked={locked}
+              onSubmit={propose}
+              onCancel={close}
             >
               <ol className="list-decimal space-y-1 pl-5 text-sm leading-6">
                 <li>{s.stepOpen}</li>
@@ -251,15 +251,7 @@ export function StripeSection({
                   {s.missing(missing.map((p) => STRIPE_PERMISSION_NAMES[p]).join(", "))}
                 </Notice>
               )}
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit" disabled={locked}>
-                  {s.checkContinue}
-                </Button>
-                <Button type="button" variant="outline" onClick={close}>
-                  {s.cancel}
-                </Button>
-              </div>
-            </form>
+            </SettingEditor>
           )}
         </div>
         {connection && (
@@ -357,15 +349,18 @@ function PaymentForm({
   connected: boolean;
   delivery: Restaurant["delivery"];
   locked: boolean;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onSubmit: () => void;
   onCancel: () => void;
 }) {
   const s = stripeMessages[useStaffLanguage()];
   return (
-    <form
+    <SettingEditor
+      nested
+      label={s.paymentForm}
+      submitLabel={s.save}
+      locked={locked}
       onSubmit={onSubmit}
-      className="ml-1 space-y-3 border-l-2 pb-3 pl-4"
-      aria-label={s.paymentForm}
+      onCancel={onCancel}
     >
       {!connected && <Notice>{s.paymentNeedsStripe}</Notice>}
       <RadioGroup
@@ -407,14 +402,6 @@ function PaymentForm({
       {delivery && paymentDeliveryWarning(value.mode, delivery) && (
         <Notice tone="warning">{s.paymentDeliveryWarning}</Notice>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={locked}>
-          {s.save}
-        </Button>
-        <Button type="button" variant="outline" onClick={onCancel}>
-          {s.cancel}
-        </Button>
-      </div>
-    </form>
+    </SettingEditor>
   );
 }

@@ -71,6 +71,36 @@ export const missingPermissions = (body: Record<string, unknown>) =>
     : [];
 export type RestaurantServices = { dineIn: boolean; online: boolean };
 export type RestaurantDetail = { restaurant: Restaurant; accounts: ManagedAccount[] };
+// A write the administrator is asked to confirm, with the values they saw: confirming switches status and
+// required, and moves from to to.
+export type Confirmation =
+  | { kind: "reset" | "active"; account: ManagedAccount }
+  | { kind: "status"; status: Restaurant["serviceStatus"] }
+  | { kind: "joinCode"; required: boolean }
+  | { kind: "services"; from: RestaurantServices; to: RestaurantServices }
+  | { kind: "slug"; from: string | null; to: string }
+  | { kind: "delete" };
+// Whether the restaurant no longer is what the open confirmation says, so it must be asked again.
+export function confirmationOutdated(c: Confirmation, { restaurant, accounts }: RestaurantDetail) {
+  switch (c.kind) {
+    case "status":
+      return restaurant.serviceStatus !== c.status;
+    case "joinCode":
+      return restaurant.joinCodeRequired !== c.required;
+    case "services":
+      return (
+        restaurant.services.dineIn !== c.from.dineIn || restaurant.services.online !== c.from.online
+      );
+    case "slug":
+      return restaurant.slug !== c.from;
+    case "delete":
+      return restaurant.serviceStatus !== "SUSPENDED";
+    default: {
+      const current = accounts.find((account) => account.id === c.account.id);
+      return current?.credentialVersion !== c.account.credentialVersion;
+    }
+  }
+}
 export type TemporaryCredential = { account: ManagedAccount; temporaryPassword: string };
 export type PendingManagement = {
   kind:
