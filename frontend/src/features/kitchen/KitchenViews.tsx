@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { OrderLine } from "@/features/orders/api";
-import { formatTime } from "@/lib/format";
+import { formatTime, minutesSince } from "@/lib/format";
 import { displayName } from "@/lib/language";
 import { optionSummary } from "@/lib/options";
 import { sessionDetail, sessionTitle } from "@/lib/session-label";
@@ -32,7 +32,7 @@ export type LineControls = {
 };
 
 const waitedMinutes = (now: number, order: KitchenOrder) =>
-  Math.max(0, Math.floor((now - Date.parse(order.queuedAt ?? order.createdAt)) / 60_000));
+  minutesSince(order.queuedAt ?? order.createdAt, now);
 
 function LineActions({
   order,

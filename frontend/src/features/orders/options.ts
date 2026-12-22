@@ -71,6 +71,16 @@ export function chosenOptions(
 export const dishPriceCents = (item: Pick<MenuItem, "priceCents" | "salePriceCents">) =>
   item.salePriceCents ?? item.priceCents;
 
+// How much the sale takes off the regular price, in whole percent rounded down so the menu never
+// promises more than it gives; null without a sale, or with one below 1%.
+export function salePercentOff(
+  item: Pick<MenuItem, "priceCents" | "salePriceCents">,
+): number | null {
+  if (item.salePriceCents === null) return null;
+  const percent = Math.floor(((item.priceCents - item.salePriceCents) * 100) / item.priceCents);
+  return percent > 0 ? percent : null;
+}
+
 // The price of one portion with its options, which a sale never reduces. An unsafe sum fails
 // Number.isSafeInteger for the caller.
 export function unitPriceCents(

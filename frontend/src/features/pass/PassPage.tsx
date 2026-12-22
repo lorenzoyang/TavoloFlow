@@ -17,6 +17,7 @@ import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import type { CurrentAccount } from "@/features/accounts/api";
 import { staffNavItems } from "@/features/accounts/navigation";
 import { ServiceNotOffered } from "@/features/accounts/ServiceNotOffered";
+import { minutesSince } from "@/lib/format";
 import { displayName } from "@/lib/language";
 import { optionSummary } from "@/lib/options";
 import { sessionTitle } from "@/lib/session-label";
@@ -29,12 +30,9 @@ import { usePass } from "./usePass";
 
 type Model = ReturnType<typeof usePass>;
 
-const waitedMinutes = (readyAt: string, now: number) =>
-  Math.max(0, Math.floor((now - Date.parse(readyAt)) / 60_000));
-
 function DishWait({ item, model }: { item: PassTable["items"][number]; model: Model }) {
   const m = passMessages[useStaffLanguage()];
-  const minutes = waitedMinutes(item.readyAt, model.view.now);
+  const minutes = minutesSince(item.readyAt, model.view.now);
   return (
     <WaitTime level={passWaitLevel(minutes)}>
       {minutes === 0 ? m.justReady : m.waited(minutes)}
@@ -44,7 +42,7 @@ function DishWait({ item, model }: { item: PassTable["items"][number]; model: Mo
 
 // Dishes arrive in ready order, so the first has waited longest and colours the card's header.
 const cardLevel = (table: PassTable, model: Model) =>
-  passWaitLevel(waitedMinutes(table.items[0].readyAt, model.view.now));
+  passWaitLevel(minutesSince(table.items[0].readyAt, model.view.now));
 
 // A dish's name, options and remark, as the counter checks it before it leaves; aside sits beside
 // the name.

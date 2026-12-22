@@ -18,6 +18,7 @@ import {
   type OnlineCoupon,
 } from "./state";
 import type { SettingsCardProps } from "./settings-card";
+import { SettingsTitle } from "./SettingsTitle";
 
 // OWNER: coupon codes for online orders. They are created and deleted, never edited, so a create sends
 // its whole target and a repeat meets COUPON_CODE_TAKEN; deleting needs a human confirmation.
@@ -60,7 +61,7 @@ export function CouponsSettingsCard({ settings, busy, send, feedback, edited }: 
     <Card>
       <CardContent className="space-y-4">
         <div className="space-y-1">
-          <h2 className="font-semibold">{m.couponsTitle}</h2>
+          <SettingsTitle>{m.couponsTitle}</SettingsTitle>
           <p className="text-sm leading-6 text-muted-foreground">{m.couponsHint}</p>
         </div>
         {settings.coupons.length === 0 ? (

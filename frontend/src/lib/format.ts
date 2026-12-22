@@ -37,6 +37,10 @@ export function formatKm(meters: number, language: Language = "zh"): string {
 // Locales for dates and times. English uses the British day/month order of the restaurant's region.
 const locales: Record<Language, string> = { zh: "zh-CN", it: "it-IT", en: "en-GB" };
 
+// The restaurant's local date of a moment, as the API writes dates: "2026-12-22".
+export const calendarDate = (value: string | number, timeZone = RESTAURANT_TIME_ZONE) =>
+  new Date(value).toLocaleDateString("en-CA", { timeZone });
+
 export function formatCalendarDate(value: string, language: Language) {
   return new Date(`${value}T00:00:00Z`).toLocaleDateString(locales[language], {
     timeZone: "UTC",
@@ -90,6 +94,10 @@ export function formatPickupDate(date: string, language: Language) {
   };
 }
 
+// Whole minutes since a moment, never negative when clocks disagree.
+export const minutesSince = (at: string, now: number) =>
+  Math.max(0, Math.floor((now - Date.parse(at)) / 60_000));
+
 // "19:05" in the restaurant's time zone, for compact rows where the date is implied.
 export function formatTime(
   value: string | number,
@@ -124,8 +132,7 @@ export function formatNearTime(
   now: number = Date.now(),
   timeZone = RESTAURANT_TIME_ZONE,
 ) {
-  const day = (at: string | number) => new Date(at).toLocaleDateString("en-CA", { timeZone });
-  return day(value) === day(now)
+  return calendarDate(value, timeZone) === calendarDate(now, timeZone)
     ? formatTime(value, language, timeZone)
     : formatWeekdayTime(value, language, timeZone);
 }

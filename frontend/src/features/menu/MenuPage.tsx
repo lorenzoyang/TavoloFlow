@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownUp, Pencil, Plus, Trash2, Utensils } from "lucide-react";
+import { Plus, Utensils } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { CreateButton } from "@/components/create-button";
 import { EmptyState } from "@/components/empty-state";
 import { FilterChips } from "@/components/filter-chips";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { RefreshButton } from "@/components/refresh-button";
+import { SearchField } from "@/components/search-field";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
@@ -30,7 +32,9 @@ import {
 } from "./api";
 import { displayName } from "@/lib/language";
 import { ItemImageSection } from "./ItemImage";
+import { CategoryMenu } from "./CategoryMenu";
 import { CategoryOrder } from "./CategoryOrder";
+import { searchDishes } from "./dish-search";
 import { menuMessages } from "./messages";
 import { OptionGroups } from "./OptionGroups";
 import { MenuDishList } from "./MenuDishList";
@@ -40,6 +44,7 @@ function MenuContent({ account }: { account: CurrentAccount }) {
   const client = useQueryClient();
   const language = useStaffLanguage();
   const m = menuMessages[language];
+  const c = staffMessages[language];
   const options = menuQuery(account);
   const query = useQuery(options);
   const owner = account.role === "OWNER";
@@ -47,6 +52,8 @@ function MenuContent({ account }: { account: CurrentAccount }) {
   // Home entry.
   const isTab = staffNavItems(account, language).some((item) => item.to === "/staff/menu");
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [sorting, setSorting] = useState(false);
   const [tab, setTab] = useState<"dishes" | "options">("dishes");
   const [editor, setEditor] = useState<MenuEditor | null>(null);
   const [notice, setNotice] = useState("");
@@ -130,8 +137,14 @@ function MenuContent({ account }: { account: CurrentAccount }) {
   const photoError = imageMutation.isError ? failure(imageMutation.error) : null;
   const menu = query.data;
   // A removed selection falls back to the full menu without discarding an open form.
-  const selected = menu?.categories.find((value) => value.id === categoryId);
-  const items = menu?.items.filter((item) => !selected || item.categoryId === selected.id) ?? [];
+  // A search covers the whole menu; choosing a category ends it.
+  const searching = search.trim() !== "";
+  const selected = searching
+    ? undefined
+    : menu?.categories.find((value) => value.id === categoryId);
+  const items = searching
+    ? searchDishes(menu?.items ?? [], search)
+    : (menu?.items.filter((item) => !selected || item.categoryId === selected.id) ?? []);
   // Lists every group in its new order, so a repeated or late request changes nothing more.
   function moveGroup(index: number, by: number) {
     const ids = menu!.optionGroups.map((group) => group.id);
@@ -144,6 +157,10 @@ function MenuContent({ account }: { account: CurrentAccount }) {
     const ids = menu.categories.map((category) => category.id);
     [ids[index], ids[index + by]] = [ids[index + by], ids[index]];
     writeInline("categories", () => reorderCategories(ids));
+  }
+  const canAdd = !busy && !editing;
+  function addItem() {
+    if (menu) open({ kind: "item", categoryId: selected?.id ?? menu.categories[0].id });
   }
   // The photo section follows the live menu, unlike the form fields, which keep their snapshot.
   function photo(itemId: string) {
@@ -168,11 +185,21 @@ function MenuContent({ account }: { account: CurrentAccount }) {
     );
   }
   return (
-    <div>
+    // The view tabs sit in the page header, so their root wraps the page.
+    <Tabs
+      value={tab}
+      onValueChange={(value: "dishes" | "options") => setTab(value)}
+      className="gap-0"
+    >
       <PageHeader
         title={m.title}
-        description={owner ? m.ownerHint : m.staffHint}
-        back={isTab ? undefined : { to: "/staff", label: staffMessages[language].home }}
+        back={isTab ? undefined : { to: "/staff", label: c.home }}
+        tabs={
+          <TabsList className="w-full lg:w-80">
+            <TabsTrigger value="dishes">{m.dishesTab}</TabsTrigger>
+            <TabsTrigger value="options">{m.optionsTab}</TabsTrigger>
+          </TabsList>
+        }
         actions={
           <RefreshButton
             label={m.refresh}
@@ -190,15 +217,7 @@ function MenuContent({ account }: { account: CurrentAccount }) {
         <LoadingState label={query.fetchStatus === "paused" ? m.readError : m.loading} />
       )}
       {menu && (
-        <Tabs
-          value={tab}
-          onValueChange={(value: "dishes" | "options") => setTab(value)}
-          className="gap-5"
-        >
-          <TabsList className="w-full sm:w-80">
-            <TabsTrigger value="dishes">{m.dishesTab}</TabsTrigger>
-            <TabsTrigger value="options">{m.optionsTab}</TabsTrigger>
-          </TabsList>
+        <>
           <TabsContent value="options" className="space-y-4">
             <p className="text-sm leading-6 text-muted-foreground">
               {owner ? m.optionsHint : m.optionsStaffHint}
@@ -230,108 +249,89 @@ function MenuContent({ account }: { account: CurrentAccount }) {
               move={moveGroup}
             />
           </TabsContent>
-          <TabsContent value="dishes" className="space-y-5">
-            {owner && (
-              <div className="grid grid-cols-2 gap-3 sm:flex">
-                <Button
-                  variant="outline"
-                  disabled={busy || editing}
-                  onClick={() => open({ kind: "category" })}
-                >
-                  <Plus />
-                  {m.addCategory}
-                </Button>
-                <Button
-                  disabled={busy || editing || menu.categories.length === 0}
-                  onClick={() =>
-                    open({
-                      kind: "item",
-                      categoryId: selected?.id ?? menu.categories[0].id,
-                    })
-                  }
-                >
-                  <Plus />
-                  {m.addItem}
-                </Button>
+          <TabsContent value="dishes" className="space-y-4">
+            {menu.items.length > 0 && (
+              <div className="flex gap-2">
+                <SearchField
+                  label={c.searchDishes}
+                  clearLabel={c.clearSearch}
+                  value={search}
+                  onChange={setSearch}
+                />
+                {owner && <CreateButton label={m.addItem} disabled={!canAdd} onClick={addItem} />}
               </div>
             )}
-            {owner && (
+            {menu.categories.length > 0 && (
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <FilterChips
+                    label={m.categories}
+                    value={selected?.id ?? ""}
+                    onChange={(id) => {
+                      setSearch("");
+                      setCategoryId(id || null);
+                    }}
+                    items={[
+                      { value: "", label: `${m.all} (${menu.items.length})` },
+                      ...menu.categories.map((category) => ({
+                        value: category.id,
+                        label: `${displayName(category, menu.defaultLanguage, language).text} (${
+                          menu.items.filter((item) => item.categoryId === category.id).length
+                        })`,
+                      })),
+                    ]}
+                  />
+                </div>
+                {owner && (
+                  <CategoryMenu
+                    menu={menu}
+                    selected={selected}
+                    items={items}
+                    disabled={busy || editing}
+                    reordering={!query.isFetching && !query.isError}
+                    open={open}
+                    sortCategories={() => setSorting(true)}
+                  />
+                )}
+              </div>
+            )}
+            {owner && sorting && menu.categories.length > 1 && (
               <CategoryOrder
                 menu={menu}
                 disabled={busy || editing || query.isFetching || query.isError}
                 move={moveCategory}
+                close={() => setSorting(false)}
+                result={inlineResult("categories")}
               />
-            )}
-            {inlineResult("categories")}
-            <FilterChips
-              label={m.categories}
-              value={selected?.id ?? ""}
-              onChange={(id) => setCategoryId(id || null)}
-              items={[
-                { value: "", label: `${m.all} (${menu.items.length})` },
-                ...menu.categories.map((category) => ({
-                  value: category.id,
-                  label: `${displayName(category, menu.defaultLanguage, language).text} (${
-                    menu.items.filter((item) => item.categoryId === category.id).length
-                  })`,
-                })),
-              ]}
-            />
-            {selected && owner && (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="min-w-0 text-lg font-semibold wrap-break-word">
-                  {displayName(selected, menu.defaultLanguage, language).text}
-                </h2>
-                <div className="flex flex-wrap gap-2">
-                  {items.length >= 2 && (
-                    <Button
-                      variant="outline"
-                      disabled={busy || editing || query.isFetching || query.isError}
-                      onClick={() =>
-                        open({
-                          kind: "item-order",
-                          snapshot: {
-                            category: selected,
-                            defaultLanguage: menu.defaultLanguage,
-                            items,
-                          },
-                        })
-                      }
-                    >
-                      <ArrowDownUp />
-                      {m.sortItems}
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    disabled={busy || editing}
-                    onClick={() => open({ kind: "category", value: selected })}
-                  >
-                    <Pencil />
-                    {m.editCategory}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    disabled={busy || editing}
-                    onClick={() =>
-                      open({
-                        kind: "delete",
-                        resource: "categories",
-                        id: selected.id,
-                        name: displayName(selected, menu.defaultLanguage, language).text,
-                      })
-                    }
-                  >
-                    <Trash2 />
-                    {m.remove}
-                  </Button>
-                </div>
-              </div>
             )}
             {items.length === 0 && (
               <EmptyState
                 icon={Utensils}
-                title={owner ? (menu.categories.length ? m.noItems : m.noCategories) : m.staffEmpty}
+                title={
+                  searching
+                    ? c.noDishFound
+                    : !owner
+                      ? m.staffEmpty
+                      : menu.categories.length
+                        ? m.noItems
+                        : m.noCategories
+                }
+                action={
+                  // An empty menu starts here: first a category, then a dish.
+                  owner &&
+                  menu.items.length === 0 &&
+                  (menu.categories.length ? (
+                    <Button disabled={!canAdd} onClick={addItem}>
+                      <Plus />
+                      {m.addItem}
+                    </Button>
+                  ) : (
+                    <Button disabled={!canAdd} onClick={() => open({ kind: "category" })}>
+                      <Plus />
+                      {m.addCategory}
+                    </Button>
+                  ))
+                }
               />
             )}
             <MenuDishList
@@ -344,9 +344,10 @@ function MenuContent({ account }: { account: CurrentAccount }) {
                 writeInline(item.id, () => setItemAvailability(item.id, !item.isAvailable))
               }
               inlineResult={inlineResult}
+              showCategory={!selected}
             />
           </TabsContent>
-        </Tabs>
+        </>
       )}
       <MenuEditorSheet
         menu={menu}
@@ -381,7 +382,7 @@ function MenuContent({ account }: { account: CurrentAccount }) {
       >
         {feedback}
       </ConfirmDialog>
-    </div>
+    </Tabs>
   );
 }
 

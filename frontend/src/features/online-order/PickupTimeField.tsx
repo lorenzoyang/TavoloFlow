@@ -78,11 +78,11 @@ export function PickupTimeField({
             else if (day) onChange({ date: day.date });
           }}
         >
-          <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium has-data-checked:border-primary/40 has-data-checked:bg-accent">
+          <label className="choice-row gap-2 font-medium">
             <RadioGroupItem value="asap" />
             {m.asap}
           </label>
-          <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium has-data-checked:border-primary/40 has-data-checked:bg-accent has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50">
+          <label className="choice-row gap-2 font-medium has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50">
             <RadioGroupItem value="scheduled" disabled={!day && !scheduled} />
             {m.schedule}
           </label>

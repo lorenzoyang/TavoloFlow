@@ -2,8 +2,6 @@ import type { Language } from "@/lib/language";
 
 const zh = {
   title: "桌位与二维码",
-  ownerHint: "维护桌位，下载二维码和桌卡。关掉某桌的开关，顾客扫码后只能浏览菜单。",
-  staffHint: "查看本店桌位与当前用餐状态；桌位由老板维护。",
   refresh: "重新读取桌位",
   unknownResult: "操作结果待确认，请重新读取桌位列表并核对，再决定是否操作。",
   saved: "桌位操作已成功。",
@@ -59,9 +57,6 @@ export const tableMessages: Record<Language, typeof zh> = {
   zh,
   it: {
     title: "Tavoli e QR",
-    ownerHint:
-      "Gestisci i tavoli e scarica QR e segnatavolo. Se spegni l’interruttore di un tavolo, chi inquadra il QR vede solo il menu.",
-    staffHint: "Tavoli del locale e visite in corso; li gestisce il titolare.",
     refresh: "Ricarica tavoli",
     unknownResult:
       "Esito non confermato: ricarica la lista dei tavoli e verifica prima di riprovare.",
@@ -116,9 +111,6 @@ export const tableMessages: Record<Language, typeof zh> = {
   },
   en: {
     title: "Tables & QR",
-    ownerHint:
-      "Manage tables and download QR codes and table cards. With a table’s switch off, guests who scan its QR code only see the menu.",
-    staffHint: "The restaurant’s tables and open visits; the owner manages them.",
     refresh: "Reload tables",
     unknownResult: "Result not confirmed: reload the table list and check before trying again.",
     saved: "Table updated.",

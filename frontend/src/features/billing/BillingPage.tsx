@@ -1,5 +1,5 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Receipt } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
@@ -7,36 +7,23 @@ import { MasterDetail } from "@/components/master-detail";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { RefreshButton } from "@/components/refresh-button";
+import { SyncStatus } from "@/components/sync-status";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button-variants";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import type { CurrentAccount } from "@/features/accounts/api";
 import { SessionName } from "@/components/session-name";
 import { formatMoney, formatTime } from "@/lib/format";
+import { syncIsFresh, syncIsStalled } from "@/lib/live-view";
 import { sessionTitle } from "@/lib/session-label";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
+import { ActiveBillPanel } from "./ActiveBillPanel";
 import { activeSessionsQuery } from "./api";
-import { ActiveBillPanel } from "./BillViews";
 import { billingMessages } from "./messages";
+import { OwnerOnlyNotice } from "./OwnerOnlyNotice";
 import { refundOnClose, type BillSummary } from "./state";
 import { useLiveView } from "@/lib/useLiveView";
 
-export function OwnerOnlyNotice() {
-  const m = billingMessages[useStaffLanguage()];
-  return (
-    <Notice
-      tone="warning"
-      action={
-        <Link to="/staff/floor" className={buttonVariants({ variant: "outline" })}>
-          {m.toFloor}
-        </Link>
-      }
-    >
-      {m.ownerOnly}
-    </Notice>
-  );
-}
 // What closing a bill paid online gives back, while dishes are cancelled.
 function RefundSummary({ bill }: { bill: BillSummary }) {
   const language = useStaffLanguage();
@@ -59,12 +46,23 @@ function BillingContent({ account, sessionId, select }: Props & { account: Curre
     enabled: view.active,
     refetchInterval: view.active ? 30_000 : false,
   });
+  const [openedAt] = useState(Date.now);
+  const { dataUpdatedAt: receivedAt, isError: failed } = sessions;
+  // The list is read every 30 seconds, so it is late only some time after that.
+  const stalled = syncIsStalled(
+    syncIsFresh(receivedAt, view.now, view.resumeAfter, view.active, failed, 45_000),
+    view.now,
+    Math.max(view.resumeAfter, openedAt),
+    view.active,
+    failed,
+  );
   const active = sessions.data?.items ?? [];
   const selected = active.find((bill) => bill.sessionId === sessionId);
   return (
     <div>
       <PageHeader
         title={m.title}
+        status={<SyncStatus receivedAt={receivedAt} stalled={stalled} />}
         actions={
           <RefreshButton
             label={m.refreshTables}
@@ -74,7 +72,7 @@ function BillingContent({ account, sessionId, select }: Props & { account: Curre
           />
         }
       />
-      {sessions.isError && (
+      {stalled && (
         <Notice tone="error" className="mb-5">
           {m.tablesError}
         </Notice>
@@ -110,7 +108,7 @@ function BillingContent({ account, sessionId, select }: Props & { account: Curre
                 aria-pressed={sessionId === bill.sessionId}
                 onClick={() => select(bill.sessionId)}
                 className={cn(
-                  "surface flex min-w-0 flex-col gap-2 p-4 text-left transition-colors outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50",
+                  "surface surface-action flex min-w-0 flex-col gap-2 p-4 text-left",
                   sessionId === bill.sessionId && "ring-2 ring-primary",
                 )}
               >

@@ -263,6 +263,38 @@ export type HistorySearch = BillingSearch & HistoryFilters;
 export function billingSearch(search: Record<string, unknown>): BillingSearch {
   return { sessionId: isUuid(search.sessionId) ? search.sessionId : undefined };
 }
+// The history's quick date ranges; today is the restaurant's local date and every range ends on it or
+// before. Today itself sends no dates: the server then follows the day past midnight.
+export const HISTORY_RANGES = ["TODAY", "YESTERDAY", "WEEK", "MONTH"] as const;
+export type HistoryRange = (typeof HISTORY_RANGES)[number];
+type HistoryDates = Pick<HistoryFilters, "fromDate" | "toDate">;
+export function historyDates(range: HistoryRange, today: string): HistoryDates {
+  const daysAgo = (days: number) => {
+    const date = new Date(`${today}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() - days);
+    return date.toISOString().slice(0, 10);
+  };
+  if (range === "YESTERDAY") return { fromDate: daysAgo(1), toDate: daysAgo(1) };
+  if (range === "WEEK") return { fromDate: daysAgo(6), toDate: today };
+  if (range === "MONTH") return { fromDate: `${today.slice(0, 8)}01`, toDate: today };
+  return {};
+}
+
+// The range a search shows, or null for other dates. Early in a month two ranges can cover the same
+// days, so the one picked last wins while it still fits.
+export function historyRange(
+  dates: HistoryDates,
+  today: string,
+  picked: HistoryRange | null,
+): HistoryRange | null {
+  const fits = (range: HistoryRange) => {
+    const { fromDate = today, toDate = today } = historyDates(range, today);
+    return (dates.fromDate ?? today) === fromDate && (dates.toDate ?? today) === toDate;
+  };
+  if (picked && fits(picked)) return picked;
+  return HISTORY_RANGES.find(fits) ?? null;
+}
+
 export function historySearch(search: Record<string, unknown>): HistorySearch {
   const date = (v: unknown) =>
     typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined;

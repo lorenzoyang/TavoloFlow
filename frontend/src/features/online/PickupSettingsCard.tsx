@@ -10,6 +10,7 @@ import { savePickup, type OnlineSettings } from "./api";
 import { pickupMessages } from "./pickup-messages";
 import { onlineMessages } from "./messages";
 import type { SettingsCardProps } from "./settings-card";
+import { SettingsTitle } from "./SettingsTitle";
 
 const pickupNoticeChoices = [30, 45, 60, 90, 120];
 // The last day open to new reservations, today being day 0, like the server's DaysAheadChoices.
@@ -48,7 +49,7 @@ export function PickupSettingsCard({ settings, busy, send, feedback, edited }: S
           }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">{m.title}</h2>
+            <SettingsTitle>{m.title}</SettingsTitle>
             <Badge variant={saved == null ? "outline" : "success"}>
               {saved == null ? m.off : m.on}
             </Badge>

@@ -40,7 +40,7 @@ export function TableTile({
       title={table.tableLabel}
       onClick={onSelect}
       className={cn(
-        "surface flex min-h-32 min-w-0 flex-col justify-between gap-2 p-2.5 text-left transition-colors outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 @md:p-3.5",
+        "surface surface-action flex min-h-32 min-w-0 flex-col justify-between gap-2 p-2.5 text-left disabled:cursor-not-allowed disabled:opacity-50 @md:p-3.5",
         !session && "border-foreground/15 bg-transparent text-muted-foreground shadow-none",
         !session && !table.isEnabled && "border-dashed bg-muted",
         selected && "ring-2 ring-primary",

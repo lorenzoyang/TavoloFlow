@@ -137,17 +137,22 @@ Each option is the snapshot `groupNameZh/It/En`, `nameZh/It/En` and `priceDeltaC
 order (group order, then option order).
 Client request IDs, tickets, codes and serving timestamps are not returned in this order DTO.
 
+The guest's table orders name one state per order: Received while any dish is still to do, then Ready,
+or Cancelled when every dish was (`orderHeadline` in `features/orders/state.ts`). A dish names its own
+state only when it differs from its order's, such as the one already ready or cancelled.
+
 The staff endpoints are available to OWNER and STAFF through the Floor's **Take order** action.
 They resolve the tenant from the authenticated store account and the table from its original ACTIVE
 dine-in visit. Staff use the same menu, dish sheet (without the photo and description), cart limits
 and review as guests. A search box above the categories finds dishes across the whole menu while
 staff type: every typed word must appear in the dish code or its name in any language, ignoring case
-and accents, and an exact code comes first (`searchDishes` in `features/dining/dish-search.ts`). It has
-a clear button that returns to the categories and a message when nothing matches; Enter only closes
-the keyboard. Ordering requires an active restaurant service, enabled dine-in and an enabled
-table. The QR ordering switch only gates the guest entry point. The kitchen and the guest's table
-order list include both kinds of orders. `orders.is_staff_placed` records which path created the
-order for bill detail display.
+and accents, and an exact code comes first (`searchDishes` in `features/menu/dish-search.ts`, shared
+with menu management). It has a clear button that returns to the categories and a message when nothing
+matches; Enter only closes the keyboard. As on the guest menu, a dish's add button shows how many
+portions the cart already holds. Ordering requires an active restaurant service, enabled dine-in and
+an enabled table. The QR ordering switch only gates the guest entry point. The kitchen and the
+guest's table order list include both kinds of orders. `orders.is_staff_placed` records which path
+created the order for bill detail display.
 
 Staff open dish options as a browser history step. Back, the close button or a swipe down dismisses
 the sheet and restores the scroll position in the Floor detail. Returning from the order or sending it brings staff back to
@@ -259,6 +264,8 @@ as described in [billing](billing-history.md).
 Guest join with an unknown result recovers through access GET; a received cookie can restore access.
 The client does not automatically resubmit an unknown join. Bootstrap/access polling detects closure;
 the page stores an ended marker and requires an explicit return to browsing before a new visit.
+A joined guest sees a check beside the table label in the banner; where codes are on, the banner's
+button shows and hides the visit's code, which opens below it.
 Codes live only in short-lived component memory and clear on hiding, offline state, access rechecks
 and visit changes. Abort requests and discard late results on identity/lifecycle changes.
 

@@ -532,7 +532,7 @@ function DishChecklist({
             return (
               <label
                 key={item.id}
-                className="flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50"
+                className="choice-row has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50"
               >
                 <Checkbox
                   checked={ticked}

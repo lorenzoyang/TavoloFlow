@@ -110,9 +110,9 @@ receive `409 CATEGORIES_CHANGED`, with no partial changes. The write uses the sa
 lock as category creation/deletion, then assigns consecutive positions from zero in one transaction.
 Positions are non-negative and need not be unique in the database. Repeating a target order is harmless;
 concurrent reorderings of the same category set use last-write-wins. Category content requests cannot
-set position. The OWNER's inline sorting list uses up/down buttons and saves each move immediately;
-the "All dishes" filter stays first. After a conflict or unknown result, reread and check before moving
-again; writes are not retried automatically.
+set position. The OWNER's sorting list opens from "Manage categories" on the menu page, uses up/down
+buttons and saves each move immediately; the "All dishes" filter stays first. After a conflict or
+unknown result, reread and check before moving again; writes are not retried automatically.
 
 Concurrent content saves use last-write-wins. A content save never overwrites availability, the photo
 or default language. Category name edits also preserve position. Form snapshots survive background
@@ -129,6 +129,23 @@ option shows its default-language name beside its extra price, with its other na
 folded the same way. A failed "at least one name" check therefore always lands on a visible field. The
 allergen checklist shows compact names in two columns (three from `sm`); "What each allergen covers"
 adds each description. The allergen review checkbox is unchanged.
+
+## Menu page
+
+The page serves its everyday task first: finding a dish and marking it sold out. One row holds the
+search box and, for OWNER, "Add dish"; the category chips follow, with OWNER's "Manage categories" menu
+beside them. The search finds dishes across every category by code or by name in any language, ignoring
+case and accents (`searchDishes` in `features/menu/dish-search.ts`, shared with staff ordering);
+choosing a category clears it.
+
+"Manage categories" holds the less frequent work: add a category, sort the categories, and sort the
+dishes of, rename or delete the category the chips show. While they show all dishes, it says to choose
+a category first.
+
+Each dish is a compact card with its photo, name, code, price and allergens, plus its category while
+the list mixes several. The sold-out switch is always one tap: beside the price for STAFF, on the
+card's action row for OWNER, with "Edit" and a "⋯" menu that deletes the dish. A write started from a
+card shows its result in that card. An empty menu offers "Add category" first, then "Add dish".
 
 ## Dish order within a category
 
@@ -265,8 +282,9 @@ photo-write recovery marker; a menu reread shows the current image. The producti
 Create/rename input is `{ "tableLabel": "8" }`; enablement is `{ "isEnabled": false }`.
 The tables page shows one compact row per table: label, dining or free badge and, for OWNER, the
 enabled switch and a "⋯" menu with QR code, rename and delete (disabled, with the reason, while a visit
-is open). Only a disabled table explains itself ("guests only see the menu"); the page description
-says what the switch does. STAFF see a "Disabled" badge on disabled tables and no actions.
+is open). "Add table" sits in the page header, and in the empty list too. Only a disabled table
+explains itself ("guests only see the menu"). STAFF see a "Disabled" badge on disabled tables and no
+actions.
 Labels are trimmed, 1–50 characters and case-sensitive unique per restaurant. Response fields are
 `id`, `tableLabel`, `isEnabled`, `qrPath` and nullable `activeSessionId`.
 
@@ -361,7 +379,9 @@ edge with or without a photo; once the dish is in the cart the button is filled 
 portions. From the widest screens the rows form two columns. Rows list declared allergens in full,
 never shortened, omit the line for a reviewed empty list, and show a pending-review message for
 unreviewed dishes. Both menus show a cross-contact notice in the footer.
-A dish on sale shows its regular price struck through before the sale price. A tap anywhere on a row
+A dish on sale shows its regular price struck through before the sale price, with a "−N%" badge in the
+restaurant's brand colour here and in the dish sheet: whole percent, rounded down, and none below 1%
+(`salePercentOff` in `features/orders/options.ts`). A tap anywhere on a row
 but its add button opens the dish sheet (`features/orders/DishSheet.tsx`), a bottom sheet of at most
 90% of the screen height: the photo across its width (a 4:3 crop of the stored square, at most 40% of
 the screen height), the name, code and price, the full description, the allergens of the dish and of the

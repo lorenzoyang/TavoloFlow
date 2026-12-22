@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isPrivateQuery, isPlatformQuery } from "../src/lib/query-scope.ts";
 import {
+  confirmationOutdated,
   credentialsChanged,
   isRestrictedKey,
   isSlug,
@@ -13,6 +14,7 @@ import {
   restaurantsSearch,
   servicesValid,
   type ManagedAccount,
+  type RestaurantDetail,
 } from "../src/features/platform/state.ts";
 import { randomUuid } from "../src/lib/ids.ts";
 
@@ -182,4 +184,33 @@ test("a missing-permissions answer lists only the four known permissions, in set
   );
   assert.deepEqual(missingPermissions({ missing: "PAYMENT_INTENTS" }), []);
   assert.deepEqual(missingPermissions({}), []);
+});
+
+test("a confirmation is asked again once the restaurant is no longer what it says", () => {
+  const account = { id: "a1", credentialVersion: 3 } as ManagedAccount;
+  const detail = {
+    restaurant: {
+      serviceStatus: "ACTIVE",
+      joinCodeRequired: true,
+      services: { dineIn: true, online: false },
+      slug: "demo",
+    },
+    accounts: [account],
+  } as RestaurantDetail;
+  const outdated = (c: Parameters<typeof confirmationOutdated>[0]) =>
+    confirmationOutdated(c, detail);
+  assert.equal(outdated({ kind: "status", status: "ACTIVE" }), false);
+  assert.equal(outdated({ kind: "status", status: "SUSPENDED" }), true);
+  assert.equal(outdated({ kind: "joinCode", required: true }), false);
+  assert.equal(outdated({ kind: "joinCode", required: false }), true);
+  const to = { dineIn: true, online: true };
+  assert.equal(outdated({ kind: "services", from: { dineIn: true, online: false }, to }), false);
+  assert.equal(outdated({ kind: "services", from: { dineIn: false, online: true }, to }), true);
+  assert.equal(outdated({ kind: "slug", from: "demo", to: "new" }), false);
+  assert.equal(outdated({ kind: "slug", from: null, to: "new" }), true);
+  // Only a suspended restaurant can be deleted.
+  assert.equal(outdated({ kind: "delete" }), true);
+  assert.equal(outdated({ kind: "reset", account }), false);
+  assert.equal(outdated({ kind: "active", account: { ...account, credentialVersion: 2 } }), true);
+  assert.equal(outdated({ kind: "active", account: { ...account, id: "gone" } }), true);
 });

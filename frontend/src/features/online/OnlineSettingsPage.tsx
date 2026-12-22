@@ -40,6 +40,7 @@ import { HoursSettingsCard } from "./HoursSettingsCard";
 import { PickupSettingsCard } from "./PickupSettingsCard";
 import { DeliverySettingsCard } from "./DeliverySettingsCard";
 import { CouponsSettingsCard } from "./CouponsSettingsCard";
+import { SettingsTitle } from "./SettingsTitle";
 
 type Messages = (typeof onlineMessages)[Language];
 // The card a write came from: its saved or failed result shows there, beside the button that sent it.
@@ -98,7 +99,7 @@ function StatusCard({
     <Card>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">{m.statusTitle}</h2>
+          <SettingsTitle>{m.statusTitle}</SettingsTitle>
           <Badge variant={open ? "success" : "outline"} className="whitespace-nowrap">
             {label}
           </Badge>
@@ -203,7 +204,7 @@ function LinkCard({ slug }: { slug: string | null }) {
     <Card>
       <CardContent className="space-y-4">
         <div className="space-y-1">
-          <h2 className="font-semibold">{m.linkTitle}</h2>
+          <SettingsTitle>{m.linkTitle}</SettingsTitle>
           <p className="text-sm leading-6 text-muted-foreground">{m.linkHint}</p>
         </div>
         {!slug ? (
@@ -294,7 +295,7 @@ function PhoneCard({ settings, busy, send, feedback, edited }: SettingsCardProps
       <CardContent>
         <form className="space-y-4" onSubmit={save} noValidate>
           <div className="space-y-1">
-            <h2 className="font-semibold">{m.phoneTitle}</h2>
+            <SettingsTitle>{m.phoneTitle}</SettingsTitle>
             <p className="text-sm leading-6 text-muted-foreground">
               {m.phoneHint} <span className="block">{m.phoneCountryHint}</span>
             </p>
@@ -438,7 +439,6 @@ function OnlineSettingsContent({ account }: { account: CurrentAccount }) {
     <div className="mx-auto max-w-2xl">
       <PageHeader
         title={m.title}
-        description={account.restaurantName}
         back={{ to: "/staff", label: c.home }}
         actions={
           <RefreshButton

@@ -15,7 +15,7 @@ import { cn, uniqueBy } from "@/lib/utils";
 import { ordersKey, readOrders, type Order, type OrderItemStatus } from "./api";
 import { orderMessages, type OrderMessage } from "./messages";
 import { QuantityStepper } from "./QuantityStepper";
-import { linePrice, MAX_LINE_QUANTITY, totalCents, type CartLine } from "./state";
+import { linePrice, MAX_LINE_QUANTITY, orderHeadline, totalCents, type CartLine } from "./state";
 import { selectionIssue } from "./options";
 import { optionNames, optionSummary } from "@/lib/options";
 import type { useCart } from "./useCart";
@@ -23,28 +23,37 @@ import { formatMoney, formatTime } from "@/lib/format";
 
 type Guest = ReturnType<typeof useGuestVisit>;
 
-const statusBadge = {
+const statusBadges = {
   NEW: "secondary",
   READY: "success",
   CANCELLED: "outline",
 } as const satisfies Record<OrderItemStatus, "secondary" | "success" | "outline">;
+
+function StatusBadge({ status, language }: { status: OrderItemStatus; language: Language }) {
+  const m = orderMessages[language];
+  return (
+    <Badge variant={statusBadges[status]}>
+      {m[status]}
+      {status === "CANCELLED" && ` · ${m.notCharged}`}
+    </Badge>
+  );
+}
 
 // Success is the only good news; menu changes and pauses are recoverable, never alarming errors.
 const messageTone = (message: OrderMessage): NoticeTone =>
   message === "success" ? "success" : message === "unverified" ? "info" : "warning";
 
 // A guest's view of an order: what was ordered and what it costs. The order's ID, the allergens the
-// guest already saw on the menu and the original total before cancellations stay out of it.
+// guest already saw on the menu and the original total before cancellations stay out of it. A dish
+// shows its own state only when it differs from the order's.
 function OrderCard({ order, language }: { order: Order; language: Language }) {
   const m = orderMessages[language];
-  const cancelled = order.items.every((line) => line.status === "CANCELLED");
+  const status = orderHeadline(order);
   return (
     <article className="surface space-y-3 p-4">
       <header className="flex items-start justify-between gap-3">
         <p className="font-medium tabular-nums">{formatTime(order.createdAt, language)}</p>
-        <Badge variant={order.status === "NEW" ? "secondary" : cancelled ? "outline" : "success"}>
-          {m[order.status]}
-        </Badge>
+        <StatusBadge status={status} language={language} />
       </header>
       <ul className="divide-y">
         {order.items.map((line) => {
@@ -78,10 +87,7 @@ function OrderCard({ order, language }: { order: Order; language: Language }) {
                   {optionSummary(line.options, order.defaultLanguage, language)}
                 </p>
               )}
-              <Badge variant={statusBadge[line.status]}>
-                {m[line.status]}
-                {line.status === "CANCELLED" && ` · ${m.notCharged}`}
-              </Badge>
+              {line.status !== status && <StatusBadge status={line.status} language={language} />}
               {line.remark && (
                 <p className="text-sm whitespace-pre-wrap text-muted-foreground wrap-break-word">
                   {m.remark}: {line.remark}
@@ -100,9 +106,6 @@ function OrderCard({ order, language }: { order: Order; language: Language }) {
   );
 }
 
-// The cart, its review step and the receipt. Rendered once: a side column on wide screens, a bottom
-// sheet on phones, which adds its close button beside the title and closes itself through
-// onUnverified/onDone.
 // A cart without dishes, shared by the QR and online carts; each passes its own wording.
 export function EmptyCart({ label }: { label: string }) {
   return (
@@ -115,6 +118,9 @@ export function EmptyCart({ label }: { label: string }) {
   );
 }
 
+// The cart, its review step and the receipt. Rendered once: a side column on wide screens, a bottom
+// sheet on phones, which adds its close button beside the title and closes itself through
+// onUnverified/onDone.
 export function CartPanel({
   cart: model,
   guest,

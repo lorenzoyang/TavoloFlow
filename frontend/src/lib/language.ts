@@ -43,3 +43,9 @@ export function displayName(names: Names, defaultLanguage: Language, selectedLan
   const language = [...priority].find((key) => values[key]?.trim()) ?? defaultLanguage;
   return { text: values[language]?.trim() ?? "", language };
 }
+
+type Descriptions = Record<"descriptionZh" | "descriptionIt" | "descriptionEn", string | null>;
+
+// A description follows the language its dish's name resolved to, so the two never mix languages.
+export const descriptionIn = (item: Descriptions, language: Language) =>
+  ({ zh: item.descriptionZh, it: item.descriptionIt, en: item.descriptionEn })[language];

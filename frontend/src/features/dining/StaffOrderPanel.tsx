@@ -1,25 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Plus, Search, X } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DishPrice } from "@/components/dish-price";
 import { FilterChips } from "@/components/filter-chips";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
+import { SearchField } from "@/components/search-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { CurrentAccount } from "@/features/accounts/api";
 import { menuQuery } from "@/features/menu/api";
+import { searchDishes } from "@/features/menu/dish-search";
+import { AddButton } from "@/features/orders/AddButton";
 import { DishSheet } from "@/features/orders/DishSheet";
 import { CartLines } from "@/features/orders/OrderViews";
 import { dishPriceCents, itemGroups } from "@/features/orders/options";
-import { totalCents } from "@/features/orders/state";
+import { portionCounts, totalCents } from "@/features/orders/state";
 import { formatMoney } from "@/lib/format";
 import { displayName } from "@/lib/language";
+import { staffMessages } from "@/lib/staff-messages";
 import { useHistorySheet } from "@/lib/useHistorySheet";
 import { useLiveActive } from "@/lib/useLiveView";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
-import { searchDishes } from "./dish-search";
 import { staffOrderMessages } from "./staff-order-messages";
 import { useStaffOrder } from "./useStaffOrder";
 
@@ -44,12 +46,12 @@ export function StaffOrderPanel({
 }) {
   const language = useStaffLanguage();
   const m = staffOrderMessages[language];
+  const c = staffMessages[language];
   const active = useLiveActive();
   const query = useQuery(menuQuery(account));
   const menu = query.data;
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
-  const searchInput = useRef<HTMLInputElement>(null);
   const [optionItemId, setOptionItemId] = useState<string | null>(null);
   const panel = useRef<HTMLElement>(null);
   const options = useHistorySheet(
@@ -76,6 +78,7 @@ export function StaffOrderPanel({
   const dishes = searching
     ? searchDishes(menu?.items ?? [], search)
     : menu?.items.filter((item) => !currentCategory || item.categoryId === currentCategory);
+  const counts = portionCounts(cart.lines);
   const subtotal = (lines: typeof cart.lines) => formatMoney(totalCents(lines), language);
 
   return (
@@ -119,42 +122,12 @@ export function StaffOrderPanel({
       )}
       {menu && !closed && !ended && !cart.pending && (
         <>
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              ref={searchInput}
-              type="search"
-              aria-label={m.search}
-              placeholder={m.search}
-              autoComplete="off"
-              enterKeyHint="search"
-              className="px-10 [&::-webkit-search-cancel-button]:hidden"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={(event) => {
-                // The list already follows the typing: Enter only closes the keyboard.
-                if (event.key === "Enter" && !event.nativeEvent.isComposing)
-                  event.currentTarget.blur();
-              }}
-            />
-            {search && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="absolute top-0 right-0"
-                aria-label={m.clearSearch}
-                onClick={() => {
-                  setSearch("");
-                  searchInput.current?.focus();
-                }}
-              >
-                <X />
-              </Button>
-            )}
-          </div>
+          <SearchField
+            label={c.searchDishes}
+            clearLabel={c.clearSearch}
+            value={search}
+            onChange={setSearch}
+          />
           <FilterChips
             label={m.category}
             items={[
@@ -198,26 +171,23 @@ export function StaffOrderPanel({
                       </p>
                     )}
                   </div>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label={m.add(name.text)}
+                  <AddButton
+                    label={m.add(name.text)}
+                    count={counts.get(item.id) ?? 0}
                     disabled={frozen || unavailable || query.isError}
-                    onClick={() => {
+                    add={() => {
                       if (itemGroups(item, menu.optionGroups).length) {
                         setOptionItemId(item.id);
                         options.show();
                       } else model.add(item, menu);
                     }}
-                  >
-                    <Plus aria-hidden="true" />
-                  </Button>
+                  />
                 </li>
               );
             })}
             {dishes?.length === 0 && (
               <li className="py-4 text-sm text-muted-foreground">
-                {searching ? m.noMatch : m.noDishes}
+                {searching ? c.noDishFound : m.noDishes}
               </li>
             )}
           </ul>

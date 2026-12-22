@@ -1,6 +1,6 @@
 // Pure online ordering rules, node-tested. They repeat the server's rules so forms can explain a
 // mistake before sending; the server stays the authority.
-import { formatCents, parsePrice } from "../../lib/format.ts";
+import { formatCents, minutesSince, parsePrice } from "../../lib/format.ts";
 
 export const MINUTES_PER_DAY = 1440;
 
@@ -519,7 +519,7 @@ export function requestTimes(
 ) {
   const at = Date.parse(serverNow) + Math.max(0, now - receivedAt);
   return {
-    waitedMinutes: Math.max(0, Math.floor((at - Date.parse(request.submittedAt)) / 60_000)),
+    waitedMinutes: minutesSince(request.submittedAt, at),
     remainingSeconds: Math.max(0, Math.ceil((Date.parse(request.expiresAt) - at) / 1000)),
   };
 }

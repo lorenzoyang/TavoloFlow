@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { searchDishes } from "../src/features/dining/dish-search.ts";
+import { searchDishes } from "../src/features/menu/dish-search.ts";
 
 const dish = (itemCode: string | null, nameZh: string | null, nameIt: string, nameEn = "") => ({
   itemCode,

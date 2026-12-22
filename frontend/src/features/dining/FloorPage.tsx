@@ -16,7 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import type { CurrentAccount } from "@/features/accounts/api";
 import { ServiceNotOffered } from "@/features/accounts/ServiceNotOffered";
-import { ActiveBillPanel } from "@/features/billing/BillViews";
+import { ActiveBillPanel } from "@/features/billing/ActiveBillPanel";
 import { sessionTitle } from "@/lib/session-label";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";

@@ -229,10 +229,7 @@ export function AllergenChecks({
         {menu.allergens.map((option) => (
           <label
             key={option.code}
-            className={cn(
-              "flex min-h-11 min-w-0 cursor-pointer rounded-xl border text-sm transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent",
-              details ? "items-start gap-3 p-3" : "items-center gap-2 px-2.5 py-2",
-            )}
+            className={cn("choice-row", details ? "items-start" : "gap-2 px-2.5 py-2")}
           >
             <Checkbox
               className={cn(details && "mt-0.5")}
@@ -500,10 +497,7 @@ export function ItemForm({
           </FieldDescription>
           <div className="grid gap-2 sm:grid-cols-2">
             {menu.optionGroups.map((group) => (
-              <label
-                key={group.id}
-                className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm transition-colors has-data-checked:border-primary/40 has-data-checked:bg-accent"
-              >
+              <label key={group.id} className="choice-row items-start">
                 <Checkbox
                   className="mt-0.5"
                   checked={groupIds.includes(group.id)}

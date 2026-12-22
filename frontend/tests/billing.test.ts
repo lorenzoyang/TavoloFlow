@@ -10,6 +10,8 @@ import {
   closureRequest,
   readClosures,
   recoveryPath,
+  historyDates,
+  historyRange,
   historySearch,
   closureKey,
   deliveryFeeRequest,
@@ -398,4 +400,31 @@ test("a closed bill's amount is received, not received or only the bill", () => 
   assert.equal(closedAmountKind({ closeReason: "NO_SHOW", online: online(false) }), "notReceived");
   assert.equal(closedAmountKind({ closeReason: "VOIDED", online: online(true) }), "bill");
   assert.equal(closedAmountKind({ closeReason: "EMPTY", online: null }), "bill");
+});
+
+test("the history's quick ranges end today and cross months", () => {
+  assert.deepEqual(historyDates("TODAY", "2026-12-22"), {});
+  assert.deepEqual(historyDates("YESTERDAY", "2027-01-01"), {
+    fromDate: "2026-12-31",
+    toDate: "2026-12-31",
+  });
+  assert.deepEqual(historyDates("WEEK", "2026-03-03"), {
+    fromDate: "2026-02-25",
+    toDate: "2026-03-03",
+  });
+  assert.deepEqual(historyDates("MONTH", "2026-12-22"), {
+    fromDate: "2026-12-01",
+    toDate: "2026-12-22",
+  });
+});
+
+test("the history names the range its dates show, keeping the picked one where two agree", () => {
+  const today = "2026-12-07";
+  assert.equal(historyRange({}, today, null), "TODAY");
+  assert.equal(historyRange({ fromDate: today, toDate: today }, today, null), "TODAY");
+  const firstWeek = { fromDate: "2026-12-01", toDate: today };
+  assert.equal(historyRange(firstWeek, today, null), "WEEK");
+  assert.equal(historyRange(firstWeek, today, "MONTH"), "MONTH");
+  assert.equal(historyRange({}, today, "MONTH"), "TODAY");
+  assert.equal(historyRange({ fromDate: "2026-11-02", toDate: "2026-11-03" }, today, "WEEK"), null);
 });

@@ -5,7 +5,7 @@ import { Bike, ChevronDown, Phone, ShoppingBag, type LucideIcon } from "lucide-r
 import { Notice, type NoticeTone } from "@/components/notice";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatPickupDateTime } from "@/lib/format";
 import type { Language } from "@/lib/language";
 import { formatPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -15,7 +15,6 @@ import { CartLines, EmptyCart } from "@/features/orders/OrderViews";
 import { onlineOrderQuery, type OnlineMenu } from "./api";
 import { onlineOrderMessages, type OnlineOrderMessage } from "./messages";
 import { pickupMessages } from "@/features/online/pickup-messages";
-import { formatPickupDateTime } from "@/lib/format";
 import {
   clearOrderToken,
   forgetReservations,

@@ -34,6 +34,7 @@ import {
 } from "./state";
 import type { SettingsCardProps } from "./settings-card";
 import { useCardEditor } from "./useCardEditor";
+import { SettingsTitle } from "./SettingsTitle";
 
 // OWNER: the switch, the fee bands with their minimum orders and free-delivery thresholds, and the note
 // per language, saved together like the week of hours. The restaurant's location, which the platform
@@ -151,9 +152,7 @@ export function DeliverySettingsCard({
   }
   const title = (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 ref={headingRef} tabIndex={-1} className="font-semibold outline-none">
-        {m.deliveryTitle}
-      </h2>
+      <SettingsTitle ref={headingRef}>{m.deliveryTitle}</SettingsTitle>
       <Badge
         variant={settings.deliveryEnabled ? "success" : "outline"}
         className="whitespace-nowrap"

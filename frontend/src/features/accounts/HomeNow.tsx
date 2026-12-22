@@ -48,7 +48,7 @@ export function HomeNow({ account }: { account: CurrentAccount }) {
             key={to}
             to={to}
             className={cn(
-              "surface flex min-h-26 min-w-0 flex-col justify-between gap-3 px-2.5 py-3 transition-colors outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50 sm:p-4",
+              "surface surface-action flex min-h-26 min-w-0 flex-col justify-between gap-3 px-2.5 py-3 sm:p-4",
               urgent && "border-transparent bg-warning text-warning-foreground",
             )}
           >
