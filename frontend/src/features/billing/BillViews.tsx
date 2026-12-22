@@ -1,24 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { RefreshButton } from "@/components/refresh-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { buttonVariants } from "@/components/ui/button-variants";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import type { CurrentAccount } from "@/features/accounts/api";
 import type { KitchenOrder } from "@/features/kitchen/api";
 import { ContactActions, DeliveryAddress } from "@/features/online/DeliveryAddress";
-import { typedDeliveryFee } from "@/features/online/state";
 import { displayName } from "@/lib/language";
 import { optionSummary } from "@/lib/options";
 import { formatPhone } from "@/lib/phone";
 import {
-  formatCents,
   formatDateTime,
   formatMoney,
   formatNearTime,
@@ -27,30 +18,19 @@ import {
   shortId,
 } from "@/lib/format";
 import { errorMessage } from "@/lib/api";
-import { sessionTitle } from "@/lib/session-label";
 import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
-import { billingMessages, closeLabel, closureTexts } from "./messages";
+import { billingMessages, closeLabel } from "./messages";
 import {
   billAmounts,
-  canEditDeliveryFee,
   closeBadges,
   closedAmountKind,
-  closureKind,
-  confirmationChanged,
-  noShowAllowed,
-  prepaidLedger,
   refundOnClose,
   refundState,
-  totalWithFee,
   type BillSummary,
-  type CloseKind,
-  type Confirmation,
 } from "./state";
 import { useBill } from "./useBill";
-import { useClosure } from "./useClosure";
-import { useDeliveryFee } from "./useDeliveryFee";
 
 const itemColors = {
   NEW: "text-warning-soft-foreground",
@@ -183,43 +163,6 @@ function RefundLine({ bill }: { bill: BillSummary }) {
         : state === "refunding"
           ? m.refunding(amount)
           : m.refundOnClose(amount)}
-    </p>
-  );
-}
-
-// What a closure confirmation asks the owner to check: the amount to collect or record; for a bill paid
-// online, where the payment goes instead, since nothing is collected; nothing for a zero bill.
-function ClosureAmounts({ bill }: { bill: BillSummary }) {
-  const language = useStaffLanguage();
-  const m = billingMessages[language];
-  const ledger = prepaidLedger(bill);
-  if (ledger)
-    return (
-      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-y-1 tabular-nums">
-        <dt>{m.online.ledgerPaid}</dt>
-        <dd className="pl-3 text-right font-medium text-success">
-          {formatMoney(ledger.paid, language)}
-        </dd>
-        {ledger.refund > 0 && (
-          <>
-            <dt className="text-muted-foreground">
-              {ledger.kept === 0 ? m.online.ledgerRefundAll : m.online.ledgerRefundCancelled}
-            </dt>
-            <dd className="pl-3 text-right text-muted-foreground">
-              −{formatMoney(ledger.refund, language)}
-            </dd>
-            <dt className="border-t pt-1 font-semibold">{m.online.ledgerKept}</dt>
-            <dd className="border-t pt-1 pl-3 text-right font-semibold">
-              {formatMoney(ledger.kept, language)}
-            </dd>
-          </>
-        )}
-      </dl>
-    );
-  if (bill.totalAmountCents === 0) return null;
-  return (
-    <p className="text-2xl font-semibold tabular-nums">
-      {m.checkAmount(formatMoney(bill.totalAmountCents, language))}
     </p>
   );
 }
@@ -361,7 +304,8 @@ function BillTotal({
   );
 }
 
-function BillDetails({
+// A bill's amounts and orders, open or closed.
+export function BillDetails({
   model,
   history = false,
   timeZone = RESTAURANT_TIME_ZONE,
@@ -403,309 +347,6 @@ function BillDetails({
               {m.loadMore}
             </Button>
           )}
-        </>
-      )}
-    </section>
-  );
-}
-
-export function ActiveBillPanel({
-  account,
-  sessionId,
-}: {
-  account: CurrentAccount;
-  sessionId: string;
-}) {
-  const language = useStaffLanguage();
-  const m = billingMessages[language];
-  const model = useBill(account, sessionId);
-  const closure = useClosure(account);
-  const fees = useDeliveryFee(account);
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [checked, setChecked] = useState(false);
-  const checkbox = useRef<HTMLElement>(null);
-  // The fee being corrected, frozen with the bill it was read from.
-  const [feeEdit, setFeeEdit] = useState<{ bill: BillSummary; text: string } | null>(null);
-  const feeInput = useRef<HTMLInputElement>(null);
-  const bill = model.head?.summary;
-  const kind = bill ? closureKind(bill, account.role) : null;
-  const changed = !!confirmation && (!bill || confirmationChanged(confirmation, bill));
-  // The confirmation keeps the words of the bill it froze; closed, the dialog keeps its last text.
-  const copy = confirmation && closureTexts(language, confirmation.kind, confirmation.bill);
-  // Known from the session before the bill loads, so the title never changes channel.
-  const naming = bill ?? model.session.data;
-  // Closing a table nobody ordered at is rare (the guests left before ordering) and never the next
-  // step after opening, which is ordering: it stays a secondary button below the bill.
-  const closeLast = kind === "EMPTY";
-  function confirm(next: CloseKind) {
-    closure.clearFeedback();
-    fees.clearNotice();
-    setChecked(false);
-    setConfirmation({ kind: next, bill: { ...bill! } });
-  }
-  const busy = closure.busy.includes(sessionId);
-  // A fee correction and a closure never run together on one bill.
-  const locked = busy || fees.busy || closure.pending.some((p) => p.sessionId === sessionId);
-  const fee = feeEdit ? typedDeliveryFee(feeEdit.text, billAmounts(feeEdit.bill).items) : null;
-  const feeChanged =
-    !!feeEdit && (!bill || confirmationChanged({ kind: "PAID", bill: feeEdit.bill }, bill));
-  useEffect(() => {
-    // Leaving the active view requires a fresh human confirmation when it returns.
-    // oxlint-disable-next-line react/set-state-in-effect
-    setConfirmation(null);
-    setChecked(false);
-    setFeeEdit(null);
-  }, [model.view.resumeAfter]);
-  function editFee() {
-    closure.clearFeedback();
-    fees.clearNotice();
-    setFeeEdit({ bill: { ...bill! }, text: formatCents(bill!.deliveryFeeCents ?? 0) });
-  }
-  async function saveFee() {
-    if (!feeEdit || fee === null || feeChanged || !model.fresh || locked) return;
-    const editing = feeEdit;
-    await fees.save(editing.bill, fee);
-    // Whatever happened, the bill is reread; a new correction starts from it.
-    setFeeEdit((current) => (current === editing ? null : current));
-  }
-  async function submit() {
-    if (!confirmation || !checked || changed || !model.fresh || locked) return;
-    await closure.close(confirmation);
-    // An older submission may finish after a visibility change and a new confirmation.
-    setConfirmation((current) => (current === confirmation ? null : current));
-  }
-  function dismiss() {
-    setConfirmation(null);
-    setChecked(false);
-  }
-  return (
-    <section aria-label={m.checkout} className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        {naming && (
-          <h3 className="font-semibold">{naming.channel === "DINE_IN" ? m.bill : m.online.bill}</h3>
-        )}
-        <div className="ml-auto flex items-center gap-2">
-          {bill?.newItemCount ? (
-            <Link to="/staff/kitchen" className={buttonVariants({ variant: "outline" })}>
-              {m.toKitchen}
-            </Link>
-          ) : null}
-          <RefreshButton
-            label={m.refresh}
-            fetching={model.query.isFetching}
-            disabled={!model.view.active}
-            onClick={() => void model.refresh()}
-          />
-        </div>
-      </div>
-      {closure.notice && <Notice tone="success">{closure.notice}</Notice>}
-      {fees.notice && <Notice tone={fees.notice.tone}>{fees.notice.text}</Notice>}
-      {closure.error && (
-        <Notice tone="error">
-          {closure.error}
-          {closure.conflict && (
-            <p className="mt-2">
-              {m.conflict(
-                formatMoney(closure.conflict.totalAmountCents, language),
-                closure.conflict.newItemCount,
-              )}
-            </p>
-          )}
-        </Notice>
-      )}
-      {closure.storageWarning && <Notice tone="warning">{m.storageWarning}</Notice>}
-      {closure.pending.map((action) => (
-        <Notice
-          key={action.sessionId}
-          tone="warning"
-          action={
-            <Button
-              variant="outline"
-              disabled={!model.view.active || closure.busy.includes(action.sessionId)}
-              onClick={() => void closure.recover(action)}
-            >
-              {m.verify}
-            </Button>
-          }
-        >
-          {m.pending(shortId(action.sessionId))}
-        </Notice>
-      ))}
-      {model.session.isError && (
-        <Notice tone="error">{errorMessage(model.session.error, undefined, language)}</Notice>
-      )}
-      {model.closed && model.session.data ? (
-        <div className="space-y-3 rounded-2xl bg-secondary p-4">
-          <h3 className="text-lg font-semibold">
-            {(model.session.data.online ? m.online.closedTitle : m.closedTitle)(
-              sessionTitle(model.session.data, language),
-            )}
-          </h3>
-          <p>
-            {m.closedSummary(
-              closeLabel(language, model.session.data.closeReason!, model.session.data.channel),
-              formatMoney(model.session.data.totalAmountCents, language),
-            )}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {model.session.data.online ? m.online.closedHint : m.closedHint}
-          </p>
-          {account.role === "OWNER" && (
-            <Link
-              to="/staff/history"
-              search={{ sessionId }}
-              className={buttonVariants({ variant: "outline" })}
-            >
-              {m.toHistory}
-            </Link>
-          )}
-        </div>
-      ) : (
-        <>
-          {model.stalled && <Notice tone="warning">{m.stalled}</Notice>}
-          {bill?.newItemCount ? (
-            <Notice tone="warning">{m.waiting(bill.newItemCount)}</Notice>
-          ) : null}
-          {kind && !closeLast && (
-            <Button
-              size="lg"
-              className="w-full"
-              disabled={!model.fresh || locked}
-              onClick={() => confirm(kind)}
-            >
-              {bill && closureTexts(language, kind, bill).button}
-            </Button>
-          )}
-          {bill && noShowAllowed(bill, account.role) && (
-            <Button
-              size="lg"
-              variant="outline"
-              className="w-full"
-              disabled={!model.fresh || locked}
-              onClick={() => confirm("NO_SHOW")}
-            >
-              {closureTexts(language, "NO_SHOW", bill).button}
-            </Button>
-          )}
-          {bill &&
-            !kind &&
-            bill.newItemCount === 0 &&
-            account.role === "STAFF" &&
-            bill.totalAmountCents > 0 && (
-              <p className="text-sm text-muted-foreground">{m.ownerCollects}</p>
-            )}
-          <BillDetails
-            model={model}
-            feeAction={
-              bill && canEditDeliveryFee(bill, account.role)
-                ? { disabled: !model.fresh || locked, onClick: editFee }
-                : undefined
-            }
-          />
-          {kind && closeLast && bill && (
-            <Button
-              size="lg"
-              variant="outline"
-              className="w-full"
-              disabled={!model.fresh || locked}
-              onClick={() => confirm(kind)}
-            >
-              {closureTexts(language, kind, bill).button}
-            </Button>
-          )}
-          <ConfirmDialog
-            open={!!confirmation}
-            title={copy ? `${copy.title} · ${sessionTitle(confirmation.bill, language)}` : ""}
-            description={copy?.description}
-            confirmLabel={copy?.label}
-            cancelLabel={m.backToBill}
-            busy={busy}
-            confirmDisabled={!checked || changed || locked || !model.fresh}
-            initialFocus={checkbox}
-            onConfirm={() => void submit()}
-            onCancel={dismiss}
-          >
-            {copy && (
-              <div className="space-y-4">
-                <ClosureAmounts bill={confirmation.bill} />
-                {confirmation.bill.deliveryFeeCents !== null &&
-                  billAmounts(confirmation.bill).feeCounted && (
-                    <p className="text-sm text-muted-foreground tabular-nums">
-                      {m.online.confirmFee(
-                        formatMoney(confirmation.bill.deliveryFeeCents, language),
-                      )}
-                    </p>
-                  )}
-                {/* The till issues the receipt, so staff repeat the discount there. */}
-                {confirmation.bill.online?.coupon &&
-                  confirmation.bill.online.coupon.discountCents > 0 && (
-                    <p className="text-sm text-muted-foreground tabular-nums wrap-break-word">
-                      {m.online.confirmCoupon(
-                        confirmation.bill.online.coupon.code,
-                        formatMoney(confirmation.bill.online.coupon.discountCents, language),
-                      )}
-                    </p>
-                  )}
-                {changed && <Notice tone="error">{m.changed}</Notice>}
-                <label className="flex min-h-11 items-center gap-3 rounded-xl border bg-card p-3 font-medium">
-                  <Checkbox
-                    ref={checkbox}
-                    checked={checked}
-                    disabled={locked || changed}
-                    onCheckedChange={setChecked}
-                  />
-                  {copy.checked}
-                </label>
-              </div>
-            )}
-          </ConfirmDialog>
-          <ConfirmDialog
-            open={!!feeEdit}
-            title={feeEdit ? `${m.online.editFee} · ${sessionTitle(feeEdit.bill, language)}` : ""}
-            description={m.online.editFeeHint}
-            confirmLabel={m.online.saveFee}
-            cancelLabel={m.backToBill}
-            busy={fees.busy}
-            confirmDisabled={
-              fee === null ||
-              fee === feeEdit?.bill.deliveryFeeCents ||
-              feeChanged ||
-              locked ||
-              !model.fresh
-            }
-            initialFocus={feeInput}
-            onConfirm={() => void saveFee()}
-            onCancel={() => setFeeEdit(null)}
-          >
-            {feeEdit && (
-              <div className="space-y-2">
-                {feeChanged && <Notice tone="error">{m.changed}</Notice>}
-                <Label htmlFor="delivery-fee-edit">{m.online.feeLabel}</Label>
-                <Input
-                  id="delivery-fee-edit"
-                  ref={feeInput}
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={feeEdit.text}
-                  disabled={locked || feeChanged}
-                  aria-invalid={fee === null}
-                  aria-describedby="delivery-fee-edit-hint"
-                  onChange={(event) => setFeeEdit({ ...feeEdit, text: event.target.value })}
-                />
-                <p
-                  id="delivery-fee-edit-hint"
-                  className={cn(
-                    "text-sm",
-                    fee === null ? "text-destructive" : "font-semibold tabular-nums",
-                  )}
-                >
-                  {fee === null
-                    ? m.online.feeInvalid
-                    : m.online.newTotal(formatMoney(totalWithFee(feeEdit.bill, fee), language))}
-                </p>
-              </div>
-            )}
-          </ConfirmDialog>
         </>
       )}
     </section>
