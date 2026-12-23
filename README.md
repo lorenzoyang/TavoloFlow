@@ -96,6 +96,11 @@ delivery, and the order status page.
 
 ![The guest menu in the five restaurant themes](docs/images/themes-en.webp)
 
+**Holidays**: on Christmas, Lunar New Year, Easter and Halloween the customer menus dress up by
+themselves. The platform administrator chooses the holidays of each restaurant.
+
+![The guest menu at Christmas, Lunar New Year, Easter and Halloween](docs/images/holidays-en.webp)
+
 Every screenshot shows the fictional Demo Ramen from the [quick demo](#quick-demo) below.
 
 ## Quick demo

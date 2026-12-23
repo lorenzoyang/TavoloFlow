@@ -101,6 +101,11 @@ ritiro e consegna, e la pagina dello stato dell'ordine.
 
 ![Il menu del cliente nei cinque temi](docs/images/themes-it.webp)
 
+**Festività**: a Natale, Capodanno cinese, Pasqua e Halloween il menu dei clienti si decora da solo.
+L'amministratore della piattaforma sceglie le festività di ogni ristorante.
+
+![Il menu del cliente a Natale, Capodanno cinese, Pasqua e Halloween](docs/images/holidays-it.webp)
+
 Tutte le schermate mostrano il ristorante fittizio Demo Ramen della [demo veloce](#demo-veloce) qui
 sotto.
 
