@@ -273,10 +273,11 @@ Each backend test class starts its own throwaway PostgreSQL with the real migrat
 This is my first full-stack project. I designed the product and made the architectural decisions;
 most of the code was written together with AI coding agents (Claude Code and Codex). I built it for
 Chinese restaurants in Italy, and I still offer it to them as a hosted service at
-[qiaotavoloflow.it](https://qiaotavoloflow.it). Visiting restaurants showed me what it still lacks,
-above all kitchen ticket printing. I made the code open source so that anyone can study it or run
-it on their own server. The [development notes](docs/en/development-notes.md) tell the whole story
-and explain the reasoning behind each choice.
+[qiaotavoloflow.it](https://qiaotavoloflow.it). Visiting restaurants showed me that most of them
+want printed kitchen tickets, a feature I decided not to build. I made the code open source so that
+anyone can study it or run it on their own server. The
+[development notes](docs/en/development-notes.md) tell the whole story and explain the reasoning
+behind each choice.
 
 ## License
 
