@@ -72,6 +72,8 @@ Restaurant themes apply through `<html data-theme>` to signed-in staff, loaded g
 loaded online customer pages, including portals. Sign-in, first password change and platform pages use
 the default theme. A theme sets only the brand colors and the customer banner: neutral surfaces, text
 and state colors are shared by every theme, and `tests/theme.test.ts` fails if a theme redefines them.
+[Holiday decorations](../docs/reference/menu-tables.md#holiday-decorations) on the two customer menus
+live in `features/holidays/`, with their own colors for light and dark banners.
 The staff PWA's offline HTML follows the same saved-choice, browser-language and English fallback rule
 without loading app assets; see
 [PWA behavior](../docs/reference/pwa.md#service-worker-behavior).

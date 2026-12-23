@@ -59,7 +59,7 @@ TavoloFlow is a QR-code table ordering system that also takes online orders. Eve
 **Platform administrator**, that is whoever offers the service to restaurants:
 
 - creates a restaurant together with its two accounts (owner and staff), with temporary passwords; later can deactivate these accounts or reset their password;
-- suspends or reactivates a restaurant, chooses its color theme, decides whether the table code is required, permanently deletes a suspended restaurant with no online payments left to settle;
+- suspends or reactivates a restaurant, chooses its color theme and which holidays decorate the customers' menu, decides whether the table code is required, permanently deletes a suspended restaurant with no online payments left to settle;
 - for each restaurant turns on QR dine-in, online ordering or both, and sets the online link (`/r/…`), the default menu language and the restaurant's location for delivery; for online payment connects the restaurant's Stripe account with a secret key and chooses how customers pay;
 - manages the owner's contact, the monthly fee and the subscription periods, and records the payment of each period, received outside the app;
 - can opt in to lock-screen renewal reminders on each device from the administrator PWA.

@@ -317,12 +317,12 @@ Phone/LAN setup, including Windows/WSL forwarding, is in the
 
 `GET /api/public/qr/{token}/bootstrap` returns:
 
-| Field             | Content                                                                                                                           |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `restaurant`      | `id`, `name`, `currencyCode`, `defaultLanguage`, `serviceStatus`, `dineInEnabled`, `orderingEnabled`, `joinCodeRequired`, `theme` |
-| `table`           | `id`, `tableLabel`, `isEnabled`                                                                                                   |
-| `activeSessionId` | Nullable ACTIVE visit ID; not a credential                                                                                        |
-| `menu`            | `availableLanguages`, `categories`, `items`, `optionGroups` using the menu DTOs, including `imageId`                              |
+| Field             | Content                                                                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `restaurant`      | `id`, `name`, `currencyCode`, `defaultLanguage`, `serviceStatus`, `dineInEnabled`, `orderingEnabled`, `joinCodeRequired`, `theme`, `holiday` |
+| `table`           | `id`, `tableLabel`, `isEnabled`                                                                                                              |
+| `activeSessionId` | Nullable ACTIVE visit ID; not a credential                                                                                                   |
+| `menu`            | `availableLanguages`, `categories`, `items`, `optionGroups` using the menu DTOs, including `imageId`                                         |
 
 Ownership comes only from the QR token. `PublicMenuService` reads entrance and menu in one Repeatable
 Read transaction; `MenuReader` does not start another. Bootstrap creates no visit and exposes no code,
@@ -401,6 +401,31 @@ each keeps its close button. Over the photo the dish sheet's close button is sol
 light and dark dishes alike.
 The restaurant theme applies after bootstrap loads; invalid/loading entrances keep the default theme.
 
+## Holiday decorations
+
+On four holidays the QR and online menus are decorated: a small scene along the banner's bottom edge
+for the whole season and, each time the page is opened, snow, firecracker paper, petals or leaves that
+fall once for five seconds behind the text. The [platform](accounts-platform.md#presentation-settings)
+turns each holiday on or off per restaurant. `restaurant.holiday` in both bootstraps is the code to
+show today, or null; `Holidays` owns the dates, and [the fall](../../frontend/src/features/holidays/fall.ts)
+and [the scenes](../../frontend/src/features/holidays/HolidayDecoration.tsx) own the drawings.
+
+| Code             | First day                       | Last day                             | Default |
+| ---------------- | ------------------------------- | ------------------------------------ | ------- |
+| `CHRISTMAS`      | 8 December                      | 6 January                            | On      |
+| `LUNAR_NEW_YEAR` | 7 days before the lunar new year | Lantern Festival, 14 days after it   | Off     |
+| `EASTER`         | 7 days before Easter Sunday     | Easter Monday                        | On      |
+| `HALLOWEEN`      | 24 October                      | 31 October                           | Off     |
+
+Days are the restaurant's local days on the server's clock. Lunar New Year and Easter are calculated,
+so nothing needs yearly maintenance, and no two seasons overlap. An open menu changes at its next
+30-second read. A page that does not know a code shows no decoration.
+
+Decorations take no taps, are hidden from screen readers and stay behind text, photos and sheets. The
+fall never repeats after a menu reread or a return from checkout or an order, only when the page is
+opened or reloaded; its canvases are removed when it ends. With reduced motion only the still scene
+shows. Checkout, order status, privacy, staff and platform pages are never decorated.
+
 ## Errors and verification
 
 Common errors include `VALIDATION_FAILED` (400), `MENU_RESOURCE_NOT_FOUND`, `TABLE_NOT_FOUND` and
@@ -422,8 +447,10 @@ Tests: [menu integration](../../backend/TavoloFlow.Api.Tests/MenuTests.cs),
 [dish-order migration](../../backend/TavoloFlow.Api.Tests/ItemOrderMigrationTests.cs),
 [option groups](../../backend/TavoloFlow.Api.Tests/MenuOptionTests.cs),
 [tables/bootstrap integration](../../backend/TavoloFlow.Api.Tests/TableAndPublicMenuTests.cs),
-[language](../../frontend/tests/menu-language.test.ts) and
-[public menu/QR](../../frontend/tests/public-menu.test.ts).
+[language](../../frontend/tests/menu-language.test.ts),
+[public menu/QR](../../frontend/tests/public-menu.test.ts) and holiday
+[dates](../../backend/TavoloFlow.Api.Tests/HolidaysTests.cs) and
+[decorations](../../frontend/tests/holidays.test.ts).
 Manually check category sorting, dish-order drafts and their conflict/unknown-result rereads,
 simultaneous price/availability edits, unknown create results, photo replacement,
 plain/card PNG downloads, invalid versus offline QR behavior, and 360px forms in every language.

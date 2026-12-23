@@ -160,6 +160,7 @@ fields. Temporary passwords appear only in successful create/reset responses, ne
 | `PATCH /api/platform/restaurants/{id}/google-maps-url`              | `{ googleMapsUrl }`, blank clears → restaurant summary                                                                                                                   |
 | `PATCH /api/platform/restaurants/{id}/join-code-required`           | `{ joinCodeRequired }` → restaurant summary                                                                                                                              |
 | `PATCH /api/platform/restaurants/{id}/theme`                        | `{ theme }` → restaurant summary                                                                                                                                         |
+| `PATCH /api/platform/restaurants/{id}/holidays`                     | `{ holidays }`, any of the four codes, empty for none → restaurant summary with every holiday's dates                                                                    |
 | `PATCH /api/platform/restaurants/{id}/default-language`             | `{ defaultLanguage }`, `zh`, `it` or `en` → restaurant summary                                                                                                           |
 | `PATCH /api/platform/restaurants/{id}/delivery-origin`              | `{ originLat, originLng }`, both or neither; not cleared while delivery is on → restaurant summary                                                                       |
 | `PUT /api/platform/restaurants/{id}/payment`                        | `{ mode, prepayScheduledPickup }` → restaurant summary; online choices need a Stripe connection                                                                          |
@@ -213,11 +214,21 @@ share the neutral surfaces and text, state colors, fonts, radius and layout. `re
 store identity and `restaurant.theme` in public bootstrap feed `useDocumentTheme` on `<html>`,
 including portals. Sign-in, first password change and platform pages use the default palette.
 
+The platform also chooses which holidays decorate a restaurant's two customer menus: `CHRISTMAS` and
+`EASTER` by default, `LUNAR_NEW_YEAR` and `HALLOWEEN` on request. `PATCH …/holidays` replaces the whole
+list (required; empty turns every decoration off; repeated codes are ignored and unknown ones are
+`VALIDATION_FAILED`) without confirmation, like the theme. Decorations appear and end by themselves on
+the [holiday dates](menu-tables.md#holiday-decorations). The restaurant detail and the write's answer
+carry `holidays: [{ holiday, enabled, startsOn, endsOn }]`, all four in a fixed order with the season
+that is running or comes next; list and other write summaries return null. The new-restaurant form does
+not ask: a new restaurant starts with the defaults.
+
 The optional map URL is platform-only and reserved for a future public restaurant list. It must be an
 HTTPS Google Maps link (`maps.app.goo.gl`, `maps.google.*`, or `google.*/maps`), at most 2048 characters.
-Store, guest and subscription responses do not expose it. Map/theme writes leave subscription version
-unchanged. The join-code switch is also a single-field target-value update, but uses the confirmation
-dialog and waits for guest joins' restaurant SHARE locks. It preserves existing guest grants.
+Store, guest and subscription responses do not expose it. Map, theme and holiday writes leave the
+subscription version unchanged. The join-code switch is also a single-field target-value update, but
+uses the confirmation dialog and waits for guest joins' restaurant SHARE locks. It preserves existing
+guest grants.
 
 ## Services and online link
 
@@ -369,8 +380,9 @@ Pages discard late results after lifecycle/identity changes. Subscription writes
 - Backend: [account tests](../../backend/TavoloFlow.Api.Tests/AccountTests.cs),
   [development seeder tests](../../backend/TavoloFlow.Api.Tests/DevelopmentAccountSeederTests.cs),
   [platform identity tests](../../backend/TavoloFlow.Api.Tests/PlatformAccountTests.cs),
-  [management tests](../../backend/TavoloFlow.Api.Tests/PlatformManagementTests.cs) and
-  [Stripe connection tests](../../backend/TavoloFlow.Api.Tests/StripeConnectionTests.cs) and
+  [management tests](../../backend/TavoloFlow.Api.Tests/PlatformManagementTests.cs),
+  [Stripe connection tests](../../backend/TavoloFlow.Api.Tests/StripeConnectionTests.cs),
+  [holiday tests](../../backend/TavoloFlow.Api.Tests/HolidaysTests.cs) and
   [pending payment tests](../../backend/TavoloFlow.Api.Tests/PendingPaymentsTests.cs), against
   the offline [fake Stripe](../../backend/TavoloFlow.Api.Tests/FakeStripeService.cs).
 - Frontend: [platform recovery and Stripe key tests](../../frontend/tests/platform.test.ts),

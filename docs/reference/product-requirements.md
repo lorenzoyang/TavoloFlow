@@ -21,7 +21,7 @@ The technical project name, namespaces and internal identifiers remain TavoloFlo
 | Guest                  | Browse without an account; join the current visit; order and view that table's submitted orders                                           |
 | STAFF                  | Open visits, manage incoming work, mark dishes served, toggle availability/ordering, read active bills and close qualifying zero bills    |
 | OWNER                  | All staff capabilities plus menu/table maintenance, payment confirmation, closed history, staff password reset and subscriptions          |
-| Platform administrator | Create/manage restaurants and store accounts, turn services on, connect Stripe and choose how customers pay, set themes, menu language, delivery location and join-code policy, manage periods and fees |
+| Platform administrator | Create/manage restaurants and store accounts, turn services on, connect Stripe and choose how customers pay, set themes, holiday decorations, menu language, delivery location and join-code policy, manage periods and fees |
 
 Each restaurant has at most one shared OWNER and one shared STAFF account.
 Multiple devices may use the same account; individual employee/device sessions are not managed.

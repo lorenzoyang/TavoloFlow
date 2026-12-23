@@ -788,9 +788,10 @@ and [testing](https://developers.cloudflare.com/turnstile/troubleshooting/testin
 ### Menu and submission contracts
 
 The bootstrap reads restaurant, hours, waiting count and `MenuReader` in one Repeatable Read
-transaction. It returns `restaurant { id, name, currencyCode, defaultLanguage, theme, publicPhone,
-deliveryEnabled, deliveryNoteZh, deliveryNoteIt, deliveryNoteEn, deliveryTiers, deliveryAutoQuote }`
-(the bands nearest first, each `{ maxMeters, feeCents, minOrderCents, freeDeliveryMinCents }`, never
+transaction. It returns `restaurant { id, name, currencyCode, defaultLanguage, theme, holiday,
+publicPhone, deliveryEnabled, deliveryNoteZh, deliveryNoteIt, deliveryNoteEn, deliveryTiers,
+deliveryAutoQuote }` (`holiday` as in [holiday decorations](menu-tables.md#holiday-decorations); the
+bands nearest first, each `{ maxMeters, feeCents, minOrderCents, freeDeliveryMinCents }`, never
 the coordinates), `status`, `nextOpensAt`,
 `confirmBy` (with `SCHEDULED_ONLY` only), `turnstile`, `pickupCalendar`, `pickupTimes` and the same
 `menu` as the QR bootstrap. The menu is shown in every status.
@@ -907,7 +908,8 @@ antiforgery cookie. The language follows the QR menu's rule and storage key
 (`tavoloflow:menu-language:{restaurantId}`), so a customer's choice is shared by a restaurant's QR and
 online pages; the status response carries the restaurant `id` for this. Screens without a restaurant
 follow the [device rule](menu-tables.md#anonymous-bootstrap-and-guest-browsing). Loaded pages apply the
-restaurant theme.
+restaurant theme; only the menu shows
+[holiday decorations](menu-tables.md#holiday-decorations).
 
 The menu reuses the QR page's `MenuList` and its
 [category directory](menu-tables.md#anonymous-bootstrap-and-guest-browsing), the dish sheet,

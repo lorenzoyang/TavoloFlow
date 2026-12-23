@@ -59,11 +59,12 @@ ristorante stesso. L'app non sostituisce il registratore di cassa.
   consegna e chiude gli ordini ritirati o consegnati; se c'è qualcosa da rimborsare, il
   rimborso parte da solo. Nella Home vede gli avvisi di abbonamento del
   proprio ristorante e può confermarne la lettura.
-- **L'amministratore della piattaforma** crea i ristoranti e i loro account, sceglie il tema di colori
-  e la lingua predefinita del menu di ogni ristorante, attiva per ognuno l'ordinazione al tavolo con QR
-  e gli ordini online con il loro link e la posizione del ristorante per le consegne, collega l'account
-  Stripe del ristorante per il pagamento online e sceglie come pagano i clienti online. Imposta il canone mensile, registra anche più mesi in un unico periodo e conferma il pagamento
-  ricevuto fuori dall'app.
+- **L'amministratore della piattaforma** crea i ristoranti e i loro account, sceglie il tema di colori,
+  le festività che decorano il menu dei clienti e la lingua predefinita del menu di ogni ristorante,
+  attiva per ognuno l'ordinazione al tavolo con QR e gli ordini online con il loro link e la posizione
+  del ristorante per le consegne, collega l'account Stripe del ristorante per il pagamento online e
+  sceglie come pagano i clienti online. Imposta il canone mensile, registra anche più mesi in un unico
+  periodo e conferma il pagamento ricevuto fuori dall'app.
 
 Non ci sono stampa delle comande, pagamento online al tavolo, divisione del conto, gestione del magazzino,
 programmi fedeltà né piattaforme di consegna esterne. Le consegne partono appena possibile. I
