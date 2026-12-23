@@ -5,9 +5,12 @@ import { EmptyState } from "@/components/empty-state";
 import { LanguageToggle } from "@/components/language-toggle";
 import { Badge } from "@/components/ui/badge";
 import { formatMoney } from "@/lib/format";
+import { isHoliday } from "@/lib/holidays";
 import { descriptionIn, displayName, type Language } from "@/lib/language";
+import type { RestaurantTheme } from "@/lib/theme";
 import { useHistorySheet } from "@/lib/useHistorySheet";
 import { cn } from "@/lib/utils";
+import { HolidayDecoration } from "@/features/holidays/HolidayDecoration";
 import type { MenuItem, OptionGroup } from "@/features/menu/api";
 import { DishPhoto } from "@/features/menu/ItemImage";
 import { usePhoto } from "@/features/menu/usePhoto";
@@ -28,6 +31,8 @@ import { messages } from "./messages";
 import { categoryHeadingId, useCategorySpy } from "./useCategorySpy";
 import { useFallbackLanguage } from "./useGuestLanguage";
 
+// The holiday the server says the menu shows today, if any, and the theme that picks its colours.
+export type BannerDecoration = { holiday: string | null; theme: RestaurantTheme };
 // What the menu reads from a cart; the QR cart (useCart) and the online cart (useOnlineCart) both have it.
 export type MenuCart = {
   cart: { lines: CartLine[]; pending: unknown };
@@ -47,16 +52,22 @@ export function RestaurantHeader({
   selectLanguage,
   details,
   actions,
+  decoration,
 }: {
   name: string;
   language: Language;
   selectLanguage: (value: Language) => void;
   details?: ReactNode;
   actions?: ReactNode;
+  // Only the two menus pass it, with what their menu read returned.
+  decoration?: BannerDecoration;
 }) {
+  const holiday = decoration && isHoliday(decoration.holiday) ? decoration.holiday : null;
   return (
     <header className="restaurant-banner pt-safe">
-      <div className="mx-auto max-w-6xl space-y-3 px-4 pt-4.5 pb-4">
+      {decoration && holiday && <HolidayDecoration holiday={holiday} theme={decoration.theme} />}
+      {/* The holiday scene stands below the text, in its own space. */}
+      <div className={cn("mx-auto max-w-6xl space-y-3 px-4 pt-4.5", holiday ? "pb-13" : "pb-4")}>
         <div className="flex items-start justify-between gap-3">
           {/* A long name takes a smaller size on phones, so its words fit beside the switch
               instead of breaking. */}

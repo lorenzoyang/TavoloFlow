@@ -1,17 +1,20 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { formatDayRange } from "@/lib/format";
+import { isHoliday } from "@/lib/holidays";
 import { isLanguage, LANGUAGE_NAMES, LANGUAGES } from "@/lib/language";
 import { isTheme } from "@/lib/theme";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
-import { setDefaultLanguage, setGoogleMapsUrl, setTheme } from "./api";
+import { setDefaultLanguage, setGoogleMapsUrl, setHolidays, setTheme } from "./api";
 import { EditableSetting, MapLink } from "./EditableSetting";
 import { Section, ThemeChoices, ThemeName } from "./ManagementViews";
 import { platformMessages } from "./messages";
 import type { SectionProps } from "./RestaurantPage";
 
-// Colours, map link and menu language. Neither money nor irreversible, so each saves without a
-// confirmation; the restaurant's pages follow at their next load or poll.
+// Colours, holiday decorations, map link and menu language. Neither money nor irreversible, so each
+// saves without a confirmation; the restaurant's pages follow at their next load or poll.
 export function AppearanceSection({
   restaurant,
   locked,
@@ -20,9 +23,11 @@ export function AppearanceSection({
   save,
   feedback,
 }: SectionProps) {
-  const m = platformMessages[useStaffLanguage()];
+  const language = useStaffLanguage();
+  const m = platformMessages[language];
   const { id } = restaurant;
-  const editor = (name: "theme" | "map" | "language") => ({
+  const holidays = restaurant.holidays ?? [];
+  const editor = (name: "theme" | "holidays" | "map" | "language") => ({
     locked,
     open: editing === name,
     setOpen: (open: boolean) => setEditing(open ? name : null),
@@ -45,6 +50,40 @@ export function AppearanceSection({
           >
             <ThemeChoices name="theme" defaultValue={restaurant.theme} />
             <p className="text-sm text-muted-foreground">{m.themeHint}</p>
+          </EditableSetting>
+        </div>
+        <div>
+          <EditableSetting
+            {...editor("holidays")}
+            name={m.holidays}
+            value={
+              holidays
+                .filter((item) => item.enabled)
+                .map((item) => m.holidayNames[item.holiday])
+                .join(" · ") || m.noHolidays
+            }
+            action={m.edit}
+            label={m.holidaysForm}
+            submitLabel={m.saveHolidays}
+            onSubmit={(data) => {
+              const chosen = data.getAll("holidays").filter(isHoliday);
+              save("holidays", (signal) => setHolidays(id, chosen, signal));
+            }}
+          >
+            <div className="grid gap-2 sm:grid-cols-2">
+              {holidays.map(({ holiday, enabled, startsOn, endsOn }) => (
+                <label key={holiday} className="choice-row">
+                  <Checkbox name="holidays" value={holiday} defaultChecked={enabled} />
+                  <span className="min-w-0">
+                    <span className="block font-medium">{m.holidayNames[holiday]}</span>
+                    <span className="block text-muted-foreground">
+                      {formatDayRange(startsOn, endsOn, language)}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <p className="text-sm text-muted-foreground">{m.holidaysHint}</p>
           </EditableSetting>
         </div>
         <div>
@@ -93,10 +132,10 @@ export function AppearanceSection({
             label={m.languageForm}
             submitLabel={m.saveLanguage}
             onSubmit={(data) => {
-              const language = data.get("defaultLanguage");
-              if (!isLanguage(language)) return;
-              if (language === restaurant.defaultLanguage) setEditing(null);
-              else save("language", (signal) => setDefaultLanguage(id, language, signal));
+              const chosen = data.get("defaultLanguage");
+              if (!isLanguage(chosen)) return;
+              if (chosen === restaurant.defaultLanguage) setEditing(null);
+              else save("language", (signal) => setDefaultLanguage(id, chosen, signal));
             }}
           >
             <div className="space-y-2">

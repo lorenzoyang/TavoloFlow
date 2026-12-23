@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { DEFAULT_THEME, THEMES, themeAttribute } from "../src/lib/theme.ts";
+import { FALLS } from "../src/features/holidays/fall.ts";
+import { DEFAULT_THEME, isDarkBanner, THEMES, themeAttribute } from "../src/lib/theme.ts";
 
 type Oklch = [number, number, number];
 
@@ -175,4 +176,24 @@ test("no theme's primary action can be mistaken for a state colour", () => {
         distance(p.primary, shared[state]) >= 0.05,
         `${theme}: primary is too close to ${state}`,
       );
+});
+
+test("holiday drawings pick the colours for light or dark banners from the banner itself", () => {
+  for (const theme of THEMES) {
+    const text = palettes[theme]["restaurant-banner-text"][0];
+    const banner = palettes[theme]["restaurant-banner-end"][0];
+    assert.equal(isDarkBanner(theme), text > banner, theme);
+  }
+});
+
+test("the menu's small grey text stays readable over whatever falls behind it", () => {
+  // For five seconds, one piece at a time. Firecracker red is the exception: tiny scraps that pass
+  // too fast to cover a word.
+  const muted = tokens(root)["muted-foreground"];
+  for (const [holiday, { page }] of Object.entries(FALLS))
+    for (const colour of page.slice(holiday === "LUNAR_NEW_YEAR" ? 1 : 0)) {
+      const [, l, c, h] = /oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/.exec(colour)!;
+      const ratio = contrast(muted, [Number(l), Number(c), Number(h)]);
+      assert.ok(ratio >= 3, `${holiday} ${colour}: ${ratio.toFixed(2)}:1`);
+    }
 });

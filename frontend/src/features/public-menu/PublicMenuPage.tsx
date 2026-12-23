@@ -99,6 +99,7 @@ function MenuContent({
     <div lang={language} className="min-h-dvh">
       <RestaurantHeader
         name={data.restaurant.name}
+        decoration={data.restaurant}
         language={language}
         selectLanguage={selectLanguage}
         details={

@@ -51,6 +51,7 @@ test("pending management state stores only identifiers and a version, never temp
     "maps",
     "joinCode",
     "theme",
+    "holidays",
     "services",
     "slug",
     "stripe",

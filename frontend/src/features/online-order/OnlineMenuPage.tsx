@@ -166,6 +166,8 @@ function MenuContent({
           name={data.restaurant.name}
           phone={phone}
           delivery={data.restaurant.deliveryEnabled}
+          // The fall covers the whole screen, so it stays out of checkout.
+          decoration={inCheckout ? undefined : data.restaurant}
           language={language}
           selectLanguage={selectLanguage}
         />

@@ -13,3 +13,6 @@ export function isTheme(value: unknown): value is RestaurantTheme {
 export function themeAttribute(value: unknown): string | null {
   return isTheme(value) && value !== DEFAULT_THEME ? value.toLowerCase() : null;
 }
+
+// Dark banners with light text: holiday drawings have one set of colours for these and one for the others.
+export const isDarkBanner = (theme: RestaurantTheme) => theme === "LACQUER" || theme === "INDIGO";

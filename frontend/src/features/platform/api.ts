@@ -1,6 +1,7 @@
 import { platformRequest, platformWrite, request, write } from "@/lib/api";
 import type { PlatformIdentity } from "./identity";
 import type { PeriodInput } from "@/features/subscriptions/state";
+import type { Holiday } from "@/lib/holidays";
 import type { Language } from "@/lib/language";
 import type { RestaurantTheme } from "@/lib/theme";
 import type {
@@ -108,6 +109,15 @@ export const setJoinCodeRequired = (id: string, joinCodeRequired: boolean, signa
 // Colours only; like the map link, the target value makes a repeated request harmless.
 export const setTheme = (id: string, theme: RestaurantTheme, signal: AbortSignal) =>
   platformWrite<Restaurant>(`/api/platform/restaurants/${id}/theme`, "PATCH", { theme }, signal);
+
+// The holidays that decorate the customer menus on their dates; an empty list turns them all off.
+export const setHolidays = (id: string, holidays: Holiday[], signal: AbortSignal) =>
+  platformWrite<Restaurant>(
+    `/api/platform/restaurants/${id}/holidays`,
+    "PATCH",
+    { holidays },
+    signal,
+  );
 
 // The menu's default language: guest and online menus open in it and the owner's forms show it first.
 export const setDefaultLanguage = (id: string, defaultLanguage: Language, signal: AbortSignal) =>

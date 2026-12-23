@@ -48,6 +48,18 @@ export function formatCalendarDate(value: string, language: Language) {
   });
 }
 
+// "8 December – 6 January", for a period that is running or comes next, so it needs no year.
+export const formatDayRange = (from: string, to: string, language: Language) =>
+  [from, to]
+    .map((date) =>
+      new Date(`${date}T00:00:00Z`).toLocaleDateString(locales[language], {
+        timeZone: "UTC",
+        day: "numeric",
+        month: "long",
+      }),
+    )
+    .join(" – ");
+
 export function formatDateTime(
   value: string | number,
   language: Language = "zh",

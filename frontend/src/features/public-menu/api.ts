@@ -16,6 +16,8 @@ export type PublicMenu = {
     orderingEnabled: boolean;
     joinCodeRequired: boolean;
     theme: RestaurantTheme;
+    // The holiday decorating the menu today (lib/holidays.ts), or null.
+    holiday: string | null;
   };
   table: { id: string; tableLabel: string; isEnabled: boolean };
   activeSessionId: string | null;

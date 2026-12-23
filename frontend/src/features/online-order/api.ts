@@ -20,6 +20,8 @@ export type OnlineMenu = {
     currencyCode: string;
     defaultLanguage: Language;
     theme: RestaurantTheme;
+    // The holiday decorating the menu today (lib/holidays.ts), or null.
+    holiday: string | null;
     publicPhone: string | null;
     // With delivery on, checkout offers it and shows the note in the customer's language.
     deliveryEnabled: boolean;

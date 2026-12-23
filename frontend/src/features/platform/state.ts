@@ -1,3 +1,4 @@
+import type { Holiday } from "../../lib/holidays.ts";
 import { isUuid } from "../../lib/ids.ts";
 import type { Language } from "../../lib/language.ts";
 import type { RestaurantTheme } from "../../lib/theme.ts";
@@ -36,6 +37,15 @@ export type Restaurant = {
   // Only the detail read fills it: whether the restaurant delivers and whether checkout prices
   // addresses automatically, for the payment form's delivery warning.
   delivery?: { enabled: boolean; autoQuote: boolean } | null;
+  // Only the detail read and the holidays write fill it: every holiday, with the dates it is running
+  // or comes next.
+  holidays?: RestaurantHoliday[] | null;
+};
+export type RestaurantHoliday = {
+  holiday: Holiday;
+  enabled: boolean;
+  startsOn: string;
+  endsOn: string;
 };
 // What the platform sees of a restaurant's Stripe connection: never the key, only its last characters.
 export type StripeConnection = {
@@ -109,6 +119,7 @@ export type PendingManagement = {
     | "maps"
     | "joinCode"
     | "theme"
+    | "holidays"
     | "services"
     | "slug"
     | "stripe"
@@ -136,6 +147,7 @@ export function readPending(raw: string | null): PendingManagement | null {
       "maps",
       "joinCode",
       "theme",
+      "holidays",
       "services",
       "slug",
       "stripe",

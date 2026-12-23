@@ -1,3 +1,4 @@
+import type { Holiday } from "@/lib/holidays";
 import type { Language } from "@/lib/language";
 import type { RestaurantTheme } from "@/lib/theme";
 
@@ -131,6 +132,17 @@ const zh = {
   themeHint:
     "主题应用于顾客端的页眉和店铺配色。顾客菜单约 30 秒内更新，店铺页面在重新打开或切回前台时更新。",
   saveTheme: "保存主题",
+  holidays: "节日装饰",
+  holidaysForm: "选择节日装饰",
+  holidaysHint: "到了日期，顾客的菜单会自动出现装饰，结束后自动恢复。",
+  noHolidays: "不显示",
+  saveHolidays: "保存节日",
+  holidayNames: {
+    CHRISTMAS: "圣诞和新年",
+    LUNAR_NEW_YEAR: "春节",
+    EASTER: "复活节",
+    HALLOWEEN: "万圣节",
+  } as Record<Holiday, string>,
   noMap: "尚未登记",
   editMapForm: "编辑 Google 地图链接",
   mapField: "Google 地图链接（留空保存即清除）",
@@ -338,6 +350,18 @@ export const platformMessages: Record<Language, typeof zh> = {
     themeHint:
       "Il tema si applica alle testate delle pagine dei clienti e ai colori delle pagine del locale. Il menu dei clienti si aggiorna entro circa 30 secondi, le pagine del locale alla riapertura o al ritorno in primo piano.",
     saveTheme: "Salva tema",
+    holidays: "Decorazioni festive",
+    holidaysForm: "Scegli le decorazioni festive",
+    holidaysHint:
+      "Nelle date indicate il menu dei clienti si decora da solo e poi torna come prima.",
+    noHolidays: "Nessuna",
+    saveHolidays: "Salva festività",
+    holidayNames: {
+      CHRISTMAS: "Natale e Capodanno",
+      LUNAR_NEW_YEAR: "Capodanno cinese",
+      EASTER: "Pasqua",
+      HALLOWEEN: "Halloween",
+    },
     noMap: "Non registrato",
     editMapForm: "Modifica link a Google Maps",
     mapField: "Link a Google Maps (vuoto per rimuoverlo)",
@@ -540,6 +564,18 @@ export const platformMessages: Record<Language, typeof zh> = {
     themeHint:
       "The theme styles customer page headers and restaurant page colours. The guest menu updates within about 30 seconds, restaurant pages when reopened or brought back to the foreground.",
     saveTheme: "Save theme",
+    holidays: "Holiday decorations",
+    holidaysForm: "Choose holiday decorations",
+    holidaysHint:
+      "On these dates the customers’ menu is decorated automatically, then goes back to normal.",
+    noHolidays: "None",
+    saveHolidays: "Save holidays",
+    holidayNames: {
+      CHRISTMAS: "Christmas and New Year",
+      LUNAR_NEW_YEAR: "Lunar New Year",
+      EASTER: "Easter",
+      HALLOWEEN: "Halloween",
+    },
     noMap: "Not registered",
     editMapForm: "Edit Google Maps link",
     mapField: "Google Maps link (leave empty to remove it)",

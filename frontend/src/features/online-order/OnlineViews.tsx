@@ -9,7 +9,7 @@ import { formatMoney, formatPickupDateTime } from "@/lib/format";
 import type { Language } from "@/lib/language";
 import { formatPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
-import { RestaurantHeader } from "@/features/public-menu/PublicMenuViews";
+import { RestaurantHeader, type BannerDecoration } from "@/features/public-menu/PublicMenuViews";
 import { deviceStorage } from "@/features/public-menu/useGuestLanguage";
 import { CartLines, EmptyCart } from "@/features/orders/OrderViews";
 import { onlineOrderQuery, type OnlineMenu } from "./api";
@@ -63,6 +63,7 @@ export function OnlineHeader({
   language,
   selectLanguage,
   action,
+  decoration,
 }: {
   name: string;
   phone: string | null;
@@ -72,6 +73,7 @@ export function OnlineHeader({
   language: Language;
   selectLanguage: (value: Language) => void;
   action?: ReactNode;
+  decoration?: BannerDecoration;
 }) {
   const m = onlineOrderMessages[language];
   const services = delivery !== undefined;
@@ -106,6 +108,7 @@ export function OnlineHeader({
         )
       }
       actions={services ? call : action}
+      decoration={decoration}
     />
   );
 }

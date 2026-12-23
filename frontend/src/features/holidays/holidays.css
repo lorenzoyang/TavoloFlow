@@ -1,0 +1,104 @@
+/* What moves in the banner while the fall plays: firecracker sparks, the Easter hare and bats. Each ends
+   within FALL_SECONDS (fall.ts). The still scene is an SVG, and the falling pieces are drawn on canvas. */
+.holiday-spark {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px;
+  opacity: 0;
+  background: radial-gradient(circle, #fff 0 18%, currentColor 40%, transparent 72%);
+  clip-path: polygon(
+    50% 0,
+    58% 34%,
+    85% 15%,
+    66% 42%,
+    100% 50%,
+    66% 58%,
+    85% 85%,
+    58% 66%,
+    50% 100%,
+    42% 66%,
+    15% 85%,
+    34% 58%,
+    0 50%,
+    34% 42%,
+    15% 15%,
+    42% 34%
+  );
+  animation: holiday-spark 0.34s ease-out;
+}
+@keyframes holiday-spark {
+  from {
+    transform: scale(0.2);
+    opacity: 1;
+  }
+  55% {
+    transform: scale(calc(var(--size) * 1.5));
+    opacity: 1;
+  }
+  to {
+    transform: scale(calc(var(--size) * 1.8)) rotate(20deg);
+    opacity: 0;
+  }
+}
+
+/* Runs in from the left and stays: its place on the grass is part of the scene. */
+.holiday-hare {
+  position: absolute;
+  bottom: 0;
+  left: 206px;
+}
+.holiday-hare[data-playing] {
+  animation: holiday-run 3s cubic-bezier(0.3, 0.4, 0.6, 1) backwards;
+}
+.holiday-hare[data-playing] img {
+  transform-origin: 50% 100%;
+  animation: holiday-hop 0.5s 6 ease-in-out;
+}
+@keyframes holiday-run {
+  from {
+    transform: translateX(-250px);
+  }
+}
+@keyframes holiday-hop {
+  0%,
+  100% {
+    transform: scale(1.04, 0.94);
+  }
+  50% {
+    transform: translateY(-13px) scale(0.97, 1.05) rotate(-4deg);
+  }
+}
+
+/* Crosses the banner, whose width is the container's. */
+.holiday-bat {
+  position: absolute;
+  left: 0;
+  transform: translateX(-60px);
+  animation: holiday-fly 3s linear backwards;
+}
+.holiday-bat img {
+  animation: holiday-flap 0.24s 20 alternate ease-in-out;
+}
+@keyframes holiday-fly {
+  from {
+    transform: translate(-60px, 10px) scale(var(--size));
+  }
+  30% {
+    transform: translate(32cqw, -8px) scale(var(--size)) rotate(-6deg);
+  }
+  65% {
+    transform: translate(70cqw, 12px) scale(var(--size)) rotate(7deg);
+  }
+  to {
+    transform: translate(calc(100cqw + 60px), -14px) scale(var(--size)) rotate(-6deg);
+  }
+}
+@keyframes holiday-flap {
+  from {
+    transform: scaleY(1.15);
+  }
+  to {
+    transform: scaleY(0.45);
+  }
+}

@@ -33,7 +33,7 @@ import { useManagement } from "./useManagement";
 // The card a write started from shows its result; null is the page top, where results recovered
 // after a reload also appear.
 type Origin = "features" | "payments" | "appearance" | "accounts" | "danger" | null;
-type Editor = "map" | "theme" | "slug" | "origin" | "language" | StripeEditor;
+type Editor = "map" | "theme" | "holidays" | "slug" | "origin" | "language" | StripeEditor;
 
 // What the page gives a section of settings.
 export type SectionProps = {
