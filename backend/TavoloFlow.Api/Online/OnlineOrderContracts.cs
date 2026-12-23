@@ -17,6 +17,8 @@ public sealed record OnlineMenuRestaurantResponse(
     string CurrencyCode,
     string DefaultLanguage,
     string Theme,
+    // The holiday decorating the menu today (Menus/Holidays.cs), or null.
+    string? Holiday,
     string? PublicPhone,
     bool DeliveryEnabled,
     string? DeliveryNoteZh,

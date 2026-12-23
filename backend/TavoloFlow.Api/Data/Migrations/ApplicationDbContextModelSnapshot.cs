@@ -1397,6 +1397,12 @@ namespace TavoloFlow.Api.Data.Migrations
                         .HasColumnType("character varying(2048)")
                         .HasColumnName("google_maps_url");
 
+                    b.PrimitiveCollection<string[]>("Holidays")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("holidays")
+                        .HasDefaultValueSql("'{CHRISTMAS,EASTER}'::text[]");
+
                     b.Property<bool>("JoinCodeRequired")
                         .HasColumnType("boolean")
                         .HasDefaultValue(true)
@@ -1501,6 +1507,8 @@ namespace TavoloFlow.Api.Data.Migrations
                             t.HasCheckConstraint("ck_restaurant_delivery_ready", "NOT delivery_enabled OR delivery_origin_lat IS NOT NULL");
 
                             t.HasCheckConstraint("ck_restaurant_google_maps_url", "google_maps_url IS NULL OR google_maps_url LIKE 'https://%'");
+
+                            t.HasCheckConstraint("ck_restaurant_holidays", "holidays <@ ARRAY['CHRISTMAS', 'LUNAR_NEW_YEAR', 'EASTER', 'HALLOWEEN']::text[]");
 
                             t.HasCheckConstraint("ck_restaurant_monthly_fee", "default_monthly_fee_cents IS NULL OR default_monthly_fee_cents BETWEEN 1 AND 9007199254740991");
 

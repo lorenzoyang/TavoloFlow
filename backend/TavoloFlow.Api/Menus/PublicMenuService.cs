@@ -6,7 +6,7 @@ using TavoloFlow.Api.Entities;
 
 namespace TavoloFlow.Api.Menus;
 
-public sealed class PublicMenuService(ApplicationDbContext context)
+public sealed class PublicMenuService(ApplicationDbContext context, TimeProvider clock)
 {
     public async Task<PublicMenuResponse> ReadAsync(string token, CancellationToken ct)
     {
@@ -34,6 +34,8 @@ public sealed class PublicMenuService(ApplicationDbContext context)
                     x.Restaurant.OrderingEnabled,
                     x.Restaurant.JoinCodeRequired,
                     x.Restaurant.Theme,
+                    x.Restaurant.Holidays,
+                    x.Restaurant.TimeZone,
                     ActiveSessionId = x
                         .DiningSessions.Where(s => s.Status == DiningSessionStatus.Active)
                         .Select(s => (Guid?)s.Id)
@@ -58,7 +60,11 @@ public sealed class PublicMenuService(ApplicationDbContext context)
                 entrance.DineInEnabled,
                 entrance.OrderingEnabled,
                 entrance.JoinCodeRequired,
-                ApiEnum.Text(entrance.Theme)
+                ApiEnum.Text(entrance.Theme),
+                Holidays.Current(entrance.Holidays, entrance.TimeZone, clock.GetUtcNow())
+                    is { } holiday
+                    ? ApiEnum.Text(holiday)
+                    : null
             ),
             new(entrance.Id, entrance.TableLabel, entrance.IsEnabled),
             entrance.ActiveSessionId,

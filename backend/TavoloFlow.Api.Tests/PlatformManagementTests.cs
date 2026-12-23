@@ -712,6 +712,134 @@ public sealed class PlatformManagementTests(PostgreSqlFixture database)
         );
     }
 
+    // The clock crosses the restaurant's midnight, so the dates are its local ones, never UTC's.
+    [Fact]
+    public async Task Holidays_ChosenByPlatform_DecorateBothMenusOnTheirLocalDates()
+    {
+        using var host = new AccountTestHost(database);
+        // 23:30 in Rome on the day before the Christmas season.
+        host.Clock.Set(new DateTimeOffset(2026, 12, 7, 22, 30, 0, TimeSpan.Zero));
+        using var admin = await Admin(host);
+        var slug = $"feste-{Guid.NewGuid():N}"[..20];
+        var created = await Create(admin, Input() with { Services = new(true, true), Slug = slug });
+        var id = created.Restaurant.Id;
+        await using var db = database.CreateContext();
+        var table = new RestaurantTable
+        {
+            RestaurantId = id,
+            TableLabel = "1",
+            QrToken = Guid.NewGuid().ToString("N"),
+        };
+        db.RestaurantTables.Add(table);
+        await db.SaveChangesAsync();
+        using var guest = host.Browser();
+        async Task AssertHoliday(string? expected)
+        {
+            var qr = await guest.GetFromJsonAsync<Menus.PublicMenuResponse>(
+                $"/api/public/qr/{table.QrToken}/bootstrap"
+            );
+            var online = await guest.GetFromJsonAsync<Online.OnlineMenuResponse>(
+                $"/api/public/r/{slug}/bootstrap"
+            );
+            Assert.Equal(expected, qr!.Restaurant.Holiday);
+            Assert.Equal(expected, online!.Restaurant.Holiday);
+        }
+        await AssertHoliday(null);
+        host.Clock.Advance(TimeSpan.FromHours(1));
+        await AssertHoliday("CHRISTMAS");
+
+        var detail = await admin.GetFromJsonAsync<RestaurantDetail>(
+            $"/api/platform/restaurants/{id}"
+        );
+        Assert.Equal(
+            [
+                new("CHRISTMAS", true, new(2026, 12, 8), new(2027, 1, 6)),
+                new("LUNAR_NEW_YEAR", false, new(2027, 1, 30), new(2027, 2, 20)),
+                new("EASTER", true, new(2027, 3, 21), new(2027, 3, 29)),
+                new("HALLOWEEN", false, new(2027, 10, 24), new(2027, 10, 31)),
+            ],
+            detail!.Restaurant.Holidays!
+        );
+
+        var path = $"/api/platform/restaurants/{id}/holidays";
+        foreach (
+            var invalid in new object[]
+            {
+                new { },
+                new { holidays = (string[]?)null },
+                new { holidays = new[] { "EASTER", "FERRAGOSTO" } },
+                new { holidays = new[] { "Easter" } },
+                new { holidays = new string?[] { null } },
+                new { holidays = Array.Empty<string>(), extra = 1 },
+            }
+        )
+            await AssertErrorAsync(
+                await WriteAsync(admin, path, invalid, HttpMethod.Patch),
+                HttpStatusCode.BadRequest,
+                "VALIDATION_FAILED"
+            );
+        await AssertHoliday("CHRISTMAS");
+
+        // The complete list replaces the last one, whatever its order or repetitions.
+        var changed = await WriteAsync(
+            admin,
+            path,
+            new { holidays = new[] { "HALLOWEEN", "LUNAR_NEW_YEAR", "HALLOWEEN" } },
+            HttpMethod.Patch
+        );
+        Assert.Equal(
+            ["LUNAR_NEW_YEAR", "HALLOWEEN"],
+            (await changed.Content.ReadFromJsonAsync<RestaurantSummary>())!
+                .Holidays!.Where(h => h.Enabled)
+                .Select(h => h.Holiday)
+        );
+        Assert.Equal(
+            ["LUNAR_NEW_YEAR", "HALLOWEEN"],
+            await db.Restaurants.Where(r => r.Id == id).Select(r => r.Holidays).SingleAsync()
+        );
+        await AssertHoliday(null);
+
+        await AssertErrorAsync(
+            await WriteAsync(
+                admin,
+                $"/api/platform/restaurants/{Guid.NewGuid()}/holidays",
+                new { holidays = Array.Empty<string>() },
+                HttpMethod.Patch
+            ),
+            HttpStatusCode.NotFound,
+            "RESTAURANT_NOT_FOUND"
+        );
+        using var owner = host.Browser();
+        await StoreLogin(owner, created.Credentials.Single(c => c.Account.Role == "OWNER"));
+        await AssertErrorAsync(
+            await WriteAsync(
+                owner,
+                path,
+                new { holidays = Array.Empty<string>() },
+                HttpMethod.Patch
+            ),
+            HttpStatusCode.Unauthorized,
+            "UNAUTHENTICATED"
+        );
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await WriteAsync(
+                    admin,
+                    path,
+                    new { holidays = Array.Empty<string>() },
+                    HttpMethod.Patch
+                )
+            ).StatusCode
+        );
+        var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            db.Database.ExecuteSqlAsync(
+                $"UPDATE restaurants SET holidays = ARRAY['FERRAGOSTO'] WHERE id = {id}"
+            )
+        );
+        Assert.Equal("ck_restaurant_holidays", error.ConstraintName);
+    }
+
     // The platform pastes the restaurant's point for delivery routes; the owner only reads it.
     [Fact]
     public async Task DeliveryOrigin_SetClearAndKeptWhileDeliveryIsOn()

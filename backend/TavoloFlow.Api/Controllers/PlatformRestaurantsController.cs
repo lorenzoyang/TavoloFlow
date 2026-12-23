@@ -79,6 +79,10 @@ public sealed class PlatformRestaurantsController(
     public async Task<IActionResult> Theme(Guid id, ThemeInput input, CancellationToken ct) =>
         Ok(await service.SetThemeAsync(id, input.Theme, Actor, ct));
 
+    [HttpPatch("{id:guid}/holidays")]
+    public async Task<IActionResult> Holidays(Guid id, HolidaysInput input, CancellationToken ct) =>
+        Ok(await service.SetHolidaysAsync(id, input.Holidays, Actor, ct));
+
     [HttpPatch("{id:guid}/default-language")]
     public async Task<IActionResult> DefaultLanguage(
         Guid id,

@@ -186,7 +186,9 @@ public sealed record PublicRestaurantResponse(
     bool DineInEnabled,
     bool OrderingEnabled,
     bool JoinCodeRequired,
-    string Theme
+    string Theme,
+    // The holiday decorating the menu today (Menus/Holidays.cs), or null.
+    string? Holiday
 );
 
 public sealed record PublicTableResponse(Guid Id, string TableLabel, bool IsEnabled);

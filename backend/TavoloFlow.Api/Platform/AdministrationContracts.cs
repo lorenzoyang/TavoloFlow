@@ -40,6 +40,10 @@ public sealed record JoinCodeRequiredInput([Required] bool? JoinCodeRequired);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ThemeInput([Required] string? Theme);
 
+// The complete list of holidays that decorate the customer menus, empty for none.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record HolidaysInput([Required] string?[]? Holidays);
+
 // Checked against InputRules.Languages.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record DefaultLanguageInput(string? DefaultLanguage);
@@ -114,7 +118,9 @@ public sealed record RestaurantSummary(
     // Filled only by the detail read; null there means no Stripe account is connected.
     StripeConnectionSummary? Stripe = null,
     // Filled only by the detail read, for the payment form's delivery warning.
-    RestaurantDelivery? Delivery = null
+    RestaurantDelivery? Delivery = null,
+    // Filled only by the detail read and the holidays write: every holiday, with its next dates.
+    RestaurantHoliday[]? Holidays = null
 )
 {
     public static RestaurantSummary From(Restaurant restaurant) =>
@@ -146,6 +152,14 @@ public sealed record DeliveryOrigin(decimal Lat, decimal Lng);
 // Whether the restaurant delivers and whether checkout prices addresses automatically (a Geoapify key,
 // coordinates and bands): with online payment only, an unpriced delivery cannot be ordered.
 public sealed record RestaurantDelivery(bool Enabled, bool AutoQuote);
+
+// Whether a holiday decorates the customer menus, and its season: the one running now or the next.
+public sealed record RestaurantHoliday(
+    string Holiday,
+    bool Enabled,
+    DateOnly StartsOn,
+    DateOnly EndsOn
+);
 
 public sealed record RestaurantDetail(RestaurantSummary Restaurant, ManagedAccount[] Accounts);
 
@@ -208,6 +222,9 @@ public static class AdministrationErrors
 
     public static ApiException InvalidTheme() =>
         ApiException.Validation("Choose a valid theme.", "theme", "Unknown theme.");
+
+    public static ApiException InvalidHolidays() =>
+        ApiException.Validation("Choose valid holidays.", "holidays", "Unknown holiday.");
 
     public static ApiException AccountChanged() =>
         new(409, "ACCOUNT_CHANGED", "The account has changed. Reload and check again.");

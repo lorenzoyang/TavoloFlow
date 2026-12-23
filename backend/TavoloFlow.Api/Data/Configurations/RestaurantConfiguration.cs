@@ -39,6 +39,10 @@ internal sealed class RestaurantConfiguration : IEntityTypeConfiguration<Restaur
                     "theme IN ('TERRACOTTA', 'LACQUER', 'INDIGO', 'INK', 'TARO')"
                 );
                 table.HasCheckConstraint(
+                    "ck_restaurant_holidays",
+                    "holidays <@ ARRAY['CHRISTMAS', 'LUNAR_NEW_YEAR', 'EASTER', 'HALLOWEEN']::text[]"
+                );
+                table.HasCheckConstraint(
                     "ck_restaurant_services",
                     "dine_in_enabled OR online_enabled"
                 );
@@ -139,6 +143,14 @@ internal sealed class RestaurantConfiguration : IEntityTypeConfiguration<Restaur
             .HasMaxLength(16)
             .HasConversion<UppercaseEnumConverter<RestaurantTheme>>()
             .HasDefaultValue(RestaurantTheme.Terracotta)
+            .ValueGeneratedNever();
+
+        builder
+            .Property(restaurant => restaurant.Holidays)
+            .HasColumnName("holidays")
+            .HasColumnType("text[]")
+            .IsRequired()
+            .HasDefaultValueSql("'{CHRISTMAS,EASTER}'::text[]")
             .ValueGeneratedNever();
 
         builder

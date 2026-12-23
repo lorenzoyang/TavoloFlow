@@ -16,6 +16,16 @@ public enum RestaurantTheme
     Taro,
 }
 
+// Holidays that can decorate the customer menus; Menus/Holidays.cs has their dates. A new one also
+// needs the ck_restaurant_holidays check constraint and its drawings in the frontend.
+public enum Holiday
+{
+    Christmas,
+    LunarNewYear,
+    Easter,
+    Halloween,
+}
+
 // How online customers may pay (OWNER). Anything but OFFLINE_ONLY needs a connected Stripe account.
 public enum PaymentMode
 {
@@ -35,6 +45,10 @@ public sealed class Restaurant
     public bool OrderingEnabled { get; set; }
     public bool JoinCodeRequired { get; set; } = true;
     public RestaurantTheme Theme { get; set; } = RestaurantTheme.Terracotta;
+
+    // The holidays that decorate this restaurant's customer menus on their dates, as ApiEnum texts in the
+    // enum's order; the platform chooses them.
+    public string[] Holidays { get; set; } = ["CHRISTMAS", "EASTER"];
 
     // The platform turns each service on per restaurant; at least one stays on.
     public bool DineInEnabled { get; set; } = true;

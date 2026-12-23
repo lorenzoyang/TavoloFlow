@@ -377,6 +377,7 @@ public sealed class TableAndPublicMenuTests(PostgreSqlFixture database)
                 "currencyCode",
                 "defaultLanguage",
                 "dineInEnabled",
+                "holiday",
                 "id",
                 "joinCodeRequired",
                 "name",
@@ -444,7 +445,10 @@ public sealed class TableAndPublicMenuTests(PostgreSqlFixture database)
                 .AddInterceptors(change)
                 .Options
         );
-        var result = await new PublicMenuService(context).ReadAsync(table.QrPath[3..], default);
+        var result = await new PublicMenuService(context, TimeProvider.System).ReadAsync(
+            table.QrPath[3..],
+            default
+        );
         Assert.True(change.Changed);
         Assert.Equal("it", result.Restaurant.DefaultLanguage);
         Assert.False(result.Restaurant.OrderingEnabled);

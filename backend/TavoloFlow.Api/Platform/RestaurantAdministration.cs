@@ -8,6 +8,7 @@ using TavoloFlow.Api.Accounts;
 using TavoloFlow.Api.Common;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Entities;
+using TavoloFlow.Api.Menus;
 using TavoloFlow.Api.Online;
 using TavoloFlow.Api.Payments;
 
@@ -114,6 +115,7 @@ public sealed class RestaurantAdministration(
                     restaurant.DeliveryEnabled,
                     DeliveryQuoteService.AutoQuote(geoapify.Value.Enabled, restaurant, tiers)
                 ),
+                Holidays = HolidaySeasons(restaurant),
             },
             users.Select(ManagedAccount.From).ToArray()
         );
@@ -438,6 +440,34 @@ public sealed class RestaurantAdministration(
         );
     }
 
+    // Decoration only, like the theme: a single-column write of the complete list, without a lock.
+    public async Task<RestaurantSummary> SetHolidaysAsync(
+        Guid id,
+        string?[]? holidays,
+        Guid actor,
+        CancellationToken ct
+    )
+    {
+        var all = Holidays.All.Select(holiday => ApiEnum.Text(holiday)).ToArray();
+        if (holidays is null || holidays.Except(all).Any())
+            throw AdministrationErrors.InvalidHolidays();
+        var value = all.Intersect(holidays).ToArray();
+        if (
+            await db
+                .Restaurants.Where(r => r.Id == id)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.Holidays, value), ct) == 0
+        )
+            throw AdministrationErrors.RestaurantNotFound();
+        logger.LogInformation(
+            "Platform {ActorId} set restaurant {RestaurantId} holidays to {Holidays}.",
+            actor,
+            id,
+            string.Join(',', value)
+        );
+        var restaurant = await db.Restaurants.AsNoTracking().SingleAsync(r => r.Id == id, ct);
+        return RestaurantSummary.From(restaurant) with { Holidays = HolidaySeasons(restaurant) };
+    }
+
     // The menu's default language: the guest and online menus open in it and the owner's forms show it
     // first. A single-column UPDATE waits for the restaurant locks that ordering (SHARE) and menu writes
     // (UPDATE) hold, so each sees one value.
@@ -713,6 +743,24 @@ public sealed class RestaurantAdministration(
         ApiEnum.TryParse(input, out RestaurantTheme theme)
             ? theme
             : throw AdministrationErrors.InvalidTheme();
+
+    private RestaurantHoliday[] HolidaySeasons(Restaurant restaurant)
+    {
+        var today = Holidays.Today(restaurant.TimeZone, clock.GetUtcNow());
+        return Holidays
+            .All.Select(holiday =>
+            {
+                var text = ApiEnum.Text(holiday);
+                var (startsOn, endsOn) = Holidays.Season(holiday, today);
+                return new RestaurantHoliday(
+                    text,
+                    restaurant.Holidays.Contains(text),
+                    startsOn,
+                    endsOn
+                );
+            })
+            .ToArray();
+    }
 
     private static string NewPassword() =>
         Convert

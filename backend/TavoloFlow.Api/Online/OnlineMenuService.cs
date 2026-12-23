@@ -57,6 +57,9 @@ public sealed class OnlineMenuService(
                 restaurant.CurrencyCode,
                 restaurant.DefaultLanguage,
                 ApiEnum.Text(restaurant.Theme),
+                Holidays.Current(restaurant.Holidays, restaurant.TimeZone, now) is { } holiday
+                    ? ApiEnum.Text(holiday)
+                    : null,
                 restaurant.PublicPhone,
                 restaurant.DeliveryEnabled,
                 restaurant.DeliveryNoteZh,
