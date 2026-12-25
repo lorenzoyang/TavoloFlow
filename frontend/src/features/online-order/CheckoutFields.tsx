@@ -70,7 +70,10 @@ export function FulfillmentFields({
               return (
                 <label key={value} className="choice-row font-medium">
                   <RadioGroupItem value={value} />
-                  <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                  <Icon
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-primary max-[22.5rem]:hidden"
+                  />
                   <span className="min-w-0">
                     {value === "PICKUP" ? m.pickup : m.delivery}
                     {value === "DELIVERY" && minimum !== null && (

@@ -105,7 +105,7 @@ export function TableQr({
         <Label htmlFor="qr-url">{m.link}</Label>
         <Input id="qr-url" value={url} readOnly onFocus={(event) => event.target.select()} />
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 gap-2 min-[22.5rem]:grid-cols-2 max-sm:*:px-2">
         {current?.data && (
           <>
             <Button disabled={rendering} onClick={() => void downloadCard(current.data!)}>

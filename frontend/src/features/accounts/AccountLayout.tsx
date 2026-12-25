@@ -41,10 +41,10 @@ export function StaffLayout({ children }: { children: ReactNode }) {
           className="flex min-h-dvh flex-col items-center px-4 pt-[max(3rem,env(safe-area-inset-top))] pb-10"
         >
           {!identifying && (
-            <>
+            <header className="flex flex-col items-center">
               <BrandMark caption={accountMessages[language].brandCaption} className="mb-5" />
               <LanguageSwitch className="mb-6" />
-            </>
+            </header>
           )}
           <main className="w-full">{children}</main>
         </div>

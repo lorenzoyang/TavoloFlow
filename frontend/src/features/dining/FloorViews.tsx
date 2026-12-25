@@ -26,17 +26,12 @@ export function TableTile({
   const language = useStaffLanguage();
   const m = diningMessages[language];
   const session = table.session;
-  const status = session
-    ? m.tileStatus(session.newItemCount, formatMoney(session.totalAmountCents, language))
-    : table.isEnabled
-      ? m.tileFree
-      : m.disabled;
   return (
     <button
       type="button"
       disabled={disabled}
       aria-pressed={session ? selected : undefined}
-      aria-label={m.tile(table.tableLabel, status)}
+      aria-description={session ? m.tileOccupied : table.isEnabled ? m.tapToOpen : undefined}
       title={table.tableLabel}
       onClick={onSelect}
       className={cn(

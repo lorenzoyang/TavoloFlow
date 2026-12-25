@@ -114,7 +114,7 @@ export function CheckoutFooter({
   const payable = model.amounts.payableCents;
   const payOnline = model.payment === "ONLINE" && fee !== "lookup" && payable !== null;
   return (
-    <footer className="sticky bottom-0 z-10 border-t bg-background">
+    <footer className="sticky bottom-0 z-10 border-t bg-background short:static">
       <div className="mx-auto max-w-xl space-y-3 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {/* A refused coupon shows under its own field instead. */}
         {!pending && (

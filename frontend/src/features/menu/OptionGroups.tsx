@@ -96,7 +96,7 @@ function GroupCard({
   const soldOut = group.options.filter((option) => !option.isAvailable).length;
   return (
     <li className="surface flex min-w-0 flex-col gap-3 p-4">
-      <h3>
+      <h2>
         <button
           type="button"
           aria-expanded={open}
@@ -124,7 +124,7 @@ function GroupCard({
             className={cn("mt-0.5 size-5 shrink-0 transition-transform", open && "rotate-180")}
           />
         </button>
-      </h3>
+      </h2>
       {open && (
         <ul id={id} className="divide-y border-y">
           {group.options.map((option) => {

@@ -8,6 +8,9 @@
    the operating system, which would mix dark styles into the light palette. */
 @custom-variant dark (&:is(.dark *));
 
+/* Landscape phones and short windows have little room for fixed controls. */
+@custom-variant short (@media (max-height: 30rem));
+
 @theme inline {
   /* Geist has no CJK glyphs: Chinese text falls back to the platform's own sans-serif font. */
   --font-sans:

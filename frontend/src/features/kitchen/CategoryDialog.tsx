@@ -39,7 +39,7 @@ export function CategoryDialog({ setting }: { setting: KitchenCategories }) {
           categories.length === 0 ? (
             <p className="text-sm text-muted-foreground">{m.noCategories}</p>
           ) : (
-            <ul className="max-h-[55dvh] overflow-y-auto">
+            <ul className="max-h-[55dvh] overflow-y-auto short:max-h-none short:overflow-visible">
               {categories.map((category) => {
                 const name = displayName(category, menu.defaultLanguage, language);
                 const checked = !hidden.includes(category);

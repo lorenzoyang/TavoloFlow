@@ -56,9 +56,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
     >
       <AlertDialogContent className={contentClassName} initialFocus={initialFocus}>
         <AlertDialogHeader>
-          <AlertDialogTitle className="text-lg font-semibold wrap-break-word">
-            {title}
-          </AlertDialogTitle>
+          <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>
           {description && (
             <AlertDialogDescription className="leading-6">{description}</AlertDialogDescription>
           )}

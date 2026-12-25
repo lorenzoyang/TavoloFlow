@@ -181,7 +181,7 @@ function Restaurants({ account, search, navigate }: ListProps & { account: Platf
         ))}
       </div>
       {query.data?.totalCount === 0 && <EmptyState icon={Store} title={m.noRestaurants} />}
-      <div className="mt-5 flex items-center justify-between gap-3">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
         <Button
           variant="outline"
           disabled={page <= 1 || query.isFetching}
@@ -189,7 +189,7 @@ function Restaurants({ account, search, navigate }: ListProps & { account: Platf
         >
           {m.previous}
         </Button>
-        <span className="min-w-0 text-center text-sm text-muted-foreground">
+        <span className="order-first w-full text-center text-sm text-muted-foreground min-[22.5rem]:order-none min-[22.5rem]:min-w-0 min-[22.5rem]:flex-1">
           {m.page(page, query.data?.totalCount ?? 0)}
         </span>
         <Button

@@ -103,6 +103,7 @@ function DishContent({
   const options = own.flatMap((group) => group.options).filter((o) => selected.includes(o.id));
   const missing = missingGroups(item, groups, selected);
   const reason = unavailableReason(item, groups);
+  const needsChoice = !reason && missing.length > 0;
   const price = unitPriceCents(item, options);
   // Another choice of options may already be in the cart, with less room left.
   const room = addableQuantity(lines, item, options);
@@ -320,8 +321,8 @@ function DishContent({
             onClick={() => add(item, selected, quantity)}
           >
             {/* Group names are restaurant text and may be one long word. */}
-            <span className="min-w-0 wrap-break-word">
-              {missing.length > 0 && !reason
+            <span className={cn("min-w-0 wrap-break-word", needsChoice && "line-clamp-2")}>
+              {needsChoice
                 ? m.chooseGroups(missing.map((group) => label(group).text).join(" · "))
                 : m.addFor(formatMoney(price * quantity, language))}
             </span>

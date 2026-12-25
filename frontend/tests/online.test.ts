@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { onlineOrdersMessages } from "../src/features/online/messages.ts";
+import { pickupMessages } from "../src/features/online/pickup-messages.ts";
 import {
   activeProgress,
   applyTierAmount,
@@ -597,6 +599,22 @@ test("delivery has its own times and its own reasons: out of range and below the
     "OUT_OF_RANGE",
     "BELOW_MIN_ORDER",
   ]);
+});
+
+test("the accessible name of each acceptance button contains its visible time", () => {
+  for (const language of ["zh", "it", "en"] as const) {
+    const m = onlineOrdersMessages[language];
+    // Voice control needs the whole visible unit, including the abbreviation in Italian and English.
+    const time = (minutes: number) =>
+      new RegExp(m.minutes(minutes) + (language === "zh" ? "" : "\\b"));
+    for (const minutes of PICKUP_MINUTES) {
+      assert.match(m.acceptLabel(42, minutes), time(minutes));
+      assert.match(pickupMessages[language].prepLabel(minutes), time(minutes));
+    }
+    for (const minutes of DELIVERY_MINUTES) {
+      assert.match(m.acceptDeliveryLabel(42, minutes), time(minutes));
+    }
+  }
 });
 
 test("a delivery address opens a plain maps search with the address encoded", () => {

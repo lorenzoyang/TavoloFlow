@@ -523,7 +523,7 @@ function DishChecklist({
     if (!items.length) return null;
     return (
       <div key={category.id} className="space-y-2">
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm wrap-break-word text-muted-foreground">
           {displayName(category, menu.defaultLanguage, language).text}
         </p>
         <div className="grid gap-2 sm:grid-cols-2">

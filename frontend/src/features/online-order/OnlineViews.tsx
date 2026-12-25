@@ -535,10 +535,15 @@ export function OnlineCartPanel({
   // A fixed head and footer around a scrolling body, like the dish sheet: the total and the next
   // step stay in reach however long the cart grows. The sheet and the wide column only bound the
   // height; padding is the panel's own (the sheet exists below lg, the column from lg).
+  // On short screens the lines and totals scroll together so warnings cannot squeeze out the lines.
   return (
-    <section id="cart" aria-labelledby="cart-title" className="flex min-h-0 flex-1 flex-col">
+    <section
+      id="cart"
+      aria-labelledby="cart-title"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+    >
       {/* In the phone sheet the handle strip above gives the rest of the top space. */}
-      <div className="flex items-start gap-2 px-4 pt-2 pb-3 lg:px-5 lg:pt-5">
+      <div className="sticky top-0 z-10 flex shrink-0 items-start gap-2 bg-popover px-4 pt-2 pb-3 lg:px-5 lg:pt-5">
         <h2 id="cart-title" className="min-w-0 flex-1 text-lg font-semibold">
           {m.cart}
         </h2>
@@ -546,7 +551,7 @@ export function OnlineCartPanel({
       </div>
       <div
         className={cn(
-          "min-h-0 flex-1 space-y-4 overflow-y-auto px-4 lg:px-5",
+          "min-h-28 flex-1 space-y-4 overflow-y-auto px-4 lg:px-5 short:flex-none short:overflow-visible",
           footer ? "pb-4" : "pb-[max(1rem,env(safe-area-inset-bottom))] lg:pb-5",
         )}
       >
@@ -579,7 +584,7 @@ export function OnlineCartPanel({
         )}
       </div>
       {footer && (
-        <div className="space-y-3 border-t px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] lg:px-5 lg:pb-5">
+        <div className="shrink-0 space-y-3 border-t px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] lg:px-5 lg:pb-5">
           {noticesInFooter && notices}
           <AmountLines model={model} language={language} />
           {/* Warnings like the checkout's reasons above its button. */}

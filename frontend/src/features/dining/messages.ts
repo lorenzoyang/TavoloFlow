@@ -51,10 +51,8 @@ const zh = {
     enabled ? "顾客扫码点餐已开启。" : "已暂停扫码点餐。",
   acceptingUnknown: "接单设置结果待确认，请重新读取状态。",
   // Table tiles and the selected visit.
-  tileStatus: (newItems: number, amount: string) =>
-    `用餐中，${newItems ? `待出餐 ${newItems} 项，` : ""}${amount}`,
-  tileFree: "空桌，点按开桌",
-  tile: (table: string, status: string) => `${table}：${status}`,
+  tileOccupied: "用餐中",
+  tapToOpen: "点按开桌",
   freeShort: "空桌",
   disabled: "已停用",
   openedAt: (time: string) => `${time} 开桌`,
@@ -116,10 +114,8 @@ export const diningMessages: Record<Language, typeof zh> = {
     acceptingSaved: (enabled) =>
       enabled ? "Ordini dei clienti via QR attivati." : "Ordini via QR messi in pausa.",
     acceptingUnknown: "Impostazione degli ordini da verificare: ricarica lo stato.",
-    tileStatus: (newItems, amount) =>
-      `Occupato, ${newItems ? `da fare ${newItems}, ` : ""}${amount}`,
-    tileFree: "Libero, tocca per aprire",
-    tile: (table, status) => `${table}: ${status}`,
+    tileOccupied: "Occupato",
+    tapToOpen: "Tocca per aprire",
     freeShort: "Libero",
     // A tile on a 360px phone is about 75px wide inside.
     disabled: "Inattivo",
@@ -178,9 +174,8 @@ export const diningMessages: Record<Language, typeof zh> = {
     openUnknown: "Opening to be checked: reload the status. It won’t be repeated automatically.",
     acceptingSaved: (enabled) => (enabled ? "Guest QR ordering is on." : "QR ordering paused."),
     acceptingUnknown: "Ordering setting to be checked: reload the status.",
-    tileStatus: (newItems, amount) => `Occupied, ${newItems ? `to do ${newItems}, ` : ""}${amount}`,
-    tileFree: "Free, tap to open",
-    tile: (table, status) => `${table}: ${status}`,
+    tileOccupied: "Occupied",
+    tapToOpen: "Tap to open",
     freeShort: "Free",
     disabled: "Inactive",
     openedAt: (time) => `Opened ${time}`,

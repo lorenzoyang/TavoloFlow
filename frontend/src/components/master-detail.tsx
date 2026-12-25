@@ -47,7 +47,7 @@ export function MasterDetail({
           <aside
             aria-label={title}
             data-slot="detail-scroll"
-            className="surface sticky top-6 max-h-[calc(100dvh-3rem)] overflow-y-auto p-5"
+            className="surface sticky top-[calc(1.5rem+var(--staff-banner-height,0px))] max-h-[calc(100dvh-3rem-var(--staff-banner-height,0px))] overflow-y-auto p-5"
           >
             <div className="mb-4 flex items-start justify-between gap-3">
               <h2 className="min-w-0 text-lg font-semibold wrap-break-word">{title}</h2>

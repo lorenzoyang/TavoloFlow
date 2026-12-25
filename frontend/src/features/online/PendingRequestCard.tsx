@@ -54,14 +54,14 @@ function RequestHeader({
   const m = onlineOrdersMessages[language];
   return (
     <header className="space-y-1">
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-2xl font-bold">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <h3 className="flex min-w-0 flex-wrap items-center gap-2 text-2xl font-bold">
           <span className="tabular-nums">#{request.number}</span>
           <Badge variant="secondary">{m.fulfillment[request.fulfillment]}</Badge>
           {request.paid && <Badge variant="success">{m.paid}</Badge>}
         </h3>
         {showsCountdown(times.remainingSeconds) ? (
-          <div className="shrink-0 text-right text-sm">
+          <div className="ml-auto max-w-full text-right text-sm">
             <p className="text-muted-foreground">{m.waited(times.waitedMinutes)}</p>
             <p
               className={cn(
@@ -74,7 +74,7 @@ function RequestHeader({
           </div>
         ) : (
           // A reservation made outside the hours waits for the opening: by when, not how long.
-          <div className="shrink-0 text-right text-sm tabular-nums">
+          <div className="ml-auto max-w-full text-right text-sm tabular-nums">
             <p className="text-muted-foreground">
               {m.submittedAt(formatNearTime(request.submittedAt, language, serverNow))}
             </p>
@@ -244,7 +244,7 @@ function DeliveryTerms({
               >
                 <RadioGroupItem
                   value={String(band.maxMeters)}
-                  className="absolute inset-0 size-auto aspect-auto rounded-xl border-0 opacity-0"
+                  className="absolute inset-0 size-auto aspect-auto rounded-xl border-0 opacity-0 after:hidden"
                 />
                 <span className="min-w-0 wrap-break-word">
                   {m.tierDistance(formatKm(band.maxMeters, language))}

@@ -292,8 +292,14 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
             )}
             <p className="text-xs leading-5 wrap-break-word text-muted-foreground">
               {(delivery ? m.privacyLineDelivery : m.privacyLine)(data.restaurant.name)}{" "}
-              <Link to="/r/$slug/privacy" params={{ slug }} className="underline">
-                {m.privacy}
+              <Link
+                to="/r/$slug/privacy"
+                params={{ slug }}
+                target="_blank"
+                rel="noopener"
+                className="underline"
+              >
+                {m.checkoutPrivacy}
               </Link>
             </p>
             {/* Last in the body, right above the button it unlocks. */}

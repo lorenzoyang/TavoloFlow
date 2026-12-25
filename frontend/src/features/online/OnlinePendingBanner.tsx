@@ -16,6 +16,20 @@ import { pendingBanner } from "./state";
 // Repeats the ring at this interval while someone is waiting.
 const RING_EVERY = 3_000;
 
+// The wide detail column sticks below this banner, including any wrapped text or sound prompt.
+function measureBanner(banner: HTMLDivElement | null) {
+  const main = banner?.closest("main");
+  if (!banner || !main) return;
+  const update = () => main.style.setProperty("--staff-banner-height", `${banner.offsetHeight}px`);
+  update();
+  const observer = new ResizeObserver(update);
+  observer.observe(banner, { box: "border-box" });
+  return () => {
+    observer.disconnect();
+    main.style.removeProperty("--staff-banner-height");
+  };
+}
+
 // One line above every staff page while online requests wait, ringing until someone accepts or rejects
 // them, twice over while one of them is paid. It has no mute and no device switch, and the kitchen's
 // sound switch does not touch it; only a visible, online page polls and rings. It stays mounted at
@@ -56,6 +70,7 @@ export function OnlinePendingBanner({ account }: { account: CurrentAccount }) {
   if (!banner) return null;
   return (
     <div
+      ref={measureBanner}
       role="status"
       className="sticky top-0 z-30 -mx-4 -mt-[max(1.25rem,env(safe-area-inset-top))] mb-4 bg-warning px-4 pt-safe text-warning-foreground shadow-xs sm:-mx-6 sm:px-6 md:-mt-8 lg:-mx-8 lg:px-8"
     >

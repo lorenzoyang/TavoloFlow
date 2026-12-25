@@ -80,7 +80,7 @@ export function MenuDishList({
                 />
               )}
               <div className="min-w-0 flex-1 space-y-0.5">
-                <h3
+                <h2
                   className={cn(
                     "font-semibold wrap-break-word",
                     !item.isAvailable && "text-muted-foreground",
@@ -92,7 +92,7 @@ export function MenuDishList({
                       {item.itemCode}
                     </span>
                   )}
-                </h3>
+                </h2>
                 {!owner && !item.isAvailable && <p className="text-sm font-medium">{m.soldOut}</p>}
                 {showCategory && (
                   <p className="text-xs text-muted-foreground wrap-break-word">
@@ -124,11 +124,11 @@ export function MenuDishList({
               </div>
             </div>
             {owner && (
-              <div className="mt-auto flex items-center gap-2 border-t pt-2">
+              <div className="mt-auto flex flex-wrap items-center gap-2 border-t pt-2">
                 {toggle}
                 <span
                   className={cn(
-                    "min-w-0 text-sm font-medium",
+                    "text-sm font-medium",
                     item.isAvailable ? "text-success" : "text-muted-foreground",
                   )}
                 >
@@ -136,7 +136,7 @@ export function MenuDishList({
                 </span>
                 <Button
                   variant="ghost"
-                  className="ml-auto"
+                  className="ml-auto px-2 sm:px-4"
                   disabled={disabled}
                   aria-label={m.editOf(name)}
                   onClick={() => open({ kind: "item", value: item, categoryId: item.categoryId })}

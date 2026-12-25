@@ -946,8 +946,9 @@ The version 4 cart lives in `sessionStorage` under `tavoloflow:cart:{restaurantI
 from QR carts but subject to the same limits. Lines carry the dish's sale price. The pending intent
 holds the coupon, delivery quote (with the town and distance checkout shows, never sent), any
 requested pickup time, the payment method and, online, the payment page's language. Other versions are discarded as
-damaged. The cart is a bottom sheet on phones and a
-side column from `lg`; checkout is a page of its own, `/r/{slug}/checkout`, at every width.
+damaged. The cart is a bottom sheet on phones and a side column from `lg`. At heights up to
+`30rem`, dishes and totals scroll together so warnings leave the dishes reachable.
+Checkout is a page of its own, `/r/{slug}/checkout`, at every width.
 "Checkout" rereads the bootstrap, requires `OPEN`, refreshes the lines' prices and choices and opens
 the page. The route nests under the menu: `OnlineMenuPage` keeps `useOnlineCart`, passes it through
 `OnlineCheckoutContext`, hides the menu (still mounted) and renders the page in its outlet, so the
@@ -959,8 +960,8 @@ with a notice. A refused pickup time keeps checkout open so the customer can cho
 The header's back arrow and the system back return to the menu with
 the cart open again; "Add dishes" (below) returns with it closed. Leaving keeps the cart and the form,
 cancels in-flight checkout preparation and keeps any submission or recovery in progress. The header
-also has the language switch. The page scrolls as an ordinary document with a sticky footer, so a
-phone keyboard opens and closes over it without moving a fixed sheet.
+also has the language switch. The page scrolls as an ordinary document. The footer sticks to the
+bottom except at heights up to `30rem`, when it scrolls with the form to leave room for the fields.
 
 The page shows the read-only lines, then the form in dependency order (`checkoutFields`): with
 delivery on, a pickup/delivery choice whose delivery option states the minimum when every band has
@@ -971,8 +972,10 @@ times for the selected date. A chosen time appears alongside a button to change 
 the restaurant confirms it after submission. For delivery the form shows the
 address (placeholder "street, number, town"), the optional doorbell/floor notes and the delivery
 details; below a separator, name and phone (validated like the server, with one hint line); a "Have a
-coupon code?" link that opens the coupon field, an immediate preparation hint where applicable, and a one-line privacy
-notice linking to the privacy page. Enter never places the order: it moves to the next field
+coupon code?" link that opens the coupon field, an immediate preparation hint where applicable, and a
+privacy notice. The checkout link announces that it opens the privacy page in a new tab
+(`target="_blank"`, `rel="noopener"`), keeping the form and reviewed cart in the original tab.
+Enter never places the order: it moves to the next field
 (`nextCheckoutField`), the last field only closes the keyboard, the address asks for the fee while
 automatic quotes still need it (closing the keyboard, so the answer above the button shows), the
 coupon field applies the code, and an Enter that confirms an input method's composition is ignored.
@@ -1270,7 +1273,8 @@ until then it says "tap the page to turn on the ringing". The kitchen and pass p
 sound notice when audio is blocked or unsupported (marked `data-sound-prompt`), and the banner hides
 its tap line while such a notice is on the page (`:root:has([data-sound-prompt])`), so a screen asks
 for one tap only once. With the kitchen or pass sound switched off on the device their notice is absent
-and the banner's line returns, because the online ringing cannot be muted.
+and the banner's line returns, because the online ringing cannot be muted. On wide screens the
+detail column uses the banner's current height for its sticky top offset and available height.
 
 ### Online orders page
 
@@ -1619,6 +1623,11 @@ discarded.
   checkout rules, the form outside the hours (`scheduledOnlyForm`), intent and restore, failure
   disposition including retries after an unknown result,
   remembered status link, every status-page state).
+- At 320px and in landscape, check that the cart lines, delivery minimum, checkout fields and
+  actions remain reachable. Open the privacy notice after filling in a delivery address and
+  verify the address is still there when returning to the checkout tab. Check a paid request's
+  header and scroll to both rejection actions. On a tablet, keep a table open while the pending
+  banner appears and disappears and verify the staff order controls stay accessible.
 - Manual: at 360px in zh, it and en, browse, choose options, check the form errors, place an order
   and follow it to the status page; open the privacy page; reopen the menu to see the order in
   progress; simulate a lost response (recovered by GET, one POST), a request that never arrived

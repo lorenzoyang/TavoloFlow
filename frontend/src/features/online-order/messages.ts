@@ -43,6 +43,7 @@ const zh = {
   contextFailed: "暂时无法检查待接单订单，请重试后再结账。",
   viewOrder: "查看订单",
   privacy: "隐私说明",
+  checkoutPrivacy: "隐私说明（在新标签页打开）",
   // Cart and checkout
   cart: "购物车",
   cartHint: "关闭这个页面后，购物车会清空。",
@@ -343,6 +344,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
       "Impossibile controllare gli ordini in attesa. Riprova prima di andare alla cassa.",
     viewOrder: "Vedi l’ordine",
     privacy: "Privacy",
+    checkoutPrivacy: "Privacy (si apre in una nuova scheda)",
     cart: "Carrello",
     cartHint: "Se chiudi questa pagina, il carrello si svuota.",
     empty: "Il carrello è vuoto.",
@@ -656,6 +658,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     contextFailed: "Could not check for orders awaiting acceptance. Retry before checking out.",
     viewOrder: "View order",
     privacy: "Privacy",
+    checkoutPrivacy: "Privacy (opens in a new tab)",
     cart: "Your cart",
     cartHint: "Closing this page empties the cart.",
     empty: "Your cart is empty.",

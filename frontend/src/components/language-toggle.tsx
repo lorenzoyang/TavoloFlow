@@ -38,7 +38,11 @@ export function LanguageToggle({
           key={value}
           value={value}
           lang={value}
-          aria-label={short ? LANGUAGE_NAMES[value] : undefined}
+          aria-label={
+            short && shortNames[value] !== LANGUAGE_NAMES[value]
+              ? `${shortNames[value]} · ${LANGUAGE_NAMES[value]}`
+              : undefined
+          }
           // The tap area reaches the group's edge, so it is 44px high.
           className={cn(
             "relative h-9.5 min-w-10 rounded-md after:absolute after:inset-x-0 after:-inset-y-[3px] hover:bg-transparent hover:text-inherit aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-xs",

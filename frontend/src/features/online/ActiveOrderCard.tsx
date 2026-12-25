@@ -31,7 +31,7 @@ export function ActiveOrderCard({
     <article className="surface min-w-0 space-y-2 p-4">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="flex items-center gap-2 text-xl font-bold">
+          <h3 className="flex flex-wrap items-center gap-2 text-xl font-bold">
             <span className="tabular-nums">#{order.number}</span>
             <Badge variant="secondary">{m.fulfillment[order.channel]}</Badge>
           </h3>

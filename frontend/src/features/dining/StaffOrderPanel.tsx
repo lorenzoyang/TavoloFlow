@@ -253,12 +253,8 @@ export function StaffOrderPanel({
       )}
       <ConfirmDialog
         open={!!review && !!menu}
-        title={
-          <span className="block wrap-anywhere">
-            {m.review} · {tableTitle}
-          </span>
-        }
-        contentClassName="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto]"
+        title={`${m.review} · ${tableTitle}`}
+        contentClassName="grid-rows-[auto_minmax(0,1fr)_auto]"
         confirmLabel={m.send}
         busy={busy}
         confirmDisabled={locked}
