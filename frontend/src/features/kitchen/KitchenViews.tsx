@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Check, MoreHorizontal } from "lucide-react";
 import { LineRemark, QueueCard, WaitTime } from "@/components/queue-card";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +19,7 @@ import { staffMessages } from "@/lib/staff-messages";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
 import { cn } from "@/lib/utils";
 import type { KitchenOrder } from "./api";
-import { kitchenMessages } from "./messages";
+import { formatKitchenOrderTime, formatKitchenWait, kitchenMessages } from "./messages";
 import { waitLevel, type DishGroup } from "./state";
 
 // What a card needs from the page to act on one of its lines.
@@ -109,7 +110,7 @@ export function DishCard({ group, controls }: { group: DishGroup; controls: Line
               )}
               {name.text}
             </h2>
-            <WaitTime level={level}>{m.waited(minutes)}</WaitTime>
+            <WaitTime level={level}>{formatKitchenWait(minutes, language)}</WaitTime>
           </div>
           <span className="shrink-0 text-3xl leading-none font-bold tabular-nums">
             ×{group.quantity}
@@ -128,8 +129,8 @@ export function DishCard({ group, controls }: { group: DishGroup; controls: Line
                 <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground tabular-nums">
                   {/* The header already shows the longest wait, which is the first line's. */}
                   {group.lines.length > 1 && (
-                    <span className="whitespace-nowrap">
-                      {m.waited(waitedMinutes(controls.now, order))}
+                    <span className="min-w-0 wrap-break-word">
+                      {formatKitchenWait(waitedMinutes(controls.now, order), language)}
                     </span>
                   )}
                   {order.online && !order.online.requestedPickupAt && (
@@ -169,10 +170,22 @@ export function DishCard({ group, controls }: { group: DishGroup; controls: Line
 
 // Keep every line in its original position until the whole ticket is processed. The kitchen sees what to
 // make and when: no amounts, no order IDs, times to the minute.
-export function OrderTicket({ order, controls }: { order: KitchenOrder; controls: LineControls }) {
+export function OrderTicket({
+  order,
+  today,
+  controls,
+}: {
+  order: KitchenOrder;
+  today: string;
+  controls: LineControls;
+}) {
   const language = useStaffLanguage();
   const m = kitchenMessages[language];
   const c = staffMessages[language];
+  const orderedAt = useMemo(
+    () => formatKitchenOrderTime(order.createdAt, today, language),
+    [order.createdAt, today, language],
+  );
   const cancelled = order.items.every((i) => i.status === "CANCELLED");
   const waiting = order.items.filter((i) => i.status === "NEW").length;
   const minutes = waitedMinutes(controls.now, order);
@@ -183,12 +196,12 @@ export function OrderTicket({ order, controls }: { order: KitchenOrder; controls
       className={cn(cancelled && "bg-muted/60")}
       header={
         <>
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="min-w-0 text-2xl leading-tight font-bold">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <h2 className="min-w-0 grow basis-32 text-2xl leading-tight font-bold">
               <SessionName session={order} />
             </h2>
             {order.status === "NEW" ? (
-              <WaitTime level={level}>{m.waited(minutes)}</WaitTime>
+              <WaitTime level={level}>{formatKitchenWait(minutes, language)}</WaitTime>
             ) : (
               <Badge variant={cancelled ? "outline" : "success"}>
                 {cancelled ? m.allCancelled : m.processed}
@@ -196,7 +209,7 @@ export function OrderTicket({ order, controls }: { order: KitchenOrder; controls
             )}
           </div>
           <p className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-muted-foreground tabular-nums">
-            <span>{m.orderedAt(formatTime(order.createdAt, language))}</span>
+            <time dateTime={order.createdAt}>{orderedAt}</time>
             {waiting > 0 && <span>{m.itemsWaiting(waiting, order.items.length)}</span>}
             {order.status === "PROCESSED" && order.processedAt && (
               <span>{m.processedAt(formatTime(order.processedAt, language))}</span>

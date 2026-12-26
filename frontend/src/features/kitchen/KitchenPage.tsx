@@ -18,7 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AuthBoundary } from "@/features/accounts/AuthBoundary";
 import type { CurrentAccount } from "@/features/accounts/api";
 import type { OrderLine } from "@/features/orders/api";
-import { shortId } from "@/lib/format";
+import { calendarDate, shortId } from "@/lib/format";
 import { displayName } from "@/lib/language";
 import { sessionText } from "@/lib/session-label";
 import { staffMessages } from "@/lib/staff-messages";
@@ -39,6 +39,7 @@ function KitchenContent({ account }: { account: CurrentAccount }) {
   const m = kitchenMessages[language];
   const c = staffMessages[language];
   const model = useKitchen(account);
+  const today = calendarDate(model.now);
   const wakeLock = useWakeLock();
   // Cancelling a line needs a human confirmation, which a lifecycle change withdraws.
   const [confirmation, setConfirmation] = useState<ItemConfirmation | null>(null);
@@ -211,7 +212,7 @@ function KitchenContent({ account }: { account: CurrentAccount }) {
                 <DishCard key={group.key} group={group} controls={controls} />
               ))
             : model.orders.map((order) => (
-                <OrderTicket key={order.id} order={order} controls={controls} />
+                <OrderTicket key={order.id} order={order} today={today} controls={controls} />
               ))}
         </QueueGrid>
         {model.query.hasNextPage && (

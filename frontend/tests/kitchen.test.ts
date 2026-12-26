@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { KitchenOrder } from "../src/features/kitchen/api.ts";
+import { formatKitchenOrderTime, formatKitchenWait } from "../src/features/kitchen/messages.ts";
 import type { OrderLine } from "../src/features/orders/api.ts";
 import {
   canCancel,
@@ -16,6 +17,7 @@ import {
   waitLevel,
   type PendingKitchenAction,
 } from "../src/features/kitchen/state.ts";
+import { calendarDate } from "../src/lib/format.ts";
 import { syncIsFresh, syncIsStalled, watermarkAdvanced } from "../src/lib/live-view.ts";
 
 const action: PendingKitchenAction = {
@@ -100,6 +102,35 @@ test("waiting orders turn amber at 10 minutes and red at 20", () => {
   assert.equal(waitLevel(10), "late");
   assert.equal(waitLevel(19), "late");
   assert.equal(waitLevel(20), "overdue");
+});
+
+test("kitchen waits switch units at one hour and one day in each language", () => {
+  for (const [minutes, zh, it, en] of [
+    [0, "0 分钟", "0 min", "0 min"],
+    [59, "59 分钟", "59 min", "59 min"],
+    [60, "1 小时", "1 h", "1 h"],
+    [61, "1 小时 1 分", "1 h 1 min", "1 h 1 min"],
+    [1439, "23 小时 59 分", "23 h 59 min", "23 h 59 min"],
+    [1440, "1 天", "1 g", "1 d"],
+    [1499, "1 天", "1 g", "1 d"],
+    [3748, "2 天 14 小时", "2 gg 14 h", "2 d 14 h"],
+  ] as const) {
+    assert.equal(formatKitchenWait(minutes, "zh"), zh);
+    assert.equal(formatKitchenWait(minutes, "it"), it);
+    assert.equal(formatKitchenWait(minutes, "en"), en);
+  }
+});
+
+test("kitchen order times include the date across midnight in Rome", () => {
+  const at = "2026-12-24T19:13:00Z";
+  const beforeMidnight = calendarDate("2026-12-24T22:59:00Z");
+  const midnight = calendarDate("2026-12-24T23:00:00Z");
+  assert.equal(formatKitchenOrderTime(at, beforeMidnight, "zh"), "20:13 下单");
+  assert.equal(formatKitchenOrderTime(at, beforeMidnight, "it"), "Ordine delle 20:13");
+  assert.equal(formatKitchenOrderTime(at, beforeMidnight, "en"), "Ordered at 20:13");
+  assert.equal(formatKitchenOrderTime(at, midnight, "zh"), "2026年12月24日 20:13 下单");
+  assert.equal(formatKitchenOrderTime(at, midnight, "it"), "Ordine del 24 dic 2026, 20:13");
+  assert.equal(formatKitchenOrderTime(at, midnight, "en"), "Ordered 24 Dec 2026, 20:13");
 });
 
 test("legacy whole-order markers are retained only for GET review, never treated as item writes", () => {

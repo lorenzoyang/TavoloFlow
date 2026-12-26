@@ -40,8 +40,11 @@ whole-order action. Kitchen requests 100 orders per page; if more remain, Dishes
 incomplete and offers load-more.
 
 Kitchen cards show no prices, amounts or order IDs: the kitchen needs the dishes, the session name and
-the times, and the bill lives on the bills page. Times are hours and minutes. A terminal line's state
-carries its time ("Ready 10:24", "Cancelled 10:24"), and a processed card ends with "Processed 10:24".
+the times, and the bill lives on the bills page. In Orders and Processed, the order time includes the
+date if it falls on a different calendar day in the restaurant's time zone. Orders and Dishes show
+waiting time in minutes below one hour, hours and minutes below one day, and days and hours from one
+day onward, omitting a zero remainder. A terminal line's state carries its time ("Ready 10:24",
+"Cancelled 10:24"), and a processed card ends with "Processed 10:24".
 A pending-action notice still names the order and line IDs, because it is the reference for checking the
 result in history.
 
@@ -86,7 +89,7 @@ Kitchen order fields: `id`, `sessionId`, `channel`, `tableLabel`, `online`, `sta
 `DELIVERY`; dine-in orders have a `tableLabel` and a null `online`, accepted online orders a null
 `tableLabel` and `online: { number, customerName, estimatedAt, requestedPickupAt }`, never the phone or address. Screens
 name both through `lib/session-label.ts`. Immediate online orders show an estimated time such as
-"Expected 18:25". In the dish view it stays beside the wait on one line, without a customer-name row.
+"Expected 18:25". In the dish view it appears with the wait, without a customer-name row.
 For scheduled pickup, kitchen, pass and bill cards show the agreed date and time. The dish view
 puts this on its own line below the controls. Orders are created when staff accept them, and
 immediate orders enter the kitchen then. Scheduled orders enter on the first kitchen poll at or after their stored
