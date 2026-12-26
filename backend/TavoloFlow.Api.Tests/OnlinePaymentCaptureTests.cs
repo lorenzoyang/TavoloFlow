@@ -20,6 +20,28 @@ public sealed class OnlinePaymentCaptureTests(PostgreSqlFixture database)
     private const string CapturePath = "/capture";
 
     [Fact]
+    public async Task Accept_HoldLeftWaitingAfterShutdown_RefusesBeforeCapture()
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
+        using var paid = await PaidAsync(database, host, shop);
+        using var staff = await LoginAsync(host, shop.Staff);
+        // Reproduce a hold recorded by an older server after the platform switched the service off.
+        await using var db = database.CreateContext();
+        await db
+            .Restaurants.Where(r => r.Id == shop.RestaurantId)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.OnlineEnabled, false));
+        await AssertErrorAsync(
+            await AcceptAsync(staff, paid.Request.Id),
+            HttpStatusCode.Conflict,
+            "ONLINE_NOT_OFFERED"
+        );
+        Assert.Empty(host.StripeService.Captures);
+    }
+
+    [Fact]
     public async Task Accept_PaidRequest_CapturesOnceThenCreatesTheOrder()
     {
         using var host = new AccountTestHost(database);

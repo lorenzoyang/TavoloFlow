@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Payments;
 using TavoloFlow.Api.Platform;
@@ -378,6 +379,52 @@ public sealed class StripeConnectionTests(PostgreSqlFixture database)
     }
 
     [Fact]
+    public async Task DeleteRestaurant_WaitsForReplacement_RemovesTheCommittedWebhook()
+    {
+        var gate = new OnlineLockGate("FOR UPDATE", hold: false);
+        using var host = new AccountTestHost(
+            database,
+            stripeOrigin: PublicOrigin,
+            interceptor: gate
+        );
+        using var admin = await AdminAsync(host);
+        var id = await SeedRestaurantAsync(RestaurantServiceStatus.Suspended);
+        var connection = await PaymentTestData.ConnectAsync(
+            database,
+            host,
+            id,
+            PaymentMode.OfflineOnly,
+            webhook: true
+        );
+        var hooks = host.StripeService.AccountOf(connection.Key).Webhooks;
+        hooks["we_new"] = new(
+            "we_new",
+            WebhookUrl(id),
+            connection.WebhookSecret!,
+            StripeClient.ApiVersion,
+            [StripeClient.WebhookEvent]
+        );
+
+        // Hold the same lock as ConnectAsync with the new webhook still uncommitted.
+        await using var db = database.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await RowLocks.RestaurantAsync(db, id, RowLock.Update, default);
+        await db
+            .StripeAccounts.Where(a => a.RestaurantId == id)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.WebhookEndpointId, "we_new"));
+        var deletion = WriteAsync(
+            admin,
+            $"/api/platform/restaurants/{id}",
+            new { },
+            HttpMethod.Delete
+        );
+        await gate.Attempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await transaction.CommitAsync();
+        Assert.Equal(HttpStatusCode.NoContent, (await deletion).StatusCode);
+        Assert.Empty(hooks);
+    }
+
+    [Fact]
     public async Task Connect_Logs_NeverContainTheKeyOrStripeMessages()
     {
         using var baseHost = new AccountTestHost(database, stripeOrigin: PublicOrigin);
@@ -470,6 +517,79 @@ public sealed class StripeConnectionTests(PostgreSqlFixture database)
     }
 
     private sealed record MissingBody(string Code, string[] Missing);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Call_ReplacedKeyFinishesLate_DoesNotChangeNewKeysFailureMark(bool refused)
+    {
+        using var host = new AccountTestHost(database);
+        using var admin = await AdminAsync(host);
+        var id = await SeedRestaurantAsync();
+        var stripe = host.StripeService;
+        await ConnectedAsync(await ConnectAsync(admin, id, stripe.AddKey()));
+        await using var db = database.CreateContext();
+        var accounts = db.StripeAccounts.Where(a => a.RestaurantId == id);
+        var failed = host.Clock.GetUtcNow().UtcDateTime.Date;
+        if (!refused)
+            await accounts.ExecuteUpdateAsync(u => u.SetProperty(a => a.FailedAt, failed));
+        await using var scope = host.Services.CreateAsyncScope();
+        var access = scope.ServiceProvider.GetRequiredService<StripeAccess>();
+        var old = await access.ConnectionAsync(id, default);
+
+        await ConnectedAsync(await ConnectAsync(admin, id, stripe.AddKey()));
+        if (refused)
+            await Assert.ThrowsAsync<StripeException>(() =>
+                access.CallAsync<bool>(
+                    old!,
+                    _ => throw new StripeException(StripeFailure.KeyRefused)
+                )
+            );
+        else
+        {
+            await accounts.ExecuteUpdateAsync(u => u.SetProperty(a => a.FailedAt, failed));
+            await access.CallAsync(old!, _ => Task.FromResult(true));
+        }
+        Assert.Equal(refused ? (DateTime?)null : failed, (await accounts.SingleAsync()).FailedAt);
+    }
+
+    [Fact]
+    public async Task Connect_ConcurrentReplacement_KeepsTheStoredWebhook()
+    {
+        using var host = new AccountTestHost(database, stripeOrigin: PublicOrigin);
+        using var admin = await AdminAsync(host);
+        var id = await SeedRestaurantAsync();
+        var stripe = host.StripeService;
+        var first = stripe.AddKey();
+        var account = stripe.AccountOf(first);
+        var next = stripe.AddKey(account);
+        var sweeping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        stripe.During = async call =>
+        {
+            if (
+                call.Key == first
+                && call.Method == HttpMethod.Get
+                && call.Path == "/v1/webhook_endpoints"
+            )
+            {
+                sweeping.SetResult();
+                await release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        };
+        var connecting = ConnectAsync(admin, id, first);
+        await sweeping.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var replacing = ConnectAsync(admin, id, next);
+        // Give the replacement a chance to finish while the first sweep is still outstanding.
+        await Task.WhenAny(replacing, Task.Delay(400));
+        release.TrySetResult();
+        await ConnectedAsync(await connecting);
+        await ConnectedAsync(await replacing);
+        await using var db = database.CreateContext();
+        var stored = await db.StripeAccounts.SingleAsync(a => a.RestaurantId == id);
+        Assert.Equal(next[^4..], stored.KeyLast4);
+        Assert.Equal(stored.WebhookEndpointId, Assert.Single(account.Webhooks.Values).Id);
+    }
 
     private async Task<HttpClient> AdminAsync(AccountTestHost host)
     {

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TavoloFlow.Api.Data;
@@ -23,6 +24,10 @@ public sealed class StripeConnections(
     ILogger<StripeConnections> logger
 )
 {
+    // In the single API process, serialize creation through cleanup per restaurant. Otherwise
+    // an older sweep can delete the replacement webhook before or after its commit.
+    private static readonly ConcurrentDictionary<Guid, TaskCompletionSource> Connecting = new();
+
     public async Task<StripeConnectionSummary> ConnectAsync(
         Guid restaurantId,
         string? restrictedKey,
@@ -36,6 +41,30 @@ public sealed class StripeConnections(
         var missing = await Call(() => stripe.MissingPermissionsAsync(key, restaurantId, ct));
         if (missing.Length > 0)
             throw PaymentErrors.PermissionsMissing(missing);
+        var turn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (!Connecting.TryAdd(restaurantId, turn))
+        {
+            if (Connecting.TryGetValue(restaurantId, out var current))
+                await current.Task.WaitAsync(ct);
+        }
+        try
+        {
+            return await ConnectVerifiedAsync(restaurantId, key, actor, ct);
+        }
+        finally
+        {
+            Connecting.TryRemove(restaurantId, out _);
+            turn.SetResult();
+        }
+    }
+
+    private async Task<StripeConnectionSummary> ConnectVerifiedAsync(
+        Guid restaurantId,
+        string key,
+        Guid actor,
+        CancellationToken ct
+    )
+    {
         var check = await SameAccountAsync(restaurantId, key, ct);
         var url = options.Value.WebhookUrl(restaurantId);
         var webhook = url is null
@@ -104,7 +133,7 @@ public sealed class StripeConnections(
             && previousWebhook != webhook?.Id
         )
             await RemoveWebhookAsync(previous);
-        // Leftovers of lost results and concurrent connections share this restaurant's URL.
+        // Leftovers of lost results share this restaurant's URL.
         if (url is not null)
             await SweepAsync(key, url, webhook?.Id, restaurantId);
         return StripeConnectionSummary.From(account);
@@ -141,12 +170,6 @@ public sealed class StripeConnections(
         );
         await RemoveWebhookAsync(account);
     }
-
-    // Read before a restaurant's permanent deletion, so its webhook can go once the row has cascaded.
-    public Task<StripeAccount?> FindAsync(Guid restaurantId, CancellationToken ct) =>
-        db
-            .StripeAccounts.AsNoTracking()
-            .SingleOrDefaultAsync(a => a.RestaurantId == restaurantId, ct);
 
     // Best effort, after the commit that forgot the connection: Stripe would otherwise keep retrying events
     // to a URL that can no longer verify them.

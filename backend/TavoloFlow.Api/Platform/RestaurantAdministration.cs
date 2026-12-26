@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using TavoloFlow.Api.Accounts;
@@ -327,6 +328,23 @@ public sealed class RestaurantAdministration(
             ct
         );
 
+    // Keep the UPDATE lock until the response snapshot is read. Otherwise another platform
+    // write can replace the value or delete the restaurant between these two statements.
+    private async Task<Restaurant> UpdateSettingAsync(
+        Guid id,
+        Action<UpdateSettersBuilder<Restaurant>> update,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var target = db.Restaurants.Where(r => r.Id == id);
+        if (await target.ExecuteUpdateAsync(update, ct) == 0)
+            throw AdministrationErrors.RestaurantNotFound();
+        var restaurant = await target.AsNoTracking().SingleAsync(ct);
+        await transaction.CommitAsync(ct);
+        return restaurant;
+    }
+
     // Changing the link breaks the old one and any printed QR code for it; table QR codes stay valid.
     // The slug is never cleared, so turning online ordering back on restores the same link.
     public async Task<RestaurantSummary> SetSlugAsync(
@@ -339,14 +357,10 @@ public sealed class RestaurantAdministration(
         var value = slug?.Trim();
         if (!InputRules.IsSlug(value))
             throw AdministrationErrors.InvalidSlug();
+        Restaurant restaurant;
         try
         {
-            if (
-                await db
-                    .Restaurants.Where(r => r.Id == id)
-                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.Slug, value), ct) == 0
-            )
-                throw AdministrationErrors.RestaurantNotFound();
+            restaurant = await UpdateSettingAsync(id, u => u.SetProperty(r => r.Slug, value), ct);
         }
         catch (Exception error) when (IsSlugConflict(error))
         {
@@ -358,12 +372,9 @@ public sealed class RestaurantAdministration(
             id,
             value
         );
-        return RestaurantSummary.From(
-            await db.Restaurants.AsNoTracking().SingleAsync(r => r.Id == id, ct)
-        );
+        return RestaurantSummary.From(restaurant);
     }
 
-    // Only this column changes, so the write never races status or subscription updates of the same row.
     public async Task<RestaurantSummary> SetGoogleMapsUrlAsync(
         Guid id,
         string? url,
@@ -372,20 +383,17 @@ public sealed class RestaurantAdministration(
     )
     {
         var value = MapsUrl(url);
-        if (
-            await db
-                .Restaurants.Where(r => r.Id == id)
-                .ExecuteUpdateAsync(u => u.SetProperty(r => r.GoogleMapsUrl, value), ct) == 0
-        )
-            throw AdministrationErrors.RestaurantNotFound();
+        var restaurant = await UpdateSettingAsync(
+            id,
+            u => u.SetProperty(r => r.GoogleMapsUrl, value),
+            ct
+        );
         logger.LogInformation(
             "Platform {ActorId} set restaurant {RestaurantId} map link.",
             actor,
             id
         );
-        return RestaurantSummary.From(
-            await db.Restaurants.AsNoTracking().SingleAsync(r => r.Id == id, ct)
-        );
+        return RestaurantSummary.From(restaurant);
     }
 
     // A single-column UPDATE waits for the restaurant SHARE lock each guest join holds, so every join
@@ -397,24 +405,20 @@ public sealed class RestaurantAdministration(
         CancellationToken ct
     )
     {
-        if (
-            await db
-                .Restaurants.Where(r => r.Id == id)
-                .ExecuteUpdateAsync(u => u.SetProperty(r => r.JoinCodeRequired, required), ct) == 0
-        )
-            throw AdministrationErrors.RestaurantNotFound();
+        var restaurant = await UpdateSettingAsync(
+            id,
+            u => u.SetProperty(r => r.JoinCodeRequired, required),
+            ct
+        );
         logger.LogInformation(
             "Platform {ActorId} set restaurant {RestaurantId} join code required={Required}.",
             actor,
             id,
             required
         );
-        return RestaurantSummary.From(
-            await db.Restaurants.AsNoTracking().SingleAsync(r => r.Id == id, ct)
-        );
+        return RestaurantSummary.From(restaurant);
     }
 
-    // Colours only: neither ordering nor billing reads the theme, so the single-column write needs no lock.
     public async Task<RestaurantSummary> SetThemeAsync(
         Guid id,
         string? theme,
@@ -423,24 +427,16 @@ public sealed class RestaurantAdministration(
     )
     {
         var value = Theme(theme);
-        if (
-            await db
-                .Restaurants.Where(r => r.Id == id)
-                .ExecuteUpdateAsync(u => u.SetProperty(r => r.Theme, value), ct) == 0
-        )
-            throw AdministrationErrors.RestaurantNotFound();
+        var restaurant = await UpdateSettingAsync(id, u => u.SetProperty(r => r.Theme, value), ct);
         logger.LogInformation(
             "Platform {ActorId} set restaurant {RestaurantId} theme to {Theme}.",
             actor,
             id,
             theme
         );
-        return RestaurantSummary.From(
-            await db.Restaurants.AsNoTracking().SingleAsync(r => r.Id == id, ct)
-        );
+        return RestaurantSummary.From(restaurant);
     }
 
-    // Decoration only, like the theme: a single-column write of the complete list, without a lock.
     public async Task<RestaurantSummary> SetHolidaysAsync(
         Guid id,
         string?[]? holidays,
@@ -452,19 +448,17 @@ public sealed class RestaurantAdministration(
         if (holidays is null || holidays.Except(all).Any())
             throw AdministrationErrors.InvalidHolidays();
         var value = all.Intersect(holidays).ToArray();
-        if (
-            await db
-                .Restaurants.Where(r => r.Id == id)
-                .ExecuteUpdateAsync(u => u.SetProperty(r => r.Holidays, value), ct) == 0
-        )
-            throw AdministrationErrors.RestaurantNotFound();
+        var restaurant = await UpdateSettingAsync(
+            id,
+            u => u.SetProperty(r => r.Holidays, value),
+            ct
+        );
         logger.LogInformation(
             "Platform {ActorId} set restaurant {RestaurantId} holidays to {Holidays}.",
             actor,
             id,
             string.Join(',', value)
         );
-        var restaurant = await db.Restaurants.AsNoTracking().SingleAsync(r => r.Id == id, ct);
         return RestaurantSummary.From(restaurant) with { Holidays = HolidaySeasons(restaurant) };
     }
 
@@ -484,21 +478,18 @@ public sealed class RestaurantAdministration(
                 "defaultLanguage",
                 "The language code must be zh, it or en."
             );
-        if (
-            await db
-                .Restaurants.Where(r => r.Id == id)
-                .ExecuteUpdateAsync(u => u.SetProperty(r => r.DefaultLanguage, language), ct) == 0
-        )
-            throw AdministrationErrors.RestaurantNotFound();
+        var restaurant = await UpdateSettingAsync(
+            id,
+            u => u.SetProperty(r => r.DefaultLanguage, language),
+            ct
+        );
         logger.LogInformation(
             "Platform {ActorId} set restaurant {RestaurantId} default language to {Language}.",
             actor,
             id,
             language
         );
-        return RestaurantSummary.From(
-            await db.Restaurants.AsNoTracking().SingleAsync(r => r.Id == id, ct)
-        );
+        return RestaurantSummary.From(restaurant);
     }
 
     // The point delivery routes start from. Changing it makes signed delivery quotes for the old point
@@ -599,7 +590,7 @@ public sealed class RestaurantAdministration(
     // PostgreSQL cascades the whole tenant graph and waits for store transactions holding its rows. Kitchen work
     // may still run while suspended and could deadlock with the cascade; PostgreSQL then aborts one side, and
     // an aborted delete is an unknown result the browser recovers by GET.
-    public async Task DeleteAsync(Guid id, Guid actor, CancellationToken ct)
+    public async Task<StripeAccount?> DeleteAsync(Guid id, Guid actor, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var restaurant =
@@ -609,6 +600,10 @@ public sealed class RestaurantAdministration(
             throw AdministrationErrors.NotSuspended();
         if (await PendingPayments.FirstAsync(db, id, ct) is not null)
             throw PaymentErrors.PaymentsPending();
+        // Keep the connection that actually cascades, under the same lock as replacement.
+        var account = await db
+            .StripeAccounts.AsNoTracking()
+            .SingleOrDefaultAsync(a => a.RestaurantId == id, ct);
         await db.Restaurants.Where(r => r.Id == id).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
         // The data is gone, so this line is the only remaining trace of the restaurant.
@@ -618,6 +613,7 @@ public sealed class RestaurantAdministration(
             id,
             restaurant.Name
         );
+        return account;
     }
 
     public async Task<ManagedAccount> StaffAsync(Guid restaurantId, CancellationToken ct) =>

@@ -194,13 +194,11 @@ public sealed class GeoapifyRouting(
         }
     }
 
-    // Only a house number or a named place with a confident street is priced. A malformed answer (a
-    // missing point, a missing or impossible distance) is not priced either; an impossible point fails
-    // the route.
+    // Both searches need a valid point, including the fallback that skips routing.
     private static SearchResult? Precise(SearchResponse? found) =>
-        found?.Results?.FirstOrDefault() is { Lat: not null, Lon: not null } match
+        found?.Results?.FirstOrDefault() is { Lat: >= -90 and <= 90, Lon: >= -180 and <= 180 } match
         && OnlineDelivery.QuotableMatches.Contains(match.ResultType)
-        && (match.Rank?.ConfidenceStreetLevel ?? 0) >= OnlineDelivery.MinStreetConfidence
+        && match.Rank?.ConfidenceStreetLevel is >= OnlineDelivery.MinStreetConfidence and <= 1
             ? match
             : null;
 

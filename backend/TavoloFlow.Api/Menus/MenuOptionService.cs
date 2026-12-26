@@ -109,13 +109,24 @@ public sealed class MenuOptionService(ApplicationDbContext context)
                         .MenuItemOptionGroups.Where(x =>
                             x.RestaurantId == restaurantId && itemIds.Contains(x.MenuItemId)
                         )
+                        .Join(
+                            context.MenuOptionGroups,
+                            link => link.GroupId,
+                            g => g.Id,
+                            (link, g) => new { link.MenuItemId, g.MinSelect }
+                        )
                         .GroupBy(x => x.MenuItemId)
-                        .AnyAsync(x => x.Count() > MenuValidation.MaxGroupsPerItem, ct)
+                        .AnyAsync(
+                            x =>
+                                x.Count() > MenuValidation.MaxGroupsPerItem
+                                || x.Sum(g => g.MinSelect) > InputRules.MaxOptionsPerLine,
+                            ct
+                        )
                 )
                     throw ApiException.Validation(
                         "Check the menu content.",
                         "menuItemIds",
-                        $"A dish can use at most {MenuValidation.MaxGroupsPerItem} option groups."
+                        $"A dish can use at most {MenuValidation.MaxGroupsPerItem} option groups and require at most {InputRules.MaxOptionsPerLine} choices."
                     );
                 return OptionGroupResponse.From(group, saved);
             },
@@ -149,22 +160,17 @@ public sealed class MenuOptionService(ApplicationDbContext context)
             restaurantId,
             async () =>
             {
-                var current = await context
+                var groups = await context
                     .MenuOptionGroups.Where(x => x.RestaurantId == restaurantId)
-                    .Select(x => x.Id)
-                    .ToArrayAsync(ct);
-                if (
-                    groupIds is null
-                    || groupIds.Length != current.Length
-                    || !groupIds.ToHashSet().SetEquals(current)
-                )
-                    throw MenuErrors.OptionGroupsChanged();
-                foreach (var (groupId, position) in groupIds.Select((x, i) => (x, i)))
-                    await context
-                        .MenuOptionGroups.Where(x =>
-                            x.RestaurantId == restaurantId && x.Id == groupId
-                        )
-                        .ExecuteUpdateAsync(u => u.SetProperty(x => x.Position, position), ct);
+                    .ToDictionaryAsync(x => x.Id, ct);
+                await MenuWrites.ReorderAsync(
+                    context,
+                    groups,
+                    groupIds,
+                    (entry, position) => entry.Position = position,
+                    MenuErrors.OptionGroupsChanged,
+                    ct
+                );
                 return true;
             },
             ct

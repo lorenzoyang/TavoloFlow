@@ -17,6 +17,74 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
 {
     private static readonly DateTimeOffset Noon = new(2026, 11, 16, 11, 0, 0, TimeSpan.Zero);
 
+    [Fact]
+    public async Task Context_AuthorizationDuringRead_NeverShowsOneRequestInBothStates()
+    {
+        var clock = new TestClock();
+        clock.Set(Noon);
+        var shop = await OnlineTestData.SeedShopAsync(database);
+        var browser = OnlineTestData.Source().BrowserId;
+        var request = OnlineTestData.Request(shop.RestaurantId, Noon.UtcDateTime, 1);
+        request.BrowserKey = OnlineSubmissionSource.Key(shop.RestaurantId, browser);
+        request.IpKey = OnlineSubmissionSource.Key(shop.RestaurantId, "192.0.2.1");
+        request.PaymentMethod = OnlinePaymentMethod.Online;
+        request.PaymentAmountCents = request.ItemsTotalCents;
+        request.PaymentLanguage = "it";
+        request.CheckoutSessionId = "cs_context";
+        await using var db = database.CreateContext();
+        db.Add(request);
+        await db.SaveChangesAsync();
+
+        var gate = new CommandGate("FROM online_requests ", hold: true);
+        await using var reading = OnlineTestData.Intercepted(database, gate);
+        var service = Requests(reading, clock);
+        var context = service.ContextAsync(shop.Slug, browser, default);
+        try
+        {
+            await gate.Acquired.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            request.PaymentIntentId = "pi_context";
+            request.AuthorizedAt = Noon.UtcDateTime;
+            await db.SaveChangesAsync();
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+        }
+        var before = await context;
+        Assert.Equal(request.StatusToken, before.AwaitingPayment?.StatusToken);
+        Assert.Null(before.Pending);
+        var after = await service.ContextAsync(shop.Slug, browser, default);
+        Assert.Null(after.AwaitingPayment);
+        Assert.Equal(request.StatusToken, after.Pending?.StatusToken);
+    }
+
+    [Fact]
+    public async Task SetSlug_ChangeIsCommittedOnlyAfterReadingBackTheRestaurant()
+    {
+        var shop = await OnlineTestData.SeedShopAsync(database);
+        var gate = new CommandGate("UPDATE restaurants", hold: true);
+        await using var writing = OnlineTestData.Intercepted(database, gate);
+        var slug = $"new-{Guid.NewGuid():N}";
+        var change = Administration(writing, new TestClock())
+            .SetSlugAsync(shop.RestaurantId, slug, Guid.NewGuid(), default);
+        string? during;
+        try
+        {
+            await gate.Acquired.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await using var db = database.CreateContext();
+            during = await db
+                .Restaurants.Where(r => r.Id == shop.RestaurantId)
+                .Select(r => r.Slug)
+                .SingleAsync();
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+        }
+        Assert.Equal(slug, (await change).Slug);
+        Assert.Equal(shop.Slug, during);
+    }
+
     // Monday 23:59 in Rome, then Tuesday 00:00. The shop closes at midnight in the retry test.
     private static readonly DateTimeOffset BeforeMidnight = new(
         2026,
@@ -42,29 +110,15 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
         var retryGate = new CommandGate("pg_advisory_xact_lock", hold: false);
         await using var originalDb = OnlineTestData.Intercepted(database, originalGate);
         await using var retryDb = OnlineTestData.Intercepted(database, retryGate);
-        var original = new OnlineRequestService(
-            originalDb,
-            clock,
-            OnlineTestData.NoPush,
-            OnlineTestData.SubmissionLimits,
-            OnlineTestData.NoVerification,
-            OnlineTestData.Quotes,
-            OnlineTestData.NoPayments(originalDb, clock)
-        ).SubmitAsync(shop.Slug, body, OnlineTestData.Source(), default);
+        var original = Requests(originalDb, clock)
+            .SubmitAsync(shop.Slug, body, OnlineTestData.Source(), default);
         Task<OnlineSubmission>? retry = null;
         try
         {
             await originalGate.Acquired.Task.WaitAsync(TimeSpan.FromSeconds(10));
             clock.Set(BeforeMidnight.AddMinutes(1));
-            retry = new OnlineRequestService(
-                retryDb,
-                clock,
-                OnlineTestData.NoPush,
-                OnlineTestData.SubmissionLimits,
-                OnlineTestData.NoVerification,
-                OnlineTestData.Quotes,
-                OnlineTestData.NoPayments(retryDb, clock)
-            ).SubmitAsync(shop.Slug, body, OnlineTestData.Source(), default);
+            retry = Requests(retryDb, clock)
+                .SubmitAsync(shop.Slug, body, OnlineTestData.Source(), default);
             await retryGate.Attempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(retry.IsCompleted);
             Assert.False(retryGate.Acquired.Task.IsCompleted);
@@ -138,44 +192,22 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
         var waiting = new CommandGate("pg_advisory_xact_lock", hold: false);
         await using var firstDb = OnlineTestData.Intercepted(database, gate);
         await using var nextDb = OnlineTestData.Intercepted(database, waiting);
-        var first = new OnlineRequestService(
-            firstDb,
-            clock,
-            OnlineTestData.NoPush,
-            OnlineTestData.SubmissionLimits,
-            OnlineTestData.NoVerification,
-            OnlineTestData.Quotes,
-            OnlineTestData.NoPayments(firstDb, clock)
-        ).SubmitAsync(shop.Slug, Submission(shop), OnlineTestData.Source(), default);
+        var first = Requests(firstDb, clock)
+            .SubmitAsync(shop.Slug, Submission(shop), OnlineTestData.Source(), default);
         Task<OnlineSubmission>? next = null;
         try
         {
             await gate.Acquired.Task.WaitAsync(TimeSpan.FromSeconds(10));
             clock.Set(BeforeMidnight.AddMinutes(1));
-            next = new OnlineRequestService(
-                nextDb,
-                clock,
-                OnlineTestData.NoPush,
-                OnlineTestData.SubmissionLimits,
-                OnlineTestData.NoVerification,
-                OnlineTestData.Quotes,
-                OnlineTestData.NoPayments(nextDb, clock)
-            ).SubmitAsync(shop.Slug, Submission(shop), OnlineTestData.Source(), default);
+            next = Requests(nextDb, clock)
+                .SubmitAsync(shop.Slug, Submission(shop), OnlineTestData.Source(), default);
             await waiting.Attempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(next.IsCompleted);
             // A different restaurant does not queue behind this one's submission lock.
             await using var otherDb = database.CreateContext();
             Assert.True(
                 (
-                    await new OnlineRequestService(
-                        otherDb,
-                        clock,
-                        OnlineTestData.NoPush,
-                        OnlineTestData.SubmissionLimits,
-                        OnlineTestData.NoVerification,
-                        OnlineTestData.Quotes,
-                        OnlineTestData.NoPayments(otherDb, clock)
-                    )
+                    await Requests(otherDb, clock)
                         .SubmitAsync(
                             other.Slug,
                             Submission(other),
@@ -488,6 +520,17 @@ public sealed class OnlineConcurrencyTests(PostgreSqlFixture database)
             [new OrderLineInput(shop.Dish.Id, 1, 1200, null, [])],
             null,
             null
+        );
+
+    private static OnlineRequestService Requests(ApplicationDbContext db, TimeProvider clock) =>
+        new(
+            db,
+            clock,
+            OnlineTestData.NoPush,
+            OnlineTestData.SubmissionLimits,
+            OnlineTestData.NoVerification,
+            OnlineTestData.Quotes,
+            OnlineTestData.NoPayments(db, clock)
         );
 
     private static RestaurantAdministration Administration(

@@ -135,6 +135,7 @@ builder.Services.AddScoped<StripeAccess>();
 builder.Services.AddScoped<StripeConnections>();
 builder.Services.AddScoped<OnlinePayments>();
 builder.Services.AddScoped<StripeWebhooks>();
+builder.Services.AddSingleton<SettlementProgress>();
 builder.Services.AddScoped<StripeSettlement>();
 builder.Services.AddSingleton<SettlementSignal>();
 builder
@@ -199,9 +200,6 @@ app.Use(
     }
 );
 
-// Unified handling of unhandled exceptions.
-// Tutte le eccezioni che non sono del tipo ApiException non vengono gestite dal filter ApiException filter,
-// e i controllers non controllano le eccezioni (non catturano), quindi le eccezioni verrano propagate
 app.UseExceptionHandler(handler =>
     handler.Run(async context =>
     {

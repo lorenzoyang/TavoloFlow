@@ -1,14 +1,18 @@
 using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using TavoloFlow.Api.Billing;
+using TavoloFlow.Api.Controllers;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Dining;
 using TavoloFlow.Api.Entities;
@@ -42,6 +46,96 @@ public sealed class OrderTests(PostgreSqlFixture database) : IClassFixture<Postg
                 Guid.NewGuid(),
                 [new(Item.Id, quantity, Item.PriceCents, " 少盐 ", [])]
             );
+    }
+
+    [Fact]
+    public async Task Create_LargestOptionListsAndRemarks_FitEveryOrderEndpoint()
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(PaymentTestData.MondayNoon);
+        var setup = await SeedAsync(host);
+        using var guest = await JoinAsync(host, setup);
+        using var staff = await LoginAsync(host, setup.User);
+        var lines = await FullLinesAsync(setup.Item);
+        var order = setup.Input() with { Items = lines };
+        var staffOrder = new CreateStaffOrderInput(Guid.NewGuid(), lines);
+        AssertFits<OrderController>(nameof(OrderController.Create), order);
+        AssertFits<StaffOrderController>(nameof(StaffOrderController.Create), staffOrder);
+        Assert.Equal(HttpStatusCode.Created, (await SubmitAsync(guest, order)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Created,
+            (await PostAsync(staff, StaffOrdersPath(setup), staffOrder)).StatusCode
+        );
+
+        var shop = await OnlineTestData.SeedShopAsync(database);
+        var online = PaymentTestData.Body(
+            Guid.NewGuid(),
+            shop,
+            "OFFLINE",
+            items: await FullLinesAsync(shop.Dish)
+        );
+        AssertFits<OnlineOrderController>(nameof(OnlineOrderController.Submit), online);
+        using var customer = host.Browser();
+        Assert.Equal(
+            HttpStatusCode.Created,
+            (await PaymentTestData.SubmitAsync(customer, shop, online)).StatusCode
+        );
+
+        // TestServer accepts any body size. Check the limit Kestrel applies as well.
+        static void AssertFits<T>(string action, object body)
+        {
+            var limit = (IRequestSizeLimitMetadata)
+                typeof(T).GetMethod(action)!.GetCustomAttribute<RequestSizeLimitAttribute>()!;
+            var size = JsonSerializer.SerializeToUtf8Bytes(body, JsonSerializerOptions.Web).Length;
+            Assert.InRange(size, 65_537, limit.MaxRequestBodySize!.Value);
+        }
+    }
+
+    private async Task<OrderLineInput[]> FullLinesAsync(MenuItem dish)
+    {
+        await using var db = database.CreateContext();
+        var ids = new List<Guid>();
+        for (var groupIndex = 0; groupIndex < 2; groupIndex++)
+        {
+            var group = new MenuOptionGroup
+            {
+                Id = Guid.NewGuid(),
+                RestaurantId = dish.RestaurantId,
+                NameIt = $"Extras {groupIndex}",
+                MaxSelect = 25,
+                Position = groupIndex,
+            };
+            for (var i = 0; i < group.MaxSelect; i++)
+            {
+                var id = Guid.NewGuid();
+                ids.Add(id);
+                group.Options.Add(
+                    new MenuOption
+                    {
+                        Id = id,
+                        RestaurantId = dish.RestaurantId,
+                        NameIt = $"Extra {i}",
+                        Position = i,
+                    }
+                );
+            }
+            db.MenuOptionGroups.Add(group);
+            db.MenuItemOptionGroups.Add(
+                new MenuItemOptionGroup
+                {
+                    MenuItemId = dish.Id,
+                    GroupId = group.Id,
+                    RestaurantId = dish.RestaurantId,
+                }
+            );
+        }
+        await db.SaveChangesAsync();
+        return Enumerable
+            .Repeat(
+                new OrderLineInput(dish.Id, 1, dish.PriceCents, new string('盐', 200), [.. ids]),
+                30
+            )
+            .ToArray();
     }
 
     private static string ListPath(Setup s) => $"/api/public/sessions/{s.Guest.SessionId}/orders";

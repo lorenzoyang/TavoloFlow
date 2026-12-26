@@ -26,6 +26,8 @@ public sealed class FakePushService : HttpMessageHandler
 
     public Func<Uri, HttpStatusCode> Respond { get; set; } = _ => HttpStatusCode.Created;
 
+    public Func<Uri, Task>? During { get; set; }
+
     public CapturedPush[] Requests => [.. requests];
 
     public async Task<CapturedPush[]> WaitForAsync(int count)
@@ -53,6 +55,8 @@ public sealed class FakePushService : HttpMessageHandler
                 await request.Content.ReadAsByteArrayAsync(ct)
             )
         );
+        if (During is not null)
+            await During(request.RequestUri!);
         return new HttpResponseMessage(Respond(request.RequestUri!));
     }
 

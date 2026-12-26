@@ -200,10 +200,14 @@ itself. Missing/repeated deletion returns `RESTAURANT_NOT_FOUND` (404); an activ
 `RESTAURANT_NOT_SUSPENDED` (409), checked before `PAYMENTS_PENDING` (409).
 The UI requires the typed restaurant name in a confirmation dialog that lists the consequences. The
 application logs actor, restaurant ID and name; backup copies remain until normal backup retention
-removes them. A Stripe connection cascades with the restaurant; the controller reads it first and,
-after a successful deletion, removes its webhook from Stripe on a best-effort basis.
+removes them. The deletion reads the Stripe connection under the restaurant lock before it cascades.
+After commit, the controller attempts to remove that connection's webhook from Stripe.
 
 ## Presentation settings
+
+Changes to the theme, holidays, map URL, join-code requirement, menu language and online link each
+update one column and read back the restaurant in the same transaction. The response reflects that
+write even if another administrator changes the same setting immediately afterwards.
 
 Only the platform sets a restaurant theme: TERRACOTTA, LACQUER, INDIGO, INK or TARO. The update changes
 only that field, sends the target value and needs no confirmation. Themes set the brand colors (main
@@ -246,6 +250,9 @@ keeps at least one service on (`ck_restaurant_services`) and a link whenever onl
 | Link uniqueness  | Global (`uq_restaurant_slug`); a taken link returns `SLUG_CONFLICT` (409) on creation or change                                                                                      |
 | Link change      | Single-column update; the old `/r/{slug}` and its printed QR codes stop working at once, table QR codes stay valid. The link is never cleared, so turning online back on restores it |
 | Accepting orders | `ordering_enabled` belongs to dine-in only; the services write leaves it untouched                                                                                                   |
+
+An expired payment window allows the platform to turn online ordering off. If a hold is discovered
+while the service is off, it stays expired for [settlement](online-ordering.md#online-payment).
 
 The restaurant's own online settings (public phone, hours, pause, delivery bands and coupons) are in
 [online ordering](online-ordering.md). Both writes log the actor, use the usual management pending marker and sit behind the
@@ -290,6 +297,10 @@ and Webhook Endpoints, and None on everything else. Write includes read. The det
 | Clean-up         | After the commit, best effort: the previous key deletes its own webhook (it may be another Stripe account), then the new key deletes this restaurant's other webhooks at the same URL; a failed commit deletes the new one    |
 | Disconnect       | Restaurant UPDATE lock, deletes the row and resets `payment_mode` to `OFFLINE_ONLY` in one transaction, then deletes the webhook; a key that no longer decrypts still disconnects and leaves the webhook in Stripe            |
 | Pending payments | Disconnecting returns `PAYMENTS_PENDING` (409) under the lock; replacing needs a key of the same Stripe account ([pending payments](#pending-payments))                                                                       |
+
+In the single API process, requests to connect or replace a key run one at a time per restaurant
+from the account check through webhook cleanup. This keeps a cleanup from deleting a concurrent replacement's webhook.
+The permission checks can run concurrently. No database transaction spans a Stripe call.
 
 Every Stripe call carries the restaurant's key as a per-request Bearer and `Stripe-Version:
 2026-11-18.endive`, through the named `stripe` HttpClient (10-second timeout, no redirects, no

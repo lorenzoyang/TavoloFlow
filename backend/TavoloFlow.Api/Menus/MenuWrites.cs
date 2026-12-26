@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using TavoloFlow.Api.Common;
 using TavoloFlow.Api.Data;
 
 namespace TavoloFlow.Api.Menus;
@@ -21,6 +22,24 @@ internal static class MenuWrites
         var result = await operation();
         await transaction.CommitAsync(ct);
         return result;
+    }
+
+    // With the restaurant locked, the keys are stable. Reject stale or duplicate ids before
+    // changing any positions, then let EF batch the changed rows in one save.
+    public static async Task ReorderAsync<T>(
+        ApplicationDbContext context,
+        Dictionary<Guid, T> entries,
+        Guid[]? ids,
+        Action<T, int> setPosition,
+        Func<ApiException> changed,
+        CancellationToken ct
+    )
+    {
+        if (ids is null || ids.Length != entries.Count || !ids.ToHashSet().SetEquals(entries.Keys))
+            throw changed();
+        for (var i = 0; i < ids.Length; i++)
+            setPosition(entries[ids[i]], i);
+        await context.SaveChangesAsync(ct);
     }
 
     // A dish's option groups in the restaurant-wide group order.

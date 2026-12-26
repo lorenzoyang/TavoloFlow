@@ -13,8 +13,8 @@ namespace TavoloFlow.Api.Payments;
 //   2. A closed session with a refund due (paid less the final bill): the rest of it is refunded, then
 //      refunded_at marks it done.
 // Each round takes the restaurants with work, up to BatchSize rows of each rule per restaurant, so one
-// restaurant's backlog or refused key never holds the others back. A row that fails waits for the next
-// round; a refused key (StripeAccess marks the connection failed) skips the restaurant's other rows.
+// restaurant's backlog or refused key never holds the others back. Failed rows stay due for a later
+// pass; a refused key (StripeAccess marks the connection failed) skips the restaurant's other rows.
 // Every Stripe write carries an idempotency key, and refunds first read what the charge already gave
 // back (dashboard refunds included), so a lost answer or a repeated round never pays twice.
 public sealed class StripeSettlement(
@@ -22,6 +22,7 @@ public sealed class StripeSettlement(
     StripeClient stripe,
     StripeAccess access,
     OnlinePayments payments,
+    SettlementProgress progress,
     TimeProvider clock,
     ILogger<StripeSettlement> logger
 )
@@ -35,7 +36,8 @@ public sealed class StripeSettlement(
             .OnlineRequests.Unsettled(now)
             .Select(r => r.RestaurantId)
             .Union(RefundsDue().Select(s => s.RestaurantId))
-            .ToArrayAsync(ct);
+            .ToHashSetAsync(ct);
+        progress.KeepOnly(restaurants);
         foreach (var restaurantId in restaurants)
         {
             try
@@ -60,31 +62,23 @@ public sealed class StripeSettlement(
     private async Task SettleRestaurantAsync(Guid restaurantId, CancellationToken ct)
     {
         var restaurant = new RestaurantRound(restaurantId, access);
-        var requests = await db
+        var requests = db
             .OnlineRequests.Unsettled(clock.GetUtcNow().UtcDateTime)
             .Where(r => r.RestaurantId == restaurantId)
-            .OrderBy(r => r.ExpiresAt)
-            .ThenBy(r => r.Id)
-            .Select(r => r.Id)
-            .Take(BatchSize)
-            .ToArrayAsync(ct);
-        foreach (var id in requests)
-            if (!await TryAsync(() => SettleRequestAsync(restaurant, id, ct)))
+            .Select(r => new SettlementProgress.Row { At = r.ExpiresAt, Id = r.Id });
+        foreach (var row in await progress.Requests.NextAsync(restaurantId, requests, ct))
+            if (!await TryAsync(() => SettleRequestAsync(restaurant, row.Id, ct)))
                 return;
-        var sessions = await RefundsDue()
+        var sessions = RefundsDue()
             .Where(s => s.RestaurantId == restaurantId)
-            .OrderBy(s => s.ClosedAt)
-            .ThenBy(s => s.Id)
-            .Select(s => s.Id)
-            .Take(BatchSize)
-            .ToArrayAsync(ct);
-        foreach (var id in sessions)
-            if (!await TryAsync(() => RefundSessionAsync(restaurant, id, ct)))
+            .Select(s => new SettlementProgress.Row { At = s.ClosedAt!.Value, Id = s.Id });
+        foreach (var row in await progress.Refunds.NextAsync(restaurantId, sessions, ct))
+            if (!await TryAsync(() => RefundSessionAsync(restaurant, row.Id, ct)))
                 return;
     }
 
     // False once Stripe refused the key: the restaurant's other rows would fail the same way. Other
-    // failures were logged by StripeClient and leave the row to the next round.
+    // failures were logged by StripeClient and leave the row due for a later pass.
     private static async Task<bool> TryAsync(Func<Task> settle)
     {
         try
@@ -136,7 +130,7 @@ public sealed class StripeSettlement(
                 if (checkout.Status == StripeClient.CheckoutOpen)
                     return;
                 // Paid after all, and the notice was lost: record the hold like the webhook would. A
-                // hold under ten minutes old waits for staff again; an older one is released next round.
+                // hold past its deadline or found after shutdown stays expired for settlement.
                 if (
                     checkout.Status == StripeClient.CheckoutComplete
                     && checkout.PaymentIntent?.Status != StripeClient.CanceledStatus
@@ -317,5 +311,61 @@ public sealed class StripeSettlement(
             }
             return connection;
         }
+    }
+}
+
+// The single worker creates a scope per round. Keep the two cursors between rounds so even a
+// full batch of failures cannot hide later payments. A restart safely starts from the oldest.
+public sealed class SettlementProgress
+{
+    internal sealed class Row
+    {
+        public DateTime At { get; init; }
+        public Guid Id { get; init; }
+    }
+
+    internal sealed class Queue
+    {
+        private readonly Dictionary<Guid, Row> after = new();
+
+        internal async Task<Row[]> NextAsync(
+            Guid restaurantId,
+            IQueryable<Row> due,
+            CancellationToken ct
+        )
+        {
+            if (after.Remove(restaurantId, out var last))
+                due = due.Where(r =>
+                    EF.Functions.GreaterThan(
+                        ValueTuple.Create(r.At, r.Id),
+                        ValueTuple.Create(last.At, last.Id)
+                    )
+                );
+
+            var batch = await due.OrderBy(r => r.At)
+                .ThenBy(r => r.Id)
+                .Take(StripeSettlement.BatchSize + 1)
+                .ToArrayAsync(ct);
+            if (batch.Length <= StripeSettlement.BatchSize)
+                return batch;
+            after[restaurantId] = batch[^2];
+            return batch[..^1];
+        }
+
+        internal void KeepOnly(HashSet<Guid> active)
+        {
+            foreach (var id in after.Keys)
+                if (!active.Contains(id))
+                    after.Remove(id);
+        }
+    }
+
+    internal Queue Requests { get; } = new();
+    internal Queue Refunds { get; } = new();
+
+    internal void KeepOnly(HashSet<Guid> active)
+    {
+        Requests.KeepOnly(active);
+        Refunds.KeepOnly(active);
     }
 }

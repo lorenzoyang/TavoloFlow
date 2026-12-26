@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using TavoloFlow.Api.Data;
+using TavoloFlow.Api.Entities;
 
 namespace TavoloFlow.Api.Payments;
 
@@ -53,11 +54,12 @@ public sealed class StripeAccess(
     // Writes that store a Stripe object made with the key ask under the restaurant's SHARE lock, which
     // the platform's connection writes take for UPDATE (StripeConnections).
     public Task<bool> IsCurrentAsync(Connection connection, CancellationToken ct) =>
-        db.StripeAccounts.AnyAsync(
-            a =>
-                a.RestaurantId == connection.RestaurantId
-                && a.RestrictedKeyCiphertext == connection.KeyCiphertext,
-            ct
+        Current(connection).AnyAsync(ct);
+
+    private IQueryable<StripeAccount> Current(Connection connection) =>
+        db.StripeAccounts.Where(a =>
+            a.RestaurantId == connection.RestaurantId
+            && a.RestrictedKeyCiphertext == connection.KeyCiphertext
         );
 
     // Runs one call with the key. A StripeException (already logged by StripeClient) is rethrown for the
@@ -73,18 +75,14 @@ public sealed class StripeAccess(
         catch (StripeException error) when (error.Failure == StripeFailure.KeyRefused)
         {
             var now = clock.GetUtcNow().UtcDateTime;
-            await db
-                .StripeAccounts.Where(a =>
-                    a.RestaurantId == connection.RestaurantId && a.FailedAt == null
-                )
+            await Current(connection)
+                .Where(a => a.FailedAt == null)
                 .ExecuteUpdateAsync(u => u.SetProperty(a => a.FailedAt, now));
             throw;
         }
         if (connection.Failed)
-            await db
-                .StripeAccounts.Where(a =>
-                    a.RestaurantId == connection.RestaurantId && a.FailedAt != null
-                )
+            await Current(connection)
+                .Where(a => a.FailedAt != null)
                 .ExecuteUpdateAsync(u => u.SetProperty(a => a.FailedAt, (DateTime?)null));
         return result;
     }

@@ -277,9 +277,9 @@ rather than "Florence": every restaurant is in Italy; `OnlineDelivery.PlaceNames
 then, for a precise match, `/v1/routing` with
 `waypoints=lat,lng|lat,lng` and `mode=drive`, taking the route's `distance` in metres with Geoapify's
 default free-flow traffic to keep the calculated distance stable. Only a `building` or `amenity` match whose
-`rank.confidence_street_level` is at least 0.9 is priced (`OnlineDelivery.QuotableMatches`,
+`rank.confidence_street_level` is between 0.9 and 1 inclusive is priced (`OnlineDelivery.QuotableMatches`,
 `MinStreetConfidence`): a street without its number can lie kilometres from the house on a long road,
-and a typo can match another street. A malformed answer (a match without coordinates, a route without
+and a typo can match another street. A malformed answer (missing or out-of-range coordinates, a route without
 its distance or with a negative one) is not priced either. When the circle holds no precise match, the
 same search runs once more without the filter, still biased to the restaurant, instead of the route: a
 precise match whose straight-line distance (`OnlineDelivery.StraightMeters`) exceeds the circle is
@@ -430,16 +430,17 @@ Known limit: a page first created more than five minutes after submission falls 
 check. It reads the page back with `payment_intent.latest_charge` expanded and requires this request's
 `client_reference_id` and stored page ID, `status = complete`, a payment intent in `requires_capture`,
 the page total, intent amount and capturable amount all equal to `payment_amount_cents`, and the
-restaurant's currency. It then locks only the request row UPDATE, rechecks an online request neither
+restaurant's currency. It locks the restaurant SHARE and then the request UPDATE, rechecks a request neither
 decided nor authorized, and writes `authorized_at` (the charge's creation time, kept within
 `[submitted_at, now]`), `payment_intent_id`, the page ID and `expires_at` = authorization + 10 minutes
 (a scheduled pickup: `OnlinePickup.DecideBy` from the authorization, so a booking paid at night waits
 for the opening + 10 minutes).
-It does not look at the payment window, pause, hours or the 20-request cap: the hold continues the
-submission. A hold learned more than ten minutes after its authorization is recorded already expired,
-so staff never see it. Only this write enqueues the push, with `paid: true`. A page that does not
-confirm writes nothing and logs one warning naming the failed check. A key Stripe refuses (401, 403)
-sets `stripe_accounts.failed_at` for the platform page; the next successful call clears it.
+A pause, closing time or the 20-request cap does not invalidate an existing submission. If the
+platform turned online ordering off after the payment window expired, the hold keeps that expired
+deadline. Settlement then releases the hold or refunds a capture. Only a hold still waiting for staff
+enqueues a push with `paid: true`. A page that fails the checks writes nothing and logs the failed check.
+A refused key (401, 403) sets `stripe_accounts.failed_at` and the next successful call clears it.
+Both updates apply only while the connection used for the call is still current.
 
 **Payment check.** `POST /api/public/online-orders/{token}/payment-check` (public CSRF, no body, 30 per
 IP per ten minutes, `OnlineRateLimits:PaymentChecksPerIpPerTenMinutes`) returns `{ paymentUrl }`: the
@@ -509,7 +510,10 @@ acceptance whose transaction failed, and after a closure with a refund due. A si
 overlaps itself; repeated wakes merge into one.
 
 A round finds the restaurants with work through two partial indexes and takes at most 50 rows of
-each kind per restaurant, reading and decrypting the connection once. A key Stripe refuses sets
+each kind per restaurant, reading and decrypting the connection once. When more rows remain, the
+next round resumes after the last timestamp and ID processed for that restaurant and kind. At the end
+of the list or on restart, it starts again with the oldest outstanding rows. This lets later payments
+proceed even when an entire batch keeps failing. A key Stripe refuses sets
 `failed_at` (as every call does) and skips that restaurant's other rows until the next round, so one
 restaurant never holds up the others; rows that need Stripe wait while the restaurant has no
 connection. Stripe is always called outside transactions; every write is conditional.
@@ -524,7 +528,7 @@ and an accepted request is left alone. Then:
 | no payment page (it could not be created) | settled, no call                                                                                          |
 | page `expired`                          | settled                                                                                                       |
 | page `open`                             | next round (Stripe lapses it at `expires_at` or a little later)                                             |
-| page `complete`, hold never recorded    | `RecordAsync` records it: within its ten minutes it waits for staff again, otherwise the next round releases it |
+| page `complete`, hold never recorded    | `RecordAsync` records the hold. It waits for staff only if online ordering is enabled and its decision deadline is still ahead |
 | hold `requires_capture`                 | cancelled (`POST /v1/payment_intents/{id}/cancel`, key `cancel:{requestId}`), settled once Stripe answers `canceled` |
 | hold `succeeded` (captured, no order)   | `captured_at` written, the whole payment refunded (`refund:{requestId}:{amount}`), settled                   |
 | hold `canceled`                         | settled                                                                                                       |
@@ -691,9 +695,10 @@ Store, Platform and Guest authentication. `GET /api/public/csrf` and
 Submission requires a valid marker (`ONLINE_BROWSER_REQUIRED`, 400, otherwise), rather than minting
 one during the POST. Clearing cookies can replace a marker; IP protections still apply.
 
-The new anonymous `GET /api/public/r/{slug}/ordering-context` uses same-origin credentials and returns
-`{ pending: { statusToken, number, expiresAt, requestedPickupAt? } | null }` for this browser and restaurant only. No phone
-lookup or other customers' orders are exposed. Ordinary public menu, recovery and status reads still
+The anonymous `GET /api/public/r/{slug}/ordering-context` uses same-origin credentials and reads
+`pending` and `awaitingPayment` for this browser and restaurant from one database snapshot. A hold
+confirmed during the read cannot put the same request in both fields. No phone lookup or other
+customers' orders are exposed. Ordinary public menu, recovery and status reads still
 omit cookies. A restaurant's legacy requests without source metadata retain their original recovery
 links and count toward the restaurant's 20-request cap, but have no inferred browser/IP owner.
 
@@ -806,7 +811,7 @@ restaurant has it and its `valid_until` has not passed in the restaurant's local
 The submission body is `{ clientRequestId, fulfillment, customerName, customerPhone, deliveryAddress?,
 deliveryNotes?, items, coupon?, deliveryQuote?, turnstileToken?, requestedPickupAt?, paymentMethod?,
 language? }` (the last two in [online payment](#online-payment)).
-Unknown fields are rejected. `items` uses the QR order line format and the shared
+The body limit is 128 KiB. Unknown fields are rejected. `items` uses the QR order line format and the shared
 `OrderLines` checks (1–30 lines, 1–20 portions each, 100 in all, 200-character remarks, `optionIds`
 required). The name is trimmed to 1–30 characters and the phone follows `InputRules.NormalizePhone`.
 Pickup can carry a requested pickup instant. Delivery takes a trimmed address of 1–200 characters and
@@ -1202,9 +1207,10 @@ somewhere: staff can call the customer.
 
 Acceptance locks restaurant SHARE, then the request row UPDATE (`RowLocks.OnlineRequestAsync`; global
 order restaurant → online request), and requires the request to be still waiting at the current time,
-otherwise `ONLINE_REQUEST_CHANGED` (409). A suspended restaurant returns `SERVICE_SUSPENDED`, like
-opening a table; pause, hours, sold-out and delivery switches are not checked, and prices stay the
-submitted snapshot. `estimatedMinutes` is 10, 20, 30 or 45 for pickup and 30, 45, 60 or 90 for
+otherwise `ONLINE_REQUEST_CHANGED` (409). A waiting request left over from an older deployment
+with online ordering switched off returns `ONLINE_NOT_OFFERED` (409) before capture. A suspended
+restaurant returns `SERVICE_SUSPENDED`. A pause, the current hours, sold-out items and the delivery
+switch do not affect acceptance. Prices come from the submitted snapshot. `estimatedMinutes` is 10, 20, 30 or 45 for pickup and 30, 45, 60 or 90 for
 delivery. A quoted delivery keeps its stored fee. It and pickup take neither delivery field. For
 manual delivery, the staff member sends the chosen current band's `deliveryTierMaxMeters` and the
 final `deliveryFeeCents` shown in the card. The server recomputes the fee under the same restaurant
@@ -1228,8 +1234,8 @@ band for it) is captured before its order exists, because a refusal after the ca
 refunded, and Stripe keeps its fee on refunds:
 
 1. Without locks, `PlanAsync` checks everything that could still refuse: the request still waiting,
-   the restaurant not suspended, the minutes among the choices, the reservation's preparation start
-   and the delivery fields.
+   online ordering enabled, the restaurant active, the minutes among the choices, the reservation's
+   preparation start and the delivery fields.
 2. Outside any transaction, `OnlinePayments.CaptureAsync` captures the whole hold
    (`POST /v1/payment_intents/{id}/capture`, idempotency key `capture:{requestId}`, since the page
    already uses `checkout:{requestId}` and Stripe's keys are account-wide). It counts only `succeeded`
@@ -1451,9 +1457,11 @@ because notifications pass through the browser vendors' push servers.
 The [subscription reminder worker](restaurant-subscriptions.md#notices-and-follow-up) shares this
 delivery code.
 
-Delivery is best effort: no retry, no outbox, and a restart loses queued items. A push service answering
-404 or 410 means the browser dropped the subscription, so that row is deleted; any other failure is only
-logged with its status code or exception type. The named `push` HttpClient disables its default loggers
+Delivery is best effort. A restart loses queued items and failed deliveries are never retried. When
+a push service returns 404 or 410, the sender deletes the registration only if the restaurant, ID
+and `updated_at` still match the values read before the send.
+Re-registering an endpoint advances `updated_at` even within the same microsecond. Other failures
+are logged with their status code or exception type. The named `push` HttpClient disables its default loggers
 because their URI paths contain endpoint secrets. Endpoints, keys and payloads are never logged.
 
 ## Phone

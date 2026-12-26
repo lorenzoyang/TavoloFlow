@@ -5,6 +5,7 @@ namespace TavoloFlow.Api.Common;
 
 public static class InputRules
 {
+    public const int MaxOptionsPerLine = 50;
     public const int MaxRestaurantNameLength = 150;
 
     // JavaScript's Number.MAX_SAFE_INTEGER: the browser must represent every amount in cents exactly.

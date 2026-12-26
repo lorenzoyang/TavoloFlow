@@ -39,8 +39,7 @@ public sealed class PlatformRestaurantsController(
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
-        var stripeAccount = await stripe.FindAsync(id, ct);
-        await service.DeleteAsync(id, Actor, ct);
+        var stripeAccount = await service.DeleteAsync(id, Actor, ct);
         if (stripeAccount is not null)
             await stripe.RemoveWebhookAsync(stripeAccount);
         return NoContent();

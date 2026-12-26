@@ -44,6 +44,8 @@ public sealed class OnlineDeliveryQuoteTests(PostgreSqlFixture database)
         places["Via Remota, Firenze"] = new("street", 1, "Firenze", 40_000);
         places["Via Lunga"] = new("street", 1, "Prato", 2000);
         places["Via Marni 1"] = new("building", 0.33, "Prato", 4000);
+        places["Via Impossibile 6"] = new("building", 1, "Prato", 6_000_000);
+        places["Via Incerta 8"] = new("building", 1.1, "Prato", 4000);
         places["Via Senza Punto 4"] = new("building", 1, "Prato", null);
         places["Via Rovescia 5"] = new("building", 1, "Prato", -1);
         return host;
@@ -119,6 +121,8 @@ public sealed class OnlineDeliveryQuoteTests(PostgreSqlFixture database)
                 "Via Lunga",
                 "Via Marni 1",
                 "Via Sconosciuta 9",
+                "Via Impossibile 6",
+                "Via Incerta 8",
                 "Via Remota, Firenze",
             }
         )
@@ -126,7 +130,7 @@ public sealed class OnlineDeliveryQuoteTests(PostgreSqlFixture database)
                 new DeliveryQuoteResponse(DeliveryQuoteResponse.Unknown),
                 await QuoteAsync(client, shop, address)
             );
-        Assert.Equal(calls + 8, host.GeoapifyService.Calls.Count);
+        Assert.Equal(calls + 12, host.GeoapifyService.Calls.Count);
         Assert.DoesNotContain(
             host.GeoapifyService.Calls.Skip(calls),
             call => call.AbsolutePath == "/v1/routing"

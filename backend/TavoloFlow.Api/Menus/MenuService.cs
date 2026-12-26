@@ -76,22 +76,17 @@ public sealed class MenuService(ApplicationDbContext context, CatalogDeletionSer
             restaurantId,
             async () =>
             {
-                var current = await context
+                var categories = await context
                     .MenuCategories.Where(x => x.RestaurantId == restaurantId)
-                    .Select(x => x.Id)
-                    .ToArrayAsync(ct);
-                if (
-                    categoryIds is null
-                    || categoryIds.Length != current.Length
-                    || !categoryIds.ToHashSet().SetEquals(current)
-                )
-                    throw MenuErrors.CategoriesChanged();
-                foreach (var (categoryId, position) in categoryIds.Select((x, i) => (x, i)))
-                    await context
-                        .MenuCategories.Where(x =>
-                            x.RestaurantId == restaurantId && x.Id == categoryId
-                        )
-                        .ExecuteUpdateAsync(u => u.SetProperty(x => x.Position, position), ct);
+                    .ToDictionaryAsync(x => x.Id, ct);
+                await MenuWrites.ReorderAsync(
+                    context,
+                    categories,
+                    categoryIds,
+                    (entry, position) => entry.Position = position,
+                    MenuErrors.CategoriesChanged,
+                    ct
+                );
             },
             ct
         );
@@ -178,14 +173,23 @@ public sealed class MenuService(ApplicationDbContext context, CatalogDeletionSer
                 if (id is null)
                     context.MenuItems.Add(item);
                 var groupIds = value.OptionGroupIds!;
-                if (
-                    groupIds.Length > 0
-                    && await context.MenuOptionGroups.CountAsync(
-                        x => x.RestaurantId == restaurantId && groupIds.Contains(x.Id),
-                        ct
-                    ) != groupIds.Length
-                )
-                    throw MenuErrors.NotFound();
+                if (groupIds.Length > 0)
+                {
+                    var minimums = await context
+                        .MenuOptionGroups.Where(x =>
+                            x.RestaurantId == restaurantId && groupIds.Contains(x.Id)
+                        )
+                        .Select(x => x.MinSelect)
+                        .ToArrayAsync(ct);
+                    if (minimums.Length != groupIds.Length)
+                        throw MenuErrors.NotFound();
+                    if (minimums.Sum() > InputRules.MaxOptionsPerLine)
+                        throw ApiException.Validation(
+                            "Check the menu content.",
+                            "optionGroupIds",
+                            $"A dish can require at most {InputRules.MaxOptionsPerLine} choices."
+                        );
+                }
                 await context.SaveChangesAsync(ct);
                 await context
                     .MenuItemOptionGroups.Where(x =>
@@ -232,17 +236,14 @@ public sealed class MenuService(ApplicationDbContext context, CatalogDeletionSer
                         x.RestaurantId == restaurantId && x.CategoryId == categoryId
                     )
                     .ToDictionaryAsync(x => x.Id, ct);
-                if (
-                    itemIds is null
-                    || itemIds.Length != items.Count
-                    || !itemIds.ToHashSet().SetEquals(items.Keys)
-                )
-                    throw MenuErrors.CategoryItemsChanged();
-                // Track just the position changes and let EF batch them in one SaveChanges call.
-                // Category membership is stable while this transaction holds the restaurant UPDATE lock.
-                foreach (var (itemId, position) in itemIds.Select((id, index) => (id, index)))
-                    items[itemId].Position = position;
-                await context.SaveChangesAsync(ct);
+                await MenuWrites.ReorderAsync(
+                    context,
+                    items,
+                    itemIds,
+                    (entry, position) => entry.Position = position,
+                    MenuErrors.CategoryItemsChanged,
+                    ct
+                );
             },
             ct
         );

@@ -10,7 +10,7 @@ namespace TavoloFlow.Api.Controllers;
 public sealed class OrderController(OrderService orders) : ControllerBase
 {
     [HttpPost("api/public/orders")]
-    [RequestSizeLimit(65_536)]
+    [RequestSizeLimit(OrderLines.MaxRequestBytes)]
     public async Task<IActionResult> Create(CreateOrderInput input, CancellationToken ct)
     {
         var result = await orders.CreateAsync(GuestIdentity.Require(User), input, ct);

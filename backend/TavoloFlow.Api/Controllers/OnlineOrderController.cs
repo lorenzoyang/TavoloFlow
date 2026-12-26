@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TavoloFlow.Api.Guests;
 using TavoloFlow.Api.Online;
+using TavoloFlow.Api.Ordering;
 
 namespace TavoloFlow.Api.Controllers;
 
@@ -45,7 +46,7 @@ public sealed class OnlineOrderController(
 
     [HttpPost("api/public/r/{slug}/requests")]
     [OnlineLimit(OnlineLimit.Submission)]
-    [RequestSizeLimit(65_536)]
+    [RequestSizeLimit(OrderLines.MaxRequestBytes)]
     public async Task<IActionResult> Submit(
         string slug,
         OnlineRequestInput input,

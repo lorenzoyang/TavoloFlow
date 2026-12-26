@@ -44,6 +44,7 @@ public sealed class PushSubscriptionService(
         if (others >= MaxDevicesPerRestaurant)
             throw PushErrors.DeviceLimit();
 
+        // A late push failure must distinguish two registrations even in the same PostgreSQL microsecond.
         await db.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO push_subscriptions (id, restaurant_id, user_id, endpoint, p256dh, auth,
@@ -58,7 +59,7 @@ public sealed class PushSubscriptionService(
                 credential_version = EXCLUDED.credential_version,
                 language = EXCLUDED.language,
                 expires_at = EXCLUDED.expires_at,
-                updated_at = EXCLUDED.updated_at
+                updated_at = GREATEST(EXCLUDED.updated_at, push_subscriptions.updated_at + INTERVAL '1 microsecond')
             """,
             ct
         );

@@ -10,7 +10,9 @@ namespace TavoloFlow.Api.Ordering;
 internal static class OrderLines
 {
     private const long MaxCents = InputRules.MaxSafeCents;
-    private const int MaxOptionsPerLine = 50;
+
+    // 30 lines with 50 option UUIDs and a 200-character escaped remark each exceed 64 KiB.
+    public const int MaxRequestBytes = 128 * 1024;
 
     public static OrderLineInput[] Validate(OrderLineInput?[]? items)
     {
@@ -26,13 +28,13 @@ internal static class OrderLines
                 || line.ExpectedUnitPriceCents > MaxCents
                 || line.Remark?.Length > 200
                 || line.OptionIds is null
-                || line.OptionIds.Length > MaxOptionsPerLine
+                || line.OptionIds.Length > InputRules.MaxOptionsPerLine
                 || line.OptionIds.Contains(Guid.Empty)
                 || line.OptionIds.Distinct().Count() < line.OptionIds.Length
             )
                 throw OrderErrors.Invalid(
                     $"items[{index}]",
-                    "Each line needs a valid dish, 1–20 portions, a remark of at most 200 characters, a list of at most 50 distinct options (empty for none) and a confirmed price in positive whole euro cents."
+                    $"Each line needs a valid dish, 1–20 portions, a remark of at most 200 characters, a list of at most {InputRules.MaxOptionsPerLine} distinct options (empty for none) and a confirmed price in positive whole euro cents."
                 );
         }
         if (lines.Sum(x => x.Quantity) > 100)

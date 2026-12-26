@@ -213,7 +213,9 @@ are menu data, so the same restaurant SHARE lock keeps them stable.
 The session lock serializes same-visit submission, cancellation and closure; different visits can
 proceed in parallel. Reads hold session SHARE without subsequently locking the entrance.
 
-Limits: 1–30 lines, 1–20 portions per line, at most 100 portions, 200 characters per line remark.
+Guest, staff and online order submissions accept JSON bodies up to 128 KiB. This accommodates
+30 lines with 50 option IDs and 200 escaped remark characters each. Each line allows 1–20 portions
+and the entire order allows 1–30 lines and at most 100 portions.
 Remarks are trimmed; blank becomes null. Check each line, order and accumulated payable bill against
 `9,007,199,254,740,991` cents and prevent bill-version overflow. First submission and cancellation can
 return `BILL_LIMIT_REACHED`; an existing intent still recovers before first-submission amount checks.

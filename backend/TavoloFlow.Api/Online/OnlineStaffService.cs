@@ -22,9 +22,8 @@ public sealed class OnlineStaffService(
     public static readonly int[] PickupMinutes = OnlinePickup.PreparationChoices;
     public static readonly int[] DeliveryMinutes = [30, 45, 60, 90];
 
-    // The most urgent first: the soonest to expire, because a prepaid request's ten minutes start at its
-    // authorization rather than its submission. The waiting cap and the ten-minute window keep this small,
-    // so it has no paging and no limit: a limit could hide a request until it expires unseen.
+    // The soonest deadline comes first. A later authorization can exceed the submission cap,
+    // so limiting this list to the cap could hide a request until it expires.
     public async Task<OnlinePendingPage> PendingAsync(Guid restaurantId, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
@@ -267,6 +266,8 @@ public sealed class OnlineStaffService(
     {
         if (OnlineRequestState.Phase(request, now) != OnlineRequestPhase.Waiting)
             throw OnlineErrors.RequestChanged();
+        if (!restaurant.OnlineEnabled)
+            throw OnlineErrors.NotOffered();
         // Like opening a table: a suspended restaurant starts no new work.
         if (restaurant.ServiceStatus != RestaurantServiceStatus.Active)
             throw OnlineErrors.Suspended();

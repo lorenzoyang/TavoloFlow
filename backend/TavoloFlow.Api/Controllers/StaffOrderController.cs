@@ -14,7 +14,7 @@ public sealed class StaffOrderController(OrderService orders, CurrentAccount cur
     private Guid RestaurantId => current.RequireUser().RestaurantId;
 
     [HttpPost]
-    [RequestSizeLimit(65_536)]
+    [RequestSizeLimit(OrderLines.MaxRequestBytes)]
     public async Task<IActionResult> Create(
         Guid id,
         CreateStaffOrderInput input,

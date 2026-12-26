@@ -283,6 +283,57 @@ public sealed class MenuOptionTests(PostgreSqlFixture database) : IClassFixture<
     }
 
     [Fact]
+    public async Task Save_RequiredChoicesMustFitOneOrderLine_FromEitherSideOfTheLink()
+    {
+        using var host = new AccountTestHost(database);
+        var seed = await SeedAsync();
+        using var owner = await LoginAsync(host, seed.Owner);
+        var required = Size([seed.Tea.Id]) with
+        {
+            MinSelect = 25,
+            MaxSelect = 25,
+            Options = Enumerable
+                .Range(1, 25)
+                .Select(i => new OptionInput(null, null, $"Extra {i}", null, 0, []))
+                .ToArray(),
+        };
+        var first = await CreateGroupAsync(owner, required);
+        var second = await CreateGroupAsync(owner, required);
+        var third = await CreateGroupAsync(owner, Size([]));
+        var all = Item(seed.Tea, [first.Id, second.Id, third.Id]);
+        var path = $"{Items}/{seed.Tea.Id}";
+        await AssertErrorAsync(
+            await SendAsync(owner, HttpMethod.Put, path, all),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
+        await AssertErrorAsync(
+            await SendAsync(owner, HttpMethod.Post, Groups, Size([seed.Tea.Id])),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
+
+        // Optional choices may exceed the cap. Raising the minimum later must recheck the dish.
+        var optional = Size([seed.Tea.Id]) with
+        {
+            MinSelect = 0,
+        };
+        var extra = await CreateGroupAsync(owner, optional);
+        await AssertErrorAsync(
+            await SendAsync(owner, HttpMethod.Put, $"{Groups}/{extra.Id}", Size([seed.Tea.Id])),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
+        var menu = await ReadMenuAsync(owner);
+        Assert.Equal(4, menu.OptionGroups.Length);
+        Assert.Equal(0, menu.OptionGroups.Single(g => g.Id == extra.Id).MinSelect);
+        Assert.Equal(
+            [first.Id, second.Id, extra.Id],
+            menu.Items.Single(x => x.Id == seed.Tea.Id).OptionGroupIds
+        );
+    }
+
+    [Fact]
     public async Task SaveItem_OptionGroupIds_ReplacesLinksAndRequiresAList()
     {
         using var host = new AccountTestHost(database);

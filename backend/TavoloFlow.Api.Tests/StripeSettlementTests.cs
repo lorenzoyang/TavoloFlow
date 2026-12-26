@@ -21,6 +21,153 @@ namespace TavoloFlow.Api.Tests;
 public sealed class StripeSettlementTests(PostgreSqlFixture database)
     : IClassFixture<PostgreSqlFixture>
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Settle_LostAuthorizationAtShutdown_OnlyAnEnabledShopCanReceiveTheOrder(
+        bool closeFirst
+    )
+    {
+        var gate = new OnlineLockGate("FOR UPDATE", hold: closeFirst);
+        using var host = new AccountTestHost(database, interceptor: gate);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
+        using var customer = host.Browser();
+        var id = Guid.NewGuid();
+        var submitted = await SubmittedAsync(await SubmitAsync(customer, shop, Body(id, shop)));
+        var request = await RequestAsync(database, id);
+        host.StripeService.Complete(request.CheckoutSessionId!, MondayNoon.AddMinutes(34));
+        host.Clock.Advance(OnlinePayments.PaymentWindow);
+
+        using var admin = host.Browser();
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await PlatformAccountTests.LoginAsync(
+                    admin,
+                    await PlatformAccountTests.SeedAsync(database)
+                )
+            ).StatusCode
+        );
+        Task<HttpResponseMessage> CloseOnline() =>
+            PlatformAccountTests.WriteAsync(
+                admin,
+                $"/api/platform/restaurants/{shop.RestaurantId}/services",
+                new { dineIn = true, online = false },
+                HttpMethod.Patch
+            );
+
+        if (closeFirst)
+        {
+            // Hold the platform transaction at its restaurant lock. A recovered hold must
+            // wait for the outcome of that transaction before deciding whether to notify staff.
+            var closing = CloseOnline();
+            await gate.Acquired.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var recovering = host.SettleAsync();
+            try
+            {
+                await WaitForLockWaitAsync();
+                Assert.False(recovering.IsCompleted);
+            }
+            finally
+            {
+                gate.Release.TrySetResult();
+            }
+            Assert.Equal(HttpStatusCode.OK, (await closing).StatusCode);
+            await recovering;
+        }
+        else
+            await host.SettleAsync();
+        var recorded = await RequestAsync(database, id);
+        Assert.NotNull(recorded.AuthorizedAt);
+        using var staff = await LoginAsync(host, shop.Staff);
+        var pending = (
+            await staff.GetFromJsonAsync<OnlinePendingPage>("/api/staff/online/pending")
+        )!;
+        if (!closeFirst)
+        {
+            await AssertErrorAsync(
+                await CloseOnline(),
+                HttpStatusCode.Conflict,
+                "SERVICE_HAS_OPEN_WORK"
+            );
+            Assert.Equal(request.Id, Assert.Single(pending.Items).Id);
+            Assert.Empty(host.StripeService.Cancels);
+            return;
+        }
+
+        Assert.Empty(pending.Items);
+        Assert.Equal(request.ExpiresAt, recorded.ExpiresAt);
+        await AssertErrorAsync(
+            await PaymentTestData.AcceptAsync(staff, request.Id),
+            HttpStatusCode.Conflict,
+            "ONLINE_REQUEST_CHANGED"
+        );
+        await host.SettleAsync();
+        await host.SettleAsync();
+        Assert.Empty(host.StripeService.Captures);
+        Assert.Equal([recorded.PaymentIntentId!], host.StripeService.Cancels);
+        Assert.True((await StatusAsync(customer, submitted.StatusToken)).Payment!.Released);
+    }
+
+    [Fact]
+    public async Task Settle_FullBatchesOfFailures_StillReachesLaterHoldsAndRefunds()
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        var connection = await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
+        using var owner = await LoginAsync(host, shop.Owner);
+        using var rejected = await PaidAsync(database, host, shop);
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await RejectAsync(owner, rejected.Request.Id)).StatusCode
+        );
+        var (paid, sessionId) = await AcceptedAsync(database, host, shop, owner);
+        using var collected = paid;
+        await CollectWithOneDishCancelledAsync(owner, sessionId);
+
+        // Stripe cannot find these older intents. They remain due across multiple rounds.
+        await using var db = database.CreateContext();
+        var earlier = MondayNoon.AddDays(-1).UtcDateTime;
+        for (var i = 1; i <= 2 * StripeSettlement.BatchSize; i++)
+        {
+            var request = Request(shop.RestaurantId, earlier, i);
+            request.PaymentMethod = OnlinePaymentMethod.Online;
+            request.PaymentAmountCents = Held;
+            request.PaymentLanguage = "it";
+            request.CheckoutSessionId = $"cs_missing_{i}";
+            request.PaymentIntentId = $"pi_missing_{i}";
+            request.AuthorizedAt = earlier;
+            if (i > StripeSettlement.BatchSize)
+            {
+                var session = Accept(request, earlier, false);
+                session.OnlinePaidCents = session.RefundDueCents = Held;
+                session.Status = DiningSessionStatus.Closed;
+                session.ClosedAt = earlier;
+                session.CloseReason = SessionCloseReason.Voided;
+                session.ClosedTotalCents = 0;
+                request.CapturedAt = earlier;
+            }
+            db.OnlineRequests.Add(request);
+        }
+        await db.SaveChangesAsync();
+        await host.SettleAsync();
+        Assert.Empty(host.StripeService.Cancels);
+        Assert.Empty(host.StripeService.Refunds);
+        await host.SettleAsync();
+        Assert.Equal([rejected.Request.PaymentIntentId!], host.StripeService.Cancels);
+        Assert.Equal([(paid.Request.PaymentIntentId!, 1200L)], host.StripeService.Refunds);
+        await host.SettleAsync();
+        Assert.Equal(
+            4 * StripeSettlement.BatchSize,
+            Calls(host, connection).Count(c => c.Path.Contains("pi_missing_"))
+        );
+        // Other tests share this database and run their own settlement rounds.
+        await db.Restaurants.Where(r => r.Id == shop.RestaurantId).ExecuteDeleteAsync();
+    }
+
     // Two ramen at 12 €.
     private const long Held = 2400;
 

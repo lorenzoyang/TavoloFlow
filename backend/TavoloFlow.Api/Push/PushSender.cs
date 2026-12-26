@@ -66,20 +66,29 @@ public sealed class PushSender(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         await PushTargets.RemoveLapsedAsync(db, item.RestaurantId, now, ct);
-        var devices = await db
+        var registrations = await db
             .PushSubscriptions.AsNoTracking()
             .Where(s => s.RestaurantId == item.RestaurantId)
-            .Select(s => new PushDevice(s.Id, s.Endpoint, s.P256dh, s.Auth, s.Language))
+            .Select(s => new
+            {
+                Device = new PushDevice(s.Id, s.Endpoint, s.P256dh, s.Auth, s.Language),
+                s.UpdatedAt,
+            })
             .ToArrayAsync(ct);
         var gone = await delivery.SendAsync(
-            devices,
+            registrations.Select(r => r.Device).ToArray(),
             d => new PushPayload(item.Number, d.Language, item.Paid, item.PickupAt),
             ttl,
             ct
         );
-        if (gone.Length > 0)
-        {
-            await db.PushSubscriptions.Where(s => gone.Contains(s.Id)).ExecuteDeleteAsync(ct);
-        }
+        // An endpoint keeps its id when re-registered, even if it moves to another restaurant.
+        foreach (var registration in registrations.Where(r => gone.Contains(r.Device.Id)))
+            await db
+                .PushSubscriptions.Where(s =>
+                    s.RestaurantId == item.RestaurantId
+                    && s.Id == registration.Device.Id
+                    && s.UpdatedAt == registration.UpdatedAt
+                )
+                .ExecuteDeleteAsync(ct);
     }
 }

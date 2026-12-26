@@ -73,6 +73,35 @@ public sealed class StripeClientTests
         );
     }
 
+    [Theory]
+    [InlineData(0, 123)]
+    [InlineData(256, 123)]
+    [InlineData(12, long.MaxValue)]
+    [InlineData(12, long.MinValue)]
+    public async Task GetCheckout_InvalidIntent_ReportsAnInvalidStripeReply(
+        int length,
+        long created
+    )
+    {
+        using var reply = new Reply(
+            new
+            {
+                id = "cs_test",
+                status = "complete",
+                payment_intent = new
+                {
+                    id = new string('a', length),
+                    status = "requires_capture",
+                    latest_charge = new { created },
+                },
+            }
+        );
+        var error = await Assert.ThrowsAsync<StripeException>(() =>
+            reply.Client().GetCheckoutAsync("test", "cs_test", Guid.NewGuid(), default)
+        );
+        Assert.Equal(StripeFailure.Unavailable, error.Failure);
+    }
+
     private sealed class Reply(object body) : HttpMessageHandler, IHttpClientFactory
     {
         public StripeClient Client() => new(this, NullLogger<StripeClient>.Instance);

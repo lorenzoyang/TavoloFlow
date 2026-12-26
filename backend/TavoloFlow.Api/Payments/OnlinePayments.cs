@@ -183,6 +183,11 @@ public sealed class OnlinePayments(
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // The platform can turn online ordering off once the payment window expires.
+        // Order that decision against reopening the request for staff.
+        var restaurant = await RowLocks.RestaurantAsync(db, restaurantId, RowLock.Share, ct);
+        if (restaurant is null)
+            return;
         var request = await RowLocks.OnlineRequestAsync(
             db,
             restaurantId,
@@ -199,10 +204,6 @@ public sealed class OnlinePayments(
             || request.PaymentSettledAt is not null
         )
             return;
-        var restaurant = await db
-            .Restaurants.Where(r => r.Id == restaurantId)
-            .Select(r => new { r.CurrencyCode, r.TimeZone })
-            .SingleAsync(ct);
         if (Mismatch(request, checkout, restaurant.CurrencyCode.ToLowerInvariant()) is { } problem)
         {
             logger.LogWarning(
@@ -219,9 +220,11 @@ public sealed class OnlinePayments(
             authorizedAt = request.SubmittedAt;
         if (authorizedAt > now)
             authorizedAt = now;
-        // A reservation paid outside the hours waits for the opening, like an offline one.
-        var expiresAt = request.RequestedPickupAt is null
-            ? authorizedAt + OnlineRequestService.WaitingTime
+        // Shutdown preserves the expired payment deadline. Otherwise a reservation paid
+        // outside the hours waits for opening, like an offline one.
+        var expiresAt =
+            !restaurant.OnlineEnabled ? request.ExpiresAt
+            : request.RequestedPickupAt is null ? authorizedAt + OnlineRequestService.WaitingTime
             : OnlinePickup.DecideBy(
                 await OnlineAvailability.HoursAsync(db, restaurantId, ct),
                 TimeZoneInfo.FindSystemTimeZoneById(restaurant.TimeZone),
@@ -238,7 +241,9 @@ public sealed class OnlinePayments(
                 ct
             );
         await transaction.CommitAsync(ct);
-        // Only the write that records the hold announces it; PushSender skips it once expired.
+        // Holds recorded after shutdown or after the decision deadline only need settlement.
+        if (expiresAt <= now)
+            return;
         push.Enqueue(
             new(
                 restaurantId,

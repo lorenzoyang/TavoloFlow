@@ -185,7 +185,10 @@ level or extras. They are generic, never drink-specific. A group has three names
 `maxSelect`, which are its whole rule (`1/1` a required single choice, `0/3` up to three optional
 extras), and 1–30 options. Each option has three names, `priceDeltaCents` (`0..9007199254740991`,
 added to the dish price per portion), its own `allergenCodes` and `isAvailable`. A restaurant has at
-most 50 groups and a dish at most 10. Required groups are never preselected for the guest.
+most 50 groups and a dish at most 10. Saving a dish or a shared group checks that the sum of
+`minSelect` across each affected dish's groups fits the 50 choices allowed on one order line.
+Exceeding this limit returns `VALIDATION_FAILED` and rolls back the save. Optional choices may
+exceed 50 in total. Required groups are never preselected for the guest.
 
 ```json
 {

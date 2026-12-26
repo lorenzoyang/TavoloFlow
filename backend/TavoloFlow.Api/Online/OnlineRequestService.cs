@@ -1,3 +1,4 @@
+using System.Data;
 using System.Linq.Expressions;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.WebUtilities;
@@ -41,13 +42,9 @@ public sealed class OnlineRequestService(
         CancellationToken ct
     )
     {
-        var form = Validate(slug, input);
-        var restaurantId =
-            await db
-                .Restaurants.Where(r => r.Slug == slug)
-                .Select(r => (Guid?)r.Id)
-                .SingleOrDefaultAsync(ct)
-            ?? throw OnlineErrors.LinkNotFound();
+        ValidateSlug(slug);
+        var form = Validate(input);
+        var restaurantId = await RestaurantIdAsync(slug, ct);
         // Fast recovery needs no external verification. A missing result is not proof of absence:
         // another request may still be in flight, so the transaction repeats this check below.
         var stored = await StoredAsync(
@@ -104,36 +101,7 @@ public sealed class OnlineRequestService(
         await VerifyCouponAsync(restaurantId, form.Coupon, businessDate, ct);
         var lines = await OrderLines.SnapshotAsync(db, restaurantId, form.Lines, ct);
         var itemsTotal = OrderLines.Total(lines);
-        var discountedItems = OnlineDelivery.DiscountedItemsCents(
-            itemsTotal,
-            form.Coupon?.PercentOff
-        );
-        if (
-            form.Fulfillment == OnlineFulfillment.Delivery
-            && OnlineDelivery.MinOrderCents(tiers, quoted?.Tier) is { } minimum
-            && discountedItems < minimum
-        )
-            throw OnlineErrors.DeliveryMinOrder();
-        long? deliveryFee = null;
-        if (quoted is not null)
-        {
-            deliveryFee = OnlineDelivery.FeeForTier(quoted.Tier, discountedItems);
-            if (deliveryFee != quoted.ConfirmedFeeCents)
-                throw OnlineErrors.DeliveryFeeChanged();
-            if (!OnlineDelivery.FeeFits(itemsTotal, deliveryFee.Value))
-                throw OnlineErrors.DeliveryTotalTooLarge();
-        }
-        // After every amount is known: a delivery without a quoted fee cannot be paid online.
-        if (
-            !OnlinePaymentOptions.Allows(
-                restaurant.PaymentMode,
-                restaurant.PrepayScheduledPickup,
-                form.PaymentMethod,
-                form.RequestedPickupAt is not null,
-                form.Fulfillment == OnlineFulfillment.Delivery && deliveryFee is null
-            )
-        )
-            throw OnlineErrors.PaymentMethodNotAllowed();
+        var (discountedItems, deliveryFee) = Price(restaurant, form, itemsTotal, tiers, quoted);
         var online = form.PaymentMethod == OnlinePaymentMethod.Online;
         var submittedAt = now.UtcDateTime;
         var request = new OnlineRequest
@@ -188,6 +156,47 @@ public sealed class OnlineRequestService(
             return new(Response(saved!, now.UtcDateTime), true);
         }
         return new(await RespondAsync(restaurantId, saved!, ct), true);
+    }
+
+    private static (long DiscountedItems, long? DeliveryFee) Price(
+        Restaurant restaurant,
+        Form form,
+        long itemsTotal,
+        DeliveryTierResponse[] tiers,
+        ResolvedQuote? quoted
+    )
+    {
+        var discountedItems = OnlineDelivery.DiscountedItemsCents(
+            itemsTotal,
+            form.Coupon?.PercentOff
+        );
+        if (
+            form.Fulfillment == OnlineFulfillment.Delivery
+            && OnlineDelivery.MinOrderCents(tiers, quoted?.Tier) is { } minimum
+            && discountedItems < minimum
+        )
+            throw OnlineErrors.DeliveryMinOrder();
+        long? deliveryFee = null;
+        if (quoted is not null)
+        {
+            deliveryFee = OnlineDelivery.FeeForTier(quoted.Tier, discountedItems);
+            if (deliveryFee != quoted.ConfirmedFeeCents)
+                throw OnlineErrors.DeliveryFeeChanged();
+            if (!OnlineDelivery.FeeFits(itemsTotal, deliveryFee.Value))
+                throw OnlineErrors.DeliveryTotalTooLarge();
+        }
+        // After every amount is known: a delivery without a quoted fee cannot be paid online.
+        if (
+            !OnlinePaymentOptions.Allows(
+                restaurant.PaymentMode,
+                restaurant.PrepayScheduledPickup,
+                form.PaymentMethod,
+                form.RequestedPickupAt is not null,
+                form.Fulfillment == OnlineFulfillment.Delivery && deliveryFee is null
+            )
+        )
+            throw OnlineErrors.PaymentMethodNotAllowed();
+        return (discountedItems, deliveryFee);
     }
 
     // A stored request as its submission answers, with Stripe's payment page while it awaits payment.
@@ -267,7 +276,7 @@ public sealed class OnlineRequestService(
         CancellationToken ct
     )
     {
-        // The existing waiting index bounds these reads to at most twenty current requests.
+        // A hold authorized later can put the count over the submission cap.
         // Both checks share the cross-day submission lock with the eventual insert.
         var existing = await PendingAsync(restaurantId, browserKey, now, ct);
         if (existing is not null)
@@ -409,14 +418,13 @@ public sealed class OnlineRequestService(
         CancellationToken ct
     )
     {
-        if (!InputRules.IsSlug(slug))
-            throw OnlineErrors.LinkNotFound();
-        var restaurantId =
-            await db
-                .Restaurants.Where(r => r.Slug == slug)
-                .Select(r => (Guid?)r.Id)
-                .SingleOrDefaultAsync(ct)
-            ?? throw OnlineErrors.LinkNotFound();
+        ValidateSlug(slug);
+        // Authorization moves a request between the two lists. Both reads need one snapshot.
+        await using var transaction = await db.Database.BeginTransactionAsync(
+            IsolationLevel.RepeatableRead,
+            ct
+        );
+        var restaurantId = await RestaurantIdAsync(slug, ct);
         var browserKey = OnlineSubmissionSource.Key(restaurantId, browserId);
         var now = clock.GetUtcNow().UtcDateTime;
         // Every submission unlinks this browser's older unpaid requests (ForgetUnpaidAsync), so a linked
@@ -429,10 +437,9 @@ public sealed class OnlineRequestService(
             .ThenByDescending(r => r.Id)
             .Select(StoredFields)
             .FirstOrDefaultAsync(ct);
-        return new(
-            await PendingAsync(restaurantId, browserKey, now, ct),
-            awaiting is null ? null : Response(awaiting, now)
-        );
+        var pending = await PendingAsync(restaurantId, browserKey, now, ct);
+        await transaction.CommitAsync(ct);
+        return new(pending, awaiting is null ? null : Response(awaiting, now));
     }
 
     // Only requests waiting for staff occupy the browser's slot; one awaiting payment does not.
@@ -462,14 +469,8 @@ public sealed class OnlineRequestService(
         CancellationToken ct
     )
     {
-        if (!InputRules.IsSlug(slug))
-            throw OnlineErrors.LinkNotFound();
-        var restaurantId =
-            await db
-                .Restaurants.Where(r => r.Slug == slug)
-                .Select(r => (Guid?)r.Id)
-                .SingleOrDefaultAsync(ct)
-            ?? throw OnlineErrors.LinkNotFound();
+        ValidateSlug(slug);
+        var restaurantId = await RestaurantIdAsync(slug, ct);
         // A GET: it reports the payment status but never calls Stripe for the payment page.
         var stored =
             await StoredAsync(restaurantId, r => r.ClientRequestId == clientRequestId, ct)
@@ -499,10 +500,21 @@ public sealed class OnlineRequestService(
             .Select(StoredFields)
             .SingleOrDefaultAsync(ct);
 
-    private static Form Validate(string slug, OnlineRequestInput input)
+    private static void ValidateSlug(string slug)
     {
         if (!InputRules.IsSlug(slug))
             throw OnlineErrors.LinkNotFound();
+    }
+
+    private async Task<Guid> RestaurantIdAsync(string slug, CancellationToken ct) =>
+        await db
+            .Restaurants.Where(r => r.Slug == slug)
+            .Select(r => (Guid?)r.Id)
+            .SingleOrDefaultAsync(ct)
+        ?? throw OnlineErrors.LinkNotFound();
+
+    private static Form Validate(OnlineRequestInput input)
+    {
         if (input.ClientRequestId is not { } clientRequestId || clientRequestId == Guid.Empty)
             throw ApiException.Validation(
                 "Provide a valid request ID.",

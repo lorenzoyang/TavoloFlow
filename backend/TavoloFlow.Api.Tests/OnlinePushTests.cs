@@ -339,6 +339,45 @@ public sealed class OnlinePushTests(PostgreSqlFixture database) : IClassFixture<
         Assert.Empty(host.PushService.Requests);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Send_LateGoneReply_KeepsTheNewRegistration(bool move)
+    {
+        using var host = new AccountTestHost(database, push: true);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        var destination = move ? await SeedShopAsync(database) : shop;
+        using var device = new TestDevice();
+        await RegisterAsync(host, shop.Staff, device);
+        host.PushService.During = async endpoint =>
+        {
+            if (endpoint.ToString() == device.Endpoint)
+                await RegisterAsync(host, destination.Owner, device, "it");
+        };
+        host.PushService.Respond = _ => HttpStatusCode.Gone;
+        using var customer = host.Browser();
+        Assert.Equal(
+            HttpStatusCode.Created,
+            (await SubmitAsync(customer, shop, Guid.NewGuid())).StatusCode
+        );
+        await host.PushService.WaitForAsync(1);
+
+        // A send to a third shop starts only after the first batch has finished cleanup.
+        var sentinelShop = await SeedShopAsync(database);
+        using var sentinel = new TestDevice();
+        await RegisterAsync(host, sentinelShop.Staff, sentinel);
+        using var next = host.Browser();
+        Assert.Equal(
+            HttpStatusCode.Created,
+            (await SubmitAsync(next, sentinelShop, Guid.NewGuid())).StatusCode
+        );
+        await host.PushService.WaitForAsync(2);
+        await using var check = database.CreateContext();
+        var kept = await check.PushSubscriptions.SingleAsync(s => s.Endpoint == device.Endpoint);
+        Assert.Equal(destination.Owner.Id, kept.UserId);
+    }
+
     [Fact]
     public async Task Send_GoneEndpoint_DeletesOnlyThatDevice()
     {

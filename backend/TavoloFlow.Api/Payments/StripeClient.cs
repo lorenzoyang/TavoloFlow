@@ -303,11 +303,21 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
             && Text(value, "status") is { } intentStatus
         )
         {
-            DateTime? authorizedAt =
+            if (intentId.Length is 0 or > MaxIdLength)
+                throw Fail(reply, "checkout read", restaurantId);
+            DateTime? authorizedAt = null;
+            if (
                 value.TryGetProperty("latest_charge", out var charge)
                 && Number(charge, "created") is { } created
-                    ? DateTimeOffset.FromUnixTimeSeconds(created).UtcDateTime
-                    : null;
+            )
+            {
+                if (
+                    created < DateTimeOffset.MinValue.ToUnixTimeSeconds()
+                    || created > DateTimeOffset.MaxValue.ToUnixTimeSeconds()
+                )
+                    throw Fail(reply, "checkout read", restaurantId);
+                authorizedAt = DateTimeOffset.FromUnixTimeSeconds(created).UtcDateTime;
+            }
             intent = new(
                 intentId,
                 intentStatus,
