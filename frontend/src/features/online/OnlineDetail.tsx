@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
 import { LoadingState } from "@/components/loading-state";
@@ -76,6 +76,7 @@ export function OnlineDetail({
   const detail = useBill(account, id);
   const fees = useDeliveryFee(account);
   const actionsId = useId();
+  const actionArea = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [edit, setEdit] = useState<FeeEdit | null>(null);
@@ -85,6 +86,19 @@ export function OnlineDetail({
   const bill = detail.head?.summary;
   const order = detail.orders[0];
   const online = bill?.online;
+
+  // Reveal only the clipped part on expansion. Polling must not move the reader's view.
+  useEffect(() => {
+    const area = actionArea.current;
+    if (!expanded || !area) return;
+    const pane = area.closest('[data-slot="detail-scroll"]');
+    if (!pane) return;
+    const overflow = area.getBoundingClientRect().bottom - pane.getBoundingClientRect().bottom;
+    if (overflow <= 0) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    pane.scrollBy({ top: Math.ceil(overflow), behavior: reduced ? "instant" : "smooth" });
+  }, [expanded]);
+
   const refresh = (
     <RefreshButton
       label={b.refresh}
@@ -176,7 +190,7 @@ export function OnlineDetail({
       {fees.notice && <Notice tone={fees.notice.tone}>{fees.notice.text}</Notice>}
       {stale && <Notice tone="warning">{b.stalled}</Notice>}
       {hasActions && (
-        <div className="mb-4 border-y py-1">
+        <div ref={actionArea} className="mb-4 border-y py-1">
           <Button
             variant="ghost"
             className="w-full justify-between px-2 text-base aria-expanded:bg-transparent aria-expanded:text-foreground"

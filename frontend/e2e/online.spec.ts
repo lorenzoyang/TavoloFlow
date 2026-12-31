@@ -292,7 +292,7 @@ for (const [language, actions, cancelDish, choose, close] of [
   ["en", "Order actions", "Cancel dish", "Choose the dish to cancel", "Close"],
 ]) {
   test(
-    "order actions expand below the trigger and long choices scroll in " + language,
+    "long orders reveal all actions on expansion and scroll choices separately in " + language,
     async ({ page }) => {
       const shop = await setup(page, { accepted: true, lineCount: 20 });
       shop.request.items[1].remark = "5nigiri,8uramaki,6hosomaki".repeat(6);
@@ -317,14 +317,16 @@ for (const [language, actions, cancelDish, choose, close] of [
         await expect(group).toBeHidden();
         await page.evaluate(() => document.fonts.ready);
         await trigger.scrollIntoViewIfNeeded();
-        const before = await trigger.boundingBox();
+        const pageTop = await page.evaluate(() => window.scrollY);
         await trigger.tap();
         await expect(trigger).toHaveAttribute("aria-expanded", "true");
-        await expect(group).toBeVisible();
-        expect(before!.height).toBeGreaterThanOrEqual(44);
-        // The shared button moves down one pixel while pressed.
-        expect(Math.abs((await trigger.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1);
-        expect((await group.boundingBox())!.y).toBeGreaterThanOrEqual(before!.y + before!.height);
+        // Check before clicking a dish action, since Playwright scrolls click targets into view.
+        await expect(group).toBeInViewport({ ratio: 1 });
+        await expect(trigger).toBeInViewport({ ratio: 1 });
+        expect(await page.evaluate(() => window.scrollY)).toBe(pageTop);
+        const heading = await trigger.boundingBox();
+        expect(heading!.height).toBeGreaterThanOrEqual(44);
+        expect((await group.boundingBox())!.y).toBeGreaterThan(heading!.y);
         await group.getByRole("button", { name: cancelDish }).click();
         await expect(dialog).toHaveAccessibleName(choose + " · #7");
         await expect(page.locator('[data-slot="alert-dialog-overlay"]')).toBeVisible();
@@ -349,6 +351,34 @@ for (const [language, actions, cancelDish, choose, close] of [
   );
 }
 
+test("reduced motion reveals actions immediately and refreshing leaves the reader in place", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.install();
+  const shop = await setup(page, { accepted: true, owner: true, lineCount: 12 });
+  shop.request.requestedPickupAt = null;
+  await page.goto(acceptedOrder);
+  const pane = page.locator('[data-slot="detail-scroll"]');
+  const trigger = page.getByRole("button", { name: "Order actions" });
+  const group = page.getByRole("group", { name: "Order actions" });
+  await trigger.scrollIntoViewIfNeeded();
+  await trigger.press("Enter");
+  await expect(trigger).toBeFocused();
+  const bottom = await pane.evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(await group.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+    bottom,
+  );
+
+  // Read the dishes again while the actions stay open. A colleague cancels one.
+  await pane.evaluate((el) => (el.scrollTop = 0));
+  shop.cancelled.add(id(7));
+  await page.clock.fastForward(31000);
+  await expect(pane.getByText("€ 132.00", { exact: true })).toBeVisible();
+  expect(await pane.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+});
+
 test("an owner's immediate pickup keeps no-show separate from dish cancellation", async ({
   page,
 }) => {
@@ -356,9 +386,14 @@ test("an owner's immediate pickup keeps no-show separate from dish cancellation"
   shop.request.requestedPickupAt = null;
   await page.goto(acceptedOrder);
   const trigger = page.getByRole("button", { name: "Order actions" });
+  await expect(trigger).toBeInViewport({ ratio: 1 });
+  const before = await trigger.boundingBox();
   await trigger.tap();
   const group = page.getByRole("group", { name: "Order actions" });
   await expect(group.getByRole("button")).toHaveText(["Cancel dish", "Customer didn’t come"]);
+  await expect(group).toBeInViewport({ ratio: 1 });
+  // This short order has room for both buttons without moving the trigger.
+  expect(Math.abs((await trigger.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1);
   await group.getByRole("button", { name: "Customer didn’t come" }).tap();
   await expect(page.getByRole("alertdialog").getByRole("checkbox")).not.toBeChecked();
   await page.keyboard.press("Escape");

@@ -1374,8 +1374,10 @@ whole-order handover and PAID checkout return `ONLINE_ORDER_AUTO_CLOSURE` (409).
 
 Until [automatic closure](billing-history.md#closure-conditions-and-transaction), **Order actions**
 appears below the total when at least one action is available. It starts collapsed for each order
-and expands in place. Staff can cancel a dish or an eligible reservation. Only the OWNER can
-correct a delivery fee or record a no-show or failed delivery.
+and expands below the heading. If the actions extend below the visible detail, the detail scrolls
+just enough to reveal them, instantly with reduced motion. Refreshes never repeat this scroll.
+Staff can cancel a dish or an eligible reservation. Only the OWNER can correct a delivery fee or
+record a no-show or failed delivery.
 
 **Cancel dish** opens a single dialog. Staff pick a NEW line by its name, quantity, options, remarks
 and amount. A single eligible line goes straight to confirmation. Before cancelling the entire line,
