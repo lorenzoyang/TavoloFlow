@@ -228,10 +228,158 @@ public sealed class OnlinePaymentCaptureTests(PostgreSqlFixture database)
         Assert.Null((await RequestAsync(database, paid.Request.ClientRequestId)).AcceptedAt);
         Assert.Single(host.StripeService.Captures);
 
-        // The retry sends the same idempotency key, so Stripe repeats its first answer.
+        // The retry sees the current charge without sending another capture.
         Assert.Equal(HttpStatusCode.OK, (await AcceptAsync(staff, paid.Request.Id)).StatusCode);
         Assert.Single(host.StripeService.Captures);
         Assert.NotNull((await RequestAsync(database, paid.Request.ClientRequestId)).CapturedAt);
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(2400)]
+    public async Task Accept_RefundAfterLostResponse_RejectsStaleCapture(long refund)
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
+        using var paid = await PaidAsync(database, host, shop);
+        using var staff = await LoginAsync(host, shop.Staff);
+        host.StripeService.LoseResponse = c =>
+            c.Path.EndsWith(CapturePath, StringComparison.Ordinal);
+        await AssertErrorAsync(
+            await AcceptAsync(staff, paid.Request.Id),
+            HttpStatusCode.ServiceUnavailable,
+            "ONLINE_PAYMENT_CAPTURE_FAILED"
+        );
+        host.StripeService.LoseResponse = null;
+        host.StripeService.RefundByHand(paid.Request.PaymentIntentId!, refund);
+        await AssertErrorAsync(
+            await AcceptAsync(staff, paid.Request.Id),
+            HttpStatusCode.ServiceUnavailable,
+            "ONLINE_PAYMENT_CAPTURE_FAILED"
+        );
+        Assert.Single(host.StripeService.Captures);
+        Assert.Null((await RequestAsync(database, paid.Request.ClientRequestId)).SessionId);
+    }
+
+    [Fact]
+    public async Task Accept_ReservationAfterIdempotencyKeyPruned_UsesOriginalPayment()
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        var connection = await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
+        // Closed until Wednesday 11:00. Staff can accept before opening.
+        await using var db = database.CreateContext();
+        await db
+            .OnlineHours.Where(h => h.RestaurantId == shop.RestaurantId && h.Weekday <= 2)
+            .ExecuteDeleteAsync();
+        await db
+            .Restaurants.Where(r => r.Id == shop.RestaurantId)
+            .ExecuteUpdateAsync(u =>
+                u.SetProperty(r => r.PickupMinNoticeMinutes, 30)
+                    .SetProperty(r => r.PickupMaxDaysAhead, 3)
+            );
+        using var paid = await PaidAsync(
+            database,
+            host,
+            shop,
+            id => Body(id, shop, requestedPickupAt: MondayNoon.UtcDateTime.AddDays(2))
+        );
+        using var staff = await LoginAsync(host, shop.Staff);
+        host.StripeService.LoseResponse = c =>
+            c.Path.EndsWith(CapturePath, StringComparison.Ordinal);
+        await AssertErrorAsync(
+            await AcceptAsync(staff, paid.Request.Id),
+            HttpStatusCode.ServiceUnavailable,
+            "ONLINE_PAYMENT_CAPTURE_FAILED"
+        );
+        host.StripeService.LoseResponse = null;
+        host.Clock.Advance(TimeSpan.FromHours(26));
+        host.StripeService.AccountOf(connection.Key).Idempotency.Clear();
+
+        Assert.Equal(HttpStatusCode.OK, (await AcceptAsync(staff, paid.Request.Id)).StatusCode);
+        Assert.Single(host.StripeService.Captures);
+        Assert.Single(
+            host.StripeService.Calls,
+            c => c.Path.EndsWith(CapturePath, StringComparison.Ordinal)
+        );
+        Assert.Equal(
+            2400,
+            (
+                await db.DiningSessions.SingleAsync(s => s.RestaurantId == shop.RestaurantId)
+            ).OnlinePaidCents
+        );
+    }
+
+    [Fact]
+    public async Task Accept_ManualCapture_RequiresFullUnrefundedPaymentInTheRightCurrency()
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
+        using var paid = await PaidAsync(database, host, shop);
+        using var staff = await LoginAsync(host, shop.Staff);
+        var intent = host.StripeService.IntentOf(paid.Request.PaymentIntentId!);
+        async Task Refused() =>
+            await AssertErrorAsync(
+                await AcceptAsync(staff, paid.Request.Id),
+                HttpStatusCode.ServiceUnavailable,
+                "ONLINE_PAYMENT_CAPTURE_FAILED"
+            );
+
+        intent.CapturableCents = 100;
+        await Refused();
+        intent.CapturableCents = 0;
+        intent.IntentStatus = "succeeded";
+        intent.ReceivedCents = 100;
+        await Refused();
+        intent.ReceivedCents = intent.AmountCents;
+        intent.OmitExpandedCharge = true;
+        await Refused();
+        intent.OmitExpandedCharge = false;
+        intent.Form["line_items[0][price_data][currency]"] = "usd";
+        await Refused();
+        intent.Form["line_items[0][price_data][currency]"] = "eur";
+        Assert.Null((await RequestAsync(database, paid.Request.ClientRequestId)).SessionId);
+        Assert.Equal(HttpStatusCode.OK, (await AcceptAsync(staff, paid.Request.Id)).StatusCode);
+        Assert.DoesNotContain(
+            host.StripeService.Calls,
+            c => c.Path.EndsWith(CapturePath, StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public async Task Accept_AnotherDeviceAcceptsDuringPaymentRead_CreatesOnePaidOrder()
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.Either);
+        using var paid = await PaidAsync(database, host, shop);
+        using var staff = await LoginAsync(host, shop.Staff);
+        using var other = await LoginAsync(host, shop.Staff);
+        host.StripeService.During = async call =>
+        {
+            if (call.Path != $"/v1/payment_intents/{paid.Request.PaymentIntentId}")
+                return;
+            host.StripeService.During = null;
+            Assert.Equal(HttpStatusCode.OK, (await AcceptAsync(other, paid.Request.Id)).StatusCode);
+        };
+        await AssertErrorAsync(
+            await AcceptAsync(staff, paid.Request.Id),
+            HttpStatusCode.Conflict,
+            "ONLINE_REQUEST_CHANGED"
+        );
+        Assert.Single(host.StripeService.Captures);
+        await host.SettleAsync();
+        Assert.Empty(host.StripeService.Refunds);
+        await using var db = database.CreateContext();
+        var session = await db.DiningSessions.SingleAsync(s => s.RestaurantId == shop.RestaurantId);
+        Assert.Equal(2400, session.OnlinePaidCents);
+        Assert.Equal(1, await db.Orders.CountAsync(o => o.DiningSessionId == session.Id));
     }
 
     [Fact]
@@ -324,13 +472,11 @@ public sealed class OnlinePaymentCaptureTests(PostgreSqlFixture database)
                 );
         }
 
-        // Accepting again repeats the same capture: Stripe answers with the first one.
+        // Accepting again finds the full capture still on the charge.
         Assert.Equal(HttpStatusCode.OK, (await AcceptAsync(staff, paid.Request.Id)).StatusCode);
-        Assert.Equal(
-            2,
-            host.StripeService.Calls.Count(c =>
-                c.Path.EndsWith(CapturePath, StringComparison.Ordinal)
-            )
+        Assert.Single(
+            host.StripeService.Calls,
+            c => c.Path.EndsWith(CapturePath, StringComparison.Ordinal)
         );
         Assert.Single(host.StripeService.Captures);
         Assert.NotNull((await RequestAsync(database, paid.Request.ClientRequestId)).CapturedAt);

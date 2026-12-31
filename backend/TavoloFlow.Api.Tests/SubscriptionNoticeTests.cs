@@ -123,6 +123,39 @@ public sealed class SubscriptionNoticeTests(PostgreSqlFixture database)
     }
 
     [Fact]
+    public async Task PlatformPush_InvalidEndpoint_RejectsSaveRemovalAndLogout()
+    {
+        using var host = new AccountTestHost(database, push: true);
+        using var admin = host.Browser();
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await LoginAsync(admin, await SeedAsync(database))).StatusCode
+        );
+        var endpoint = PushSubscriptionTests.Fcm() + "\0";
+        await AccountTestHost.AssertErrorAsync(
+            await WriteAsync(
+                admin,
+                DevicePath,
+                PushSubscriptionTests.Device(endpoint),
+                HttpMethod.Put
+            ),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
+        await AccountTestHost.AssertErrorAsync(
+            await WriteAsync(admin, DevicePath, new { endpoint }, HttpMethod.Delete),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
+        await AccountTestHost.AssertErrorAsync(
+            await WriteAsync(admin, "/api/platform/auth/logout", new { pushEndpoint = endpoint }),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/platform/auth/me")).StatusCode);
+    }
+
+    [Fact]
     public async Task PlatformLogout_RevokesOnlyItsDevice()
     {
         using var host = new AccountTestHost(database, push: true);

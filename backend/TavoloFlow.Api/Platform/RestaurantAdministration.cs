@@ -209,6 +209,20 @@ public sealed class RestaurantAdministration(
         {
             throw AdministrationErrors.SlugConflict();
         }
+        // PostgreSQL's locale can fold a character that invariant casing leaves alone.
+        catch (DbUpdateException error)
+            when (error.InnerException
+                    is PostgresException
+                    {
+                        SqlState: PostgresErrorCodes.CheckViolation,
+                        ConstraintName: "ck_restaurant_user_username"
+                    }
+            )
+        {
+            throw ApiException.Validation(
+                "Choose different usernames for the restaurant accounts."
+            );
+        }
         catch (DbUpdateException error)
             when (error.InnerException
                     is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }
@@ -752,9 +766,16 @@ public sealed class RestaurantAdministration(
     private static string? MapsUrl(string? input)
     {
         var value = InputRules.TrimText(input, "googleMapsUrl");
-        if (value is not null && !InputRules.IsGoogleMapsUrl(value))
+        if (value is null)
+            return null;
+        const string prefix = "https://";
+        if (
+            !value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            || !InputRules.IsGoogleMapsUrl(value)
+        )
             throw ApiException.Validation("Enter a Google Maps link starting with https://.");
-        return value;
+        // The database requires the literal prefix. Preserve the case-sensitive share code.
+        return prefix + value[prefix.Length..];
     }
 
     private static (bool DineIn, bool Online) Services(ServicesInput? input)

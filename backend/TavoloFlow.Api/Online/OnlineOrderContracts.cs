@@ -123,7 +123,7 @@ public sealed record CouponDiscountResponse(string Code, int PercentOff, long Di
 
 // The first submission and every repeat of it return the same values, except for online payment, where
 // ExpiresAt moves to the staff decision deadline and PaymentStatus follows the payment:
-// AWAITING (the customer has not paid yet), AUTHORIZED (the hold is placed; the request waits for staff
+// AWAITING (payment not confirmed yet), AUTHORIZED (the hold is placed; the request waits for staff
 // or has ended) or LAPSED (the payment page lapsed unpaid). PaymentUrl is Stripe's payment page, only in
 // a submission's answer while it is AWAITING. Offline requests have neither.
 public sealed record OnlineSubmissionResponse(string StatusToken, int Number, DateTime ExpiresAt)
@@ -138,13 +138,17 @@ public sealed record OnlineSubmissionResponse(string StatusToken, int Number, Da
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PaymentStatus { get; init; }
 
+    // After the payment window, wait for the outcome without offering to pay again.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PaymentVerifying { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PaymentUrl { get; init; }
 }
 
 // Pending is this browser's request waiting for staff, which blocks another submission. AwaitingPayment
 // is its latest submission while that one's online payment is not done yet (a newer submission
-// supersedes older unpaid ones); it blocks nothing, and the menu offers to finish paying it.
+// supersedes older unpaid ones). A payment being verified has no payment link.
 public sealed record OnlineOrderingContextResponse(
     OnlineSubmissionResponse? Pending,
     OnlineSubmissionResponse? AwaitingPayment
@@ -241,4 +245,8 @@ public sealed record OnlineOrderStatusResponse(
     bool PickupTimeReached,
     string? ReservationCancelReason,
     OnlineOrderPaymentResponse? Payment
-);
+)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PaymentVerifying { get; init; }
+}

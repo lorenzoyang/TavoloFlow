@@ -5,6 +5,7 @@ import type { StatusCopy } from "./state";
 // The line under a short status headline when the order did not go ahead; other states have none.
 const zhReasons: Partial<Record<StatusCopy, string>> = {
   awaitingPayment: "付款后餐厅才会收到这一单。",
+  paymentVerifying: "请勿重复下单。核实后，这里会自动更新。",
   unpaid: "付款页已失效，订单没有发给餐厅。可以重新下单。",
   expired: "餐厅没有及时确认。可以致电餐厅，或重新下单。",
   rejectedSoldOut: "部分菜品已售完。",
@@ -145,6 +146,7 @@ const zh = {
   onlineNoDelivery: "这家餐厅只接受在线付款，配送费又要餐厅确认，所以不能下配送单。可以改为自取。",
   unpaidCart: "这一单还没付款，餐厅还看不到。可以继续付款，或修改订单后重新下单。",
   otherUnpaid: "你有一单还没付款，付款后餐厅才会收到。",
+  verifyingPayment: "正在核实付款，请勿重复下单。",
   continuePayment: (amount: string | null) => (amount ? `继续付款 ${amount}` : "继续付款"),
   editOrder: "修改订单",
   paymentLapsed: "付款页已失效，订单没有发给餐厅。菜品还在购物车里，可以重新下单。",
@@ -235,6 +237,7 @@ const zh = {
   cannotCancel: "如需修改或取消订单，请致电餐厅。",
   status: {
     awaitingPayment: "等待付款",
+    paymentVerifying: "正在核实付款",
     unpaid: "订单没有付款",
     waiting: "等待餐厅确认",
     expired: "订单未生效",
@@ -445,6 +448,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     unpaidCart:
       "Questo ordine non è ancora pagato e il ristorante non lo vede. Puoi continuare a pagare o modificarlo e ordinare di nuovo.",
     otherUnpaid: "Hai un ordine non ancora pagato: il ristorante lo riceve dopo il pagamento.",
+    verifyingPayment: "Stiamo verificando il pagamento. Non inviare di nuovo l’ordine.",
     continuePayment: (amount) => (amount ? `Continua a pagare ${amount}` : "Continua a pagare"),
     editOrder: "Modifica l’ordine",
     paymentLapsed:
@@ -545,6 +549,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     cannotCancel: "Per modificare o annullare l’ordine, chiama il ristorante.",
     status: {
       awaitingPayment: "In attesa di pagamento",
+      paymentVerifying: "Verifica pagamento",
       unpaid: "Ordine non pagato",
       waiting: "In attesa di conferma",
       expired: "Ordine non confermato",
@@ -566,6 +571,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     },
     statusReason: {
       awaitingPayment: "Il ristorante riceve l’ordine dopo il pagamento.",
+      paymentVerifying: "Non inviare di nuovo l’ordine. La pagina si aggiornerà automaticamente.",
       unpaid:
         "La pagina di pagamento è scaduta: l’ordine non è arrivato al ristorante. Puoi ordinare di nuovo.",
       expired: "Il ristorante non ha confermato in tempo. Puoi chiamarlo o ordinare di nuovo.",
@@ -760,6 +766,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     unpaidCart:
       "This order isn’t paid yet, so the restaurant can’t see it. Continue paying, or change the order and place it again.",
     otherUnpaid: "You have an order not paid yet: the restaurant gets it once you pay.",
+    verifyingPayment: "We’re checking your payment. Please don’t place the order again.",
     continuePayment: (amount) => (amount ? `Continue paying ${amount}` : "Continue paying"),
     editOrder: "Change order",
     paymentLapsed:
@@ -858,6 +865,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     cannotCancel: "To change or cancel the order, call the restaurant.",
     status: {
       awaitingPayment: "Waiting for payment",
+      paymentVerifying: "Checking payment",
       unpaid: "Order not paid",
       waiting: "Waiting for the restaurant",
       expired: "Order not confirmed",
@@ -879,6 +887,7 @@ export const onlineOrderMessages: Record<Language, typeof zh> = {
     },
     statusReason: {
       awaitingPayment: "The restaurant gets the order once you pay.",
+      paymentVerifying: "Please don’t place the order again. This page will update automatically.",
       unpaid:
         "The payment page expired, so the order didn’t reach the restaurant. You can order again.",
       expired: "The restaurant didn’t confirm in time. You can call it or order again.",

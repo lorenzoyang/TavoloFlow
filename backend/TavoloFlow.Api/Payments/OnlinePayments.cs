@@ -150,36 +150,73 @@ public sealed class OnlinePayments(
         await RecordAsync(restaurantId, requestId, checkout, ct);
     }
 
-    // Captures the whole hold of an authorized request before acceptance creates its order. False when
-    // Stripe refused or could not be reached (StripeClient logged it) or did not confirm the capture:
-    // the request then still waits and staff may try again, because the idempotency key returns the
-    // first capture instead of a second one.
+    // A previous capture may have succeeded without an order, even days ago for a reservation.
+    // Its cached reply cannot tell us about a later refund. Read the current charge on every
+    // explicit acceptance and share one timeout between the read and a possible capture.
     public async Task<bool> CaptureAsync(
-        Guid restaurantId,
-        Guid requestId,
-        string paymentIntentId,
-        long amountCents,
+        OnlineRequest request,
+        string currencyCode,
         CancellationToken ct
     )
     {
+        var restaurantId = request.RestaurantId;
         if (await access.ConnectionAsync(restaurantId, ct) is not { } connection)
             return false;
-        StripePaymentState state;
+        var intentId = request.PaymentIntentId!;
+        var amount = request.PaymentAmountCents!.Value;
+        var currency = currencyCode.ToLowerInvariant();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(StripeClient.Timeout);
         try
         {
-            state = await access.CallAsync(
+            var state = await access.CallAsync(
                 connection,
-                key => stripe.CaptureAsync(key, paymentIntentId, requestId, restaurantId, ct)
+                key => stripe.GetPaymentIntentAsync(key, intentId, restaurantId, budget.Token)
             );
+            // A missing expanded charge leaves AmountRefunded unknown, even on a succeeded intent.
+            if (state.AmountRefunded != 0 || state.Amount != amount || state.Currency != currency)
+                return UnconfirmedCapture(restaurantId);
+            if (state.Status == StripeClient.RequiresCapture)
+            {
+                if (
+                    state.AmountCapturable != amount
+                    || state.AmountReceived != 0
+                    || request.ExpiresAt <= clock.GetUtcNow().UtcDateTime
+                )
+                    return UnconfirmedCapture(restaurantId);
+                state = await access.CallAsync(
+                    connection,
+                    key =>
+                        stripe.CaptureAsync(key, intentId, request.Id, restaurantId, budget.Token)
+                );
+            }
+            if (
+                state.Status != StripeClient.CapturedStatus
+                || state.AmountReceived != amount
+                || state.Amount != amount
+                || state.Currency != currency
+            )
+                return UnconfirmedCapture(restaurantId);
+            return true;
         }
         catch (StripeException)
         {
             return false;
         }
-        if (state.Status == StripeClient.CapturedStatus && state.AmountReceived == amountCents)
-            return true;
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                "Stripe payment check or capture timed out for restaurant {RestaurantId}.",
+                restaurantId
+            );
+            return false;
+        }
+    }
+
+    private bool UnconfirmedCapture(Guid restaurantId)
+    {
         logger.LogWarning(
-            "Stripe capture for restaurant {RestaurantId} did not confirm the whole hold.",
+            "Stripe did not confirm a full, unrefunded payment for restaurant {RestaurantId}.",
             restaurantId
         );
         return false;

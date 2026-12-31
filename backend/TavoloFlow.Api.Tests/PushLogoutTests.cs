@@ -114,6 +114,7 @@ public sealed class PushLogoutTests(PostgreSqlFixture database) : IClassFixture<
             var body in new object[]
             {
                 new { pushEndpoint = new string('a', 2049) },
+                new { pushEndpoint = Fcm() + "\0" },
                 new { pushEndpoint = Fcm(), extra = true },
             }
         )

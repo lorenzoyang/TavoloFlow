@@ -57,19 +57,19 @@ export type PickupCalendar = {
 };
 
 // The first submission and every repeat or recovery return the same values, except for an online
-// payment: paymentStatus follows it (AWAITING until paid, AUTHORIZED once the hold is placed, LAPSED if
-// the page expired unpaid), expiresAt moves to ten minutes after the hold, and only a POST's answer
-// carries Stripe's payment page while it is AWAITING. Offline requests have neither.
+// payment: AWAITING until the outcome is known, AUTHORIZED once the hold is placed, LAPSED if
+// the page expired unpaid. While paymentVerifying, only look up the original submission.
 export type OnlineSubmission = {
   statusToken: string;
   number: number;
   expiresAt: string;
   requestedPickupAt?: string;
   paymentStatus?: "AWAITING" | "AUTHORIZED" | "LAPSED";
+  paymentVerifying?: boolean;
   paymentUrl?: string;
 };
 // pending waits for the restaurant and blocks another order; awaitingPayment is this browser's latest
-// order not paid yet, which blocks nothing.
+// unconfirmed payment. The menu waits for a payment under verification before another checkout.
 export type OnlineOrderingContext = {
   pending: OnlineSubmission | null;
   awaitingPayment: OnlineSubmission | null;
@@ -102,6 +102,7 @@ export type OnlineOrder = {
   submittedAt: string;
   expiresAt: string;
   phase: OnlinePhase;
+  paymentVerifying?: boolean;
   rejectReason: RejectReason | null;
   reservationCancelReason: ReservationCancelReason | null;
   estimatedAt: string | null;

@@ -229,8 +229,14 @@ function MenuContent({
                 language={language}
                 open={cartSheet.show}
                 note={closed ? m.cartBarClosed : undefined}
-                // Back from Stripe without paying: the order waits for its payment, not a lookup.
-                label={cart.unpaid ? m.cartBarUnpaid : undefined}
+                // Back from Stripe: the next step depends on whether the page is still payable.
+                label={
+                  cart.unpaid?.paymentVerifying
+                    ? m.status.paymentVerifying
+                    : cart.unpaid
+                      ? m.cartBarUnpaid
+                      : undefined
+                }
               />
             )}
             <Drawer

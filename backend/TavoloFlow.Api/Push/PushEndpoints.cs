@@ -1,6 +1,7 @@
 using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
+using TavoloFlow.Api.Common;
 
 namespace TavoloFlow.Api.Push;
 
@@ -24,6 +25,7 @@ public static class PushEndpoints
     {
         if (
             endpoint is null
+            || endpoint.Contains('\0')
             || endpoint.Length > MaxLength
             || !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps
@@ -34,6 +36,14 @@ public static class PushEndpoints
         var host = uri.IdnHost.ToLowerInvariant();
         return host == "fcm.googleapis.com"
             || Suffixes.Any(suffix => host.EndsWith(suffix, StringComparison.Ordinal));
+    }
+
+    // An old endpoint can still be removed after its provider leaves the allowlist.
+    public static void ValidateForRemoval(string? endpoint)
+    {
+        InputRules.ValidateText(endpoint, "endpoint");
+        if (endpoint is null || endpoint.Length > MaxLength)
+            throw ApiException.Validation("The push endpoint is invalid.", "endpoint", "Too long.");
     }
 
     // The browser's P-256 key: base64url of an uncompressed point on the curve.

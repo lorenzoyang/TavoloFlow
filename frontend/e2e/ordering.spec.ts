@@ -262,6 +262,138 @@ test("payment authorization recovered while still at checkout opens status once"
   expect(posts).toBe(1);
 });
 
+test("payment verification survives reload and waits for a confirmed unpaid result", async ({
+  page,
+}) => {
+  await page.clock.install();
+  let posts = 0;
+  let phase: "payable" | "checking" | "lapsed" = "payable";
+  const receipt = {
+    statusToken: "a".repeat(43),
+    number: 12,
+    expiresAt: time(0.1),
+    paymentStatus: "AWAITING",
+  };
+  await setup(page, {
+    "/public/r/demo/requests": () => {
+      posts++;
+      return { status: 201, json: receipt };
+    },
+    "/public/r/demo/ordering-context": () => ({
+      json: {
+        pending: null,
+        awaitingPayment:
+          !posts || phase === "lapsed"
+            ? null
+            : { ...receipt, paymentVerifying: phase === "checking" },
+      },
+    }),
+    "/public/r/demo/requests/by-client-id": () => ({
+      json: phase === "lapsed" ? { ...receipt, paymentStatus: "LAPSED" } : receipt,
+    }),
+    ["/public/online-orders/" + receipt.statusToken]: () => ({
+      json: {
+        restaurant,
+        phase: phase === "lapsed" ? "EXPIRED" : "AWAITING_PAYMENT",
+        paymentVerifying: phase === "checking",
+        payment: { authorized: false },
+      },
+    }),
+  });
+  await page.goto("/r/demo");
+  await add(page).click();
+  await openCart(page);
+  await button(page, "Checkout").click();
+  await page.locator("#online-name").fill("Mario");
+  await page.locator("#online-phone").fill("+390123456789");
+  await button(page, /^Pay €/).click();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("button", { name: "Change order" })).toBeVisible();
+  await page.reload();
+  await expect(main.getByRole("button", { name: "Change order" })).toBeVisible();
+  // The ten-second browser context sees verification before the cart's 30-second lookup.
+  phase = "checking";
+  await page.clock.fastForward(11_000);
+  const warning = main.getByText(/We’re checking your payment/);
+  await expect(warning).toBeVisible();
+  await expect(button(page, /Continue paying|Change order|Send again/)).toHaveCount(0);
+  phase = "lapsed";
+  const contextCleared = page.waitForResponse("**/api/public/r/demo/ordering-context");
+  await page.clock.fastForward(11_000);
+  await contextCleared;
+  // Losing the link in the context cannot make the old payment actionable again.
+  await expect(warning).toBeVisible();
+  const refreshed = page.waitForResponse("**/api/public/r/demo/ordering-context");
+  await page.clock.fastForward(10_000);
+  await refreshed;
+  await expect(warning).toHaveCount(0);
+  await openCart(page);
+  await expect(page.getByText(/The payment page expired/).filter({ visible: true })).toBeVisible();
+  await expect(button(page, "Checkout")).toBeEnabled();
+  expect(posts).toBe(1);
+});
+
+for (const [language, warning, confirmed] of [
+  ["en", "Please don’t place the order again", "Waiting for the restaurant"],
+  ["zh", "请勿重复下单", "等待餐厅确认"],
+  ["it", "Non inviare di nuovo l’ordine", "In attesa di conferma"],
+]) {
+  test(`another tab checks the original payment without paying again (${language})`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const receipt = {
+      statusToken: "b".repeat(43),
+      number: 12,
+      expiresAt: time(-1),
+      paymentStatus: "AWAITING",
+      paymentVerifying: true,
+    };
+    let authorized = false,
+      checks = 0;
+    await page.addInitScript(
+      ([key, value]) => localStorage.setItem(key, value),
+      [`tavoloflow:menu-language:${restaurant.id}`, language],
+    );
+    await setup(page, {
+      "/public/r/demo/ordering-context": () => ({
+        json: { pending: null, awaitingPayment: receipt },
+      }),
+      ["/public/online-orders/" + receipt.statusToken + "/payment-check"]: () => {
+        checks++;
+        return { json: { paymentUrl: null } };
+      },
+      ["/public/online-orders/" + receipt.statusToken]: () => ({
+        json: {
+          restaurant,
+          number: 12,
+          phase: authorized ? "WAITING" : "AWAITING_PAYMENT",
+          paymentVerifying: !authorized,
+          payment: { authorized, amountCents: 1350 },
+          submittedAt: time(-36),
+          expiresAt: time(8),
+          fulfillment: "PICKUP",
+          items: [],
+          totalAmountCents: 1350,
+        },
+      }),
+    });
+    await page.goto("/r/demo");
+    await expect(page.getByText(warning)).toBeVisible();
+    await page.locator('a[href^="/o/"]').click();
+    await expect(page.getByText(warning)).toBeVisible();
+    await expect(page).toHaveURL(/\/o\//);
+    await expect(button(page, /€/)).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      360,
+    );
+    authorized = true;
+    await page.clock.fastForward(11_000);
+    await expect(page.getByText(confirmed)).toBeVisible();
+    expect(checks).toBe(0);
+  });
+}
+
 test("a changed menu default never renames the fields of an open editor", async ({ page }) => {
   let language = "en";
   await setup(page, {

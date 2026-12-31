@@ -36,11 +36,14 @@ role come from `CurrentAccount`, never from the request body. Platform administr
 
 Passwords accept 6–128 characters, including six digits, and cannot be all whitespace. Passwords are
 not trimmed; a new password must differ from the current one. Usernames are trimmed and lowercased,
-with a maximum of 50 characters. PasswordHasher stores one-way hashes. Password changes update the
+with a maximum of 50 characters. If PostgreSQL casing rules reject a normalized store username,
+creation returns `VALIDATION_FAILED` and rolls back the restaurant and both accounts.
+PasswordHasher stores one-way hashes. Password changes update the
 hash, first-change flag and credential version in one conditional statement, then issue a new cookie.
 Concurrent changes against one version have at most one winner. Other devices' old tickets fail on
 their next request. Logout removes the current browser's cookie after revoking its supplied push
-endpoint; there is no device-session table.
+endpoint; there is no device-session table. Store and platform push writes reject null characters
+in endpoints, including removals during logout. Invalid input leaves the sign-in intact.
 Lock-screen push devices (`push_subscriptions`) record the credential version and sign-in expiry that
 registered them, so a password change, reset or deactivation stops their notifications without any
 credential write touching them; see [online ordering](online-ordering.md#lock-screen-push).
@@ -242,6 +245,7 @@ not ask: a new restaurant starts with the defaults.
 
 The optional map URL is platform-only and reserved for a future public restaurant list. It must be an
 HTTPS Google Maps link (`maps.app.goo.gl`, `maps.google.*`, or `google.*/maps`), at most 2048 characters.
+Creation and updates store the scheme as `https://` and preserve the case of the share code and query.
 Store, guest and subscription responses do not expose it. Map, theme and holiday writes leave the
 subscription version unchanged. The join-code switch is also a single-field target-value update, but
 uses the confirmation dialog and waits for guest joins' restaurant SHARE locks. It preserves existing

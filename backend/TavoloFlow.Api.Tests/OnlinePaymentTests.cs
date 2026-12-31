@@ -517,6 +517,119 @@ public sealed class OnlinePaymentTests(PostgreSqlFixture database)
         Assert.True(status.Payment!.Released);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Expiry_LostHoldNotice_KeepsCustomerWaitingUntilSettlementConfirms(
+        bool lateWebhook
+    )
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        var connection = await ConnectAsync(
+            database,
+            host,
+            shop.RestaurantId,
+            PaymentMode.OnlineOnly,
+            webhook: true
+        );
+        using var customer = host.Browser();
+        using var staff = await LoginAsync(host, shop.Staff);
+        var id = Guid.NewGuid();
+        var body = Body(id, shop);
+        var submitted = await SubmittedAsync(await SubmitAsync(customer, shop, body));
+        var checkout = Assert.Single(host.StripeService.AllCheckouts());
+        var lookup = $"/api/public/r/{shop.Slug}/requests/by-client-id/{id}";
+        var context = $"/api/public/r/{shop.Slug}/ordering-context";
+
+        host.StripeService.Complete(checkout.Id, MondayNoon.AddMinutes(34));
+        host.Clock.Advance(OnlinePayments.PaymentWindow);
+        host.StripeService.NetworkError = _ => true;
+        await host.SettleAsync();
+        var calls = host.StripeService.Calls.Count;
+        var receipt = await customer.GetFromJsonAsync<OnlineSubmissionResponse>(lookup);
+        Assert.Equal(OnlineSubmissionResponse.Awaiting, receipt!.PaymentStatus);
+        Assert.True(receipt.PaymentVerifying);
+        Assert.Null(receipt.PaymentUrl);
+        Assert.Equal(
+            receipt,
+            await SubmittedAsync(await SubmitAsync(customer, shop, body), HttpStatusCode.OK)
+        );
+        var current = await customer.GetFromJsonAsync<OnlineOrderingContextResponse>(context);
+        Assert.Equal(receipt, current!.AwaitingPayment);
+        Assert.Null(current.Pending);
+        var status = await StatusAsync(customer, submitted.StatusToken);
+        Assert.Equal("AWAITING_PAYMENT", status.Phase);
+        Assert.True(status.PaymentVerifying);
+        Assert.Null(await PaymentUrlAsync(customer, submitted.StatusToken));
+        Assert.Equal(calls, host.StripeService.Calls.Count);
+        Assert.Empty(
+            (await staff.GetFromJsonAsync<OnlinePendingPage>("/api/staff/online/pending"))!.Items
+        );
+
+        host.StripeService.NetworkError = null;
+        host.Clock.Advance(TimeSpan.FromMinutes(1));
+        var request = await RequestAsync(database, id);
+        // A delayed webhook can record the same hold while settlement is reading the page.
+        var delivered = false;
+        if (lateWebhook)
+            host.StripeService.During = async call =>
+            {
+                if (call.Path != $"/v1/checkout/sessions/{checkout.Id}")
+                    return;
+                host.StripeService.During = null;
+                var payload = CompletedEvent(checkout.Id, request.Id.ToString("D"));
+                using var stripe = host.CreateClient();
+                var response = await WebhookAsync(
+                    stripe,
+                    shop.RestaurantId,
+                    payload,
+                    Signature(payload, connection.WebhookSecret!, host.Clock.GetUtcNow())
+                );
+                Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+                delivered = true;
+            };
+        await host.SettleAsync();
+        Assert.Equal(lateWebhook, delivered);
+        var confirmed = await customer.GetFromJsonAsync<OnlineSubmissionResponse>(lookup);
+        Assert.Equal(OnlineSubmissionResponse.Authorized, confirmed!.PaymentStatus);
+        Assert.False(confirmed.PaymentVerifying);
+        Assert.Equal(MondayNoon.UtcDateTime.AddMinutes(44), confirmed.ExpiresAt);
+        current = await customer.GetFromJsonAsync<OnlineOrderingContextResponse>(context);
+        Assert.Null(current!.AwaitingPayment);
+        Assert.Equal(confirmed, current.Pending);
+        Assert.Equal("WAITING", (await StatusAsync(customer, submitted.StatusToken)).Phase);
+        Assert.Equal(HttpStatusCode.OK, (await AcceptAsync(staff, request.Id)).StatusCode);
+        Assert.Single(host.StripeService.Captures);
+    }
+
+    [Fact]
+    public async Task Expiry_UnresolvedCheckout_KeepsLinkLifetimeAndPrivateRecoverySeparate()
+    {
+        using var host = new AccountTestHost(database);
+        host.Clock.Set(MondayNoon);
+        var shop = await SeedShopAsync(database);
+        await ConnectAsync(database, host, shop.RestaurantId, PaymentMode.OnlineOnly);
+        using var customer = host.Browser();
+        var id = Guid.NewGuid();
+        var submitted = await SubmittedAsync(await SubmitAsync(customer, shop, Body(id, shop)));
+        host.Clock.Advance(OnlinePayments.PaymentWindow + OnlineOrderStatusService.LinkLifetime);
+        await AssertErrorAsync(
+            await customer.GetAsync($"/api/public/online-orders/{submitted.StatusToken}"),
+            HttpStatusCode.NotFound,
+            "ONLINE_ORDER_NOT_FOUND"
+        );
+        var context = await customer.GetFromJsonAsync<OnlineOrderingContextResponse>(
+            $"/api/public/r/{shop.Slug}/ordering-context"
+        );
+        Assert.Null(context!.AwaitingPayment);
+        var recovery = await customer.GetFromJsonAsync<OnlineSubmissionResponse>(
+            $"/api/public/r/{shop.Slug}/requests/by-client-id/{id}"
+        );
+        Assert.True(recovery!.PaymentVerifying);
+    }
+
     [Fact]
     public async Task PaymentCheck_LateHoldAndUnpaidPage_NeverReachStaff()
     {
@@ -561,11 +674,21 @@ public sealed class OnlinePaymentTests(PostgreSqlFixture database)
             (await staff.GetFromJsonAsync<OnlinePendingPage>("/api/staff/online/pending"))!.Items
         );
 
-        // The other page lapses unpaid with the request, 35 minutes after submission.
-        Assert.Equal("AWAITING_PAYMENT", (await StatusAsync(customer, unpaid.StatusToken)).Phase);
+        // The local deadline cannot confirm an unpaid page until Stripe also lapses it.
+        status = await StatusAsync(customer, unpaid.StatusToken);
+        Assert.Equal("AWAITING_PAYMENT", status.Phase);
+        Assert.False(status.PaymentVerifying);
         host.Clock.Set(MondayNoon + OnlinePayments.PaymentWindow);
+        await host.SettleAsync();
+        status = await StatusAsync(customer, unpaid.StatusToken);
+        Assert.Equal("AWAITING_PAYMENT", status.Phase);
+        Assert.True(status.PaymentVerifying);
+        Assert.Null(await PaymentUrlAsync(customer, unpaid.StatusToken));
+        host.StripeService.Expire((await RequestAsync(database, unpaidId)).CheckoutSessionId!);
+        await host.SettleAsync();
         status = await StatusAsync(customer, unpaid.StatusToken);
         Assert.Equal("EXPIRED", status.Phase);
+        Assert.False(status.PaymentVerifying);
         Assert.False(status.Payment!.Authorized);
         Assert.Null(await PaymentUrlAsync(customer, unpaid.StatusToken));
         Assert.Equal(
@@ -781,7 +904,9 @@ public sealed class OnlinePaymentTests(PostgreSqlFixture database)
             )!.Items.Select(i => i.Number)
         );
 
-        // An offline order supersedes an unpaid one too.
+        // An offline order supersedes a checkout even during verification.
+        host.Clock.Advance(OnlinePayments.PaymentWindow);
+        Assert.True((await ContextAsync(other)).AwaitingPayment!.PaymentVerifying);
         await SubmittedAsync(await SubmitAsync(other, shop, Body(Guid.NewGuid(), shop, "OFFLINE")));
         context = await ContextAsync(other);
         Assert.NotNull(context.Pending);

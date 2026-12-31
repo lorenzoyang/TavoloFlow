@@ -52,6 +52,34 @@ public static class OnlineRequestState
             .Undecided(restaurantId, now)
             .Where(r => r.PaymentMethod == OnlinePaymentMethod.Online && r.AuthorizedAt == null);
 
+    // The local deadline stops us offering the page. Only settlement can rule out a lost
+    // hold notice for a stored checkout. This affects customer answers, never staff or settlement.
+    public static bool PaymentVerifying(
+        DateTime expiresAt,
+        DateTime? authorizedAt,
+        bool hasCheckout,
+        DateTime? settledAt,
+        DateTime now
+    ) => expiresAt <= now && authorizedAt is null && hasCheckout && settledAt is null;
+
+    // The browser keeps its link while the page is payable or being verified.
+    // ix_online_requests_unsettled excludes historical payments already reconciled.
+    public static IQueryable<OnlineRequest> PendingCheckout(
+        this IQueryable<OnlineRequest> requests,
+        Guid restaurantId,
+        string browserKey,
+        DateTime now
+    ) =>
+        requests.Where(r =>
+            r.RestaurantId == restaurantId
+            && r.BrowserKey == browserKey
+            && r.PaymentMethod == OnlinePaymentMethod.Online
+            && r.AcceptedAt == null
+            && r.AuthorizedAt == null
+            && r.PaymentSettledAt == null
+            && (r.ExpiresAt > now || r.CheckoutSessionId != null)
+        );
+
     // Online payments that ended without acceptance (rejected, or expired by now) and that the
     // settlement has not finished with: only these can still hold a customer's money. Across
     // restaurants, through ix_online_requests_unsettled.

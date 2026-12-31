@@ -93,7 +93,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
   const [refusedPickupTime, setRefusedPickupTime] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [requestId, setRequestId] = useState<string | null>(null);
-  // The cart's submission, found stored but not paid yet; only its own read sets it.
+  // The cart's stored submission until its payment outcome is known.
   const [unpaid, setUnpaid] = useState<OnlineSubmission | null>(null);
   // An unpaid order the customer gave up on in this tab, which the ordering context stops offering.
   const [released, setReleased] = useState<string | null>(null);
@@ -112,7 +112,18 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
       active && (query.state.data?.pending || query.state.data?.awaitingPayment) ? 10_000 : false,
     refetchIntervalInBackground: false,
   });
-  const contextReady = !!context.data && !context.isError && !context.data.pending;
+  // The context can learn about verification before this tab's slower recovery. Remember
+  // that transition even if the order leaves the context before we read the final result.
+  const latest = context.data?.awaitingPayment;
+  if (
+    latest?.paymentVerifying &&
+    unpaid &&
+    !unpaid.paymentVerifying &&
+    latest.statusToken === unpaid.statusToken
+  )
+    setUnpaid(latest);
+  const contextReady =
+    !!context.data && !context.isError && !context.data.pending && !latest?.paymentVerifying;
   const checkoutBlocked = !active || !contextReady;
   const availabilityIssue = orderingIssue(data, form.fulfillment);
   // Set for a moment after a delivery fee answer arrives, so a repeated tap on the button that asked
@@ -225,6 +236,10 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
     (result: OnlineSubmission, read = false) => {
       const outcome = submissionOutcome(result);
       const storage = deviceStorage();
+      // The cart can learn the outcome before the browser context. Drop its older payment
+      // prompt and read the current waiting order before enabling another checkout.
+      if (outcome === "lapsed" || result.paymentStatus === "AUTHORIZED")
+        void client.resetQueries({ queryKey: onlineContextQuery(slug).queryKey });
       if (outcome === "lapsed") {
         const pending = current.current.pending;
         setUnpaid(null);
@@ -236,8 +251,13 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
       }
       if (storage) rememberOnlineOrder(restaurantId, result, storage);
       if (outcome !== "placed") {
-        setUnpaid(result);
-        const page = paymentPage(result.paymentUrl);
+        if (outcome === "verifying") setMessage(null);
+        setUnpaid((previous) =>
+          previous?.paymentVerifying && previous.statusToken === result.statusToken
+            ? previous
+            : result,
+        );
+        const page = outcome === "pay" && paymentPage(result.paymentUrl);
         if (page) window.location.assign(page);
         return;
       }
@@ -256,7 +276,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
           replace: checkout,
         });
     },
-    [remember, restaurantId, navigate, router, slug],
+    [client, remember, restaurantId, navigate, router, slug],
   );
 
   const recover = useCallback(async () => {
@@ -293,7 +313,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
   // Nothing is persisted: checking only records a hold Stripe has placed, so repeating it is harmless.
   async function pay() {
     const order = current.current.pending ? unpaid : otherUnpaid;
-    if (!order || !isLive()) return;
+    if (!order || order.paymentVerifying || !isLive()) return;
     const work = start("order");
     if (!work) return;
     let reread = false;
@@ -319,7 +339,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
   // it after the new order. A payment made on its page meanwhile still counts.
   function release() {
     const pending = current.current.pending;
-    if (!unpaid || !pending || ops.running()) return;
+    if (!unpaid || unpaid.paymentVerifying || !pending || ops.running()) return;
     setReleased(unpaid.statusToken);
     setUnpaid(null);
     setReview(null);
@@ -346,6 +366,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
         setMessage("browserPending");
         return;
       }
+      if (latestContext.awaitingPayment?.paymentVerifying) return;
       const latest = await readOnlineMenu(slug, work.signal);
       if (!work.active()) return;
       client.setQueryData(onlineMenuKey(slug), latest);
@@ -437,7 +458,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
   }
 
   async function send(retry: boolean, turnstileToken: string | null) {
-    if (blocked || !isLive()) return;
+    if (blocked || !isLive() || unpaid?.paymentVerifying) return;
     // A previous submission may have succeeded before the restaurant stopped taking orders.
     // Its lookup and explicit retry must still use the saved intent.
     if (

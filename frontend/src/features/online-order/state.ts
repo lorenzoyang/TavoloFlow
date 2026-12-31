@@ -684,25 +684,28 @@ export function paymentPage(value: unknown): string | null {
 // What a stored submission means for the tab. placed: offline, or the online hold is already placed,
 // so the order is with the restaurant. pay: Stripe's payment page to open now (only a POST's answer
 // carries it). unpaid: stored but not paid yet; the page is fetched when the customer continues.
+// verifying: the page can no longer be offered, but settlement can still find a hold.
 // lapsed: the payment page expired unpaid, so the request never reached the restaurant.
-export type SubmissionOutcome = "placed" | "pay" | "unpaid" | "lapsed";
+export type SubmissionOutcome = "placed" | "pay" | "unpaid" | "verifying" | "lapsed";
 export function submissionOutcome(
-  result: Pick<OnlineSubmission, "paymentStatus" | "paymentUrl">,
+  result: Pick<OnlineSubmission, "paymentStatus" | "paymentUrl" | "paymentVerifying">,
 ): SubmissionOutcome {
+  if (result.paymentVerifying) return "verifying";
   if (result.paymentStatus === "AWAITING") return paymentPage(result.paymentUrl) ? "pay" : "unpaid";
   return result.paymentStatus === "LAPSED" ? "lapsed" : "placed";
 }
 
 // The unpaid order of this browser that the menu offers to finish paying (the ordering context's
-// awaitingPayment): never the cart's own, never one given up on in this tab, and never while an order of
-// this browser waits for the restaurant, since paying it would put a second one before staff.
+// awaitingPayment): skip the cart's own and a page given up on in this tab. Once Stripe's
+// outcome needs checking, show the warning even for a page the customer left.
 export function otherUnpaidOrder(
   context: OnlineOrderingContext | undefined,
   skip: { own: string | undefined; released: string | null },
 ): OnlineSubmission | null {
   const unpaid = context?.awaitingPayment;
   if (!unpaid || context.pending) return null;
-  return unpaid.statusToken === skip.own || unpaid.statusToken === skip.released ? null : unpaid;
+  if (unpaid.statusToken === skip.own) return null;
+  return unpaid.statusToken === skip.released && !unpaid.paymentVerifying ? null : unpaid;
 }
 
 // The status link of the customer's latest order at a restaurant, kept on the device so reopening the
@@ -831,10 +834,10 @@ export function rememberOnlineOrder(
 }
 
 // What the status page shows, from the server's phase and, once accepted, the session and its dishes.
-// An online payment adds awaitingPayment (not paid yet, so the restaurant does not see it) and unpaid
-// (the payment window closed before the customer paid).
+// The payment window can end before we learn whether a hold was placed.
 export type OrderView =
   | "awaitingPayment"
+  | "paymentVerifying"
   | "unpaid"
   | "waiting"
   | "expired"
@@ -848,12 +851,13 @@ export type OrderView =
   | "closed";
 
 type ViewInput = Pick<OnlineOrder, "phase" | "sessionStatus" | "closeReason" | "items"> &
-  Partial<Pick<OnlineOrder, "awaitingPreparation" | "payment">> & {
+  Partial<Pick<OnlineOrder, "awaitingPreparation" | "payment" | "paymentVerifying">> & {
     restaurant?: { dineInEnabled: boolean };
   };
 
 export function orderView(order: ViewInput): OrderView {
-  if (order.phase === "AWAITING_PAYMENT") return "awaitingPayment";
+  if (order.phase === "AWAITING_PAYMENT")
+    return order.paymentVerifying ? "paymentVerifying" : "awaitingPayment";
   if (order.phase === "WAITING") return "waiting";
   if (order.phase === "EXPIRED") return order.payment?.authorized === false ? "unpaid" : "expired";
   if (order.phase === "REJECTED") return "rejected";
@@ -935,6 +939,7 @@ export const orderProgress = (view: OrderView, dineInEnabled = true): OrderStep 
 // The message key of each state; pickup and delivery differ where the customer's next step does.
 export type StatusCopy =
   | "awaitingPayment"
+  | "paymentVerifying"
   | "unpaid"
   | "waiting"
   | "expired"

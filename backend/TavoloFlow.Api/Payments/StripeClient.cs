@@ -83,7 +83,9 @@ public sealed record StripePaymentState(
     string Status,
     long? Amount,
     long? AmountReceived,
-    long? AmountRefunded = null
+    long? AmountRefunded,
+    string? Currency,
+    long? AmountCapturable
 );
 
 // Stripe's REST API with each restaurant's own restricted key, sent per request and never as a default
@@ -95,6 +97,7 @@ public sealed record StripePaymentState(
 public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClient> logger)
 {
     public const string HttpClientName = "stripe";
+    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
     public const string Endpoint = "https://api.stripe.com";
     public const string ApiVersion = "2026-11-18.endive";
     public const string WebhookEvent = "checkout.session.completed";
@@ -338,8 +341,8 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
         );
     }
 
-    // Captures the whole hold when staff accept. The idempotency key is the request's, so a retry after a
-    // lost answer or a failed acceptance returns the first capture instead of failing or capturing twice.
+    // The request's idempotency key protects concurrent captures. A replay can return an
+    // old answer and Stripe eventually drops keys, so acceptance checks the intent first.
     public async Task<StripePaymentState> CaptureAsync(
         string key,
         string paymentIntentId,
@@ -359,8 +362,7 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
         return Intent(reply, paymentIntentId, "capture", restaurantId);
     }
 
-    // The payment intent now, with its latest charge's refunded total: the settlement decides from it
-    // whether a hold still needs releasing and how much is left to refund.
+    // Acceptance and settlement both need the charge's current refunded total.
     public async Task<StripePaymentState> GetPaymentIntentAsync(
         string key,
         string paymentIntentId,
@@ -449,7 +451,9 @@ public sealed class StripeClient(IHttpClientFactory clients, ILogger<StripeClien
                 Number(reply.Body, "amount_received"),
                 reply.Body.TryGetProperty("latest_charge", out var charge)
                     ? Number(charge, "amount_refunded")
-                    : null
+                    : null,
+                Text(reply.Body, "currency"),
+                Number(reply.Body, "amount_capturable")
             );
         throw Fail(reply, operation, restaurantId);
     }

@@ -141,7 +141,7 @@ builder.Services.AddSingleton<SettlementSignal>();
 builder
     .Services.AddHttpClient(
         StripeClient.HttpClientName,
-        client => client.Timeout = TimeSpan.FromSeconds(10)
+        client => client.Timeout = StripeClient.Timeout
     )
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });

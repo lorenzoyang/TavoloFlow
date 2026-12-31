@@ -39,6 +39,7 @@ const failed = { Icon: X, className: "bg-destructive-soft text-destructive-soft-
 const done = { Icon: Check, className: "bg-success text-success-foreground" };
 const viewIcons: Record<OrderView, { Icon: LucideIcon; className: string }> = {
   awaitingPayment: { Icon: CreditCard, className: "bg-warning text-warning-foreground" },
+  paymentVerifying: { Icon: Clock, className: "bg-warning text-warning-foreground" },
   // Not paid, so nothing reached the restaurant: a plain end, not a failure to call about.
   unpaid: { Icon: X, className: "bg-muted text-muted-foreground" },
   waiting: { Icon: Clock, className: "bg-warning text-warning-foreground" },
@@ -464,7 +465,7 @@ function OrderContent({
           {feePending && <p className="text-sm text-muted-foreground">{m.feePending}</p>}
         </section>
         {/* Before payment the restaurant cannot see the order, so there is nothing to call about. */}
-        {(!ended || order.closeReason === "AUTO_CLOSED") && view !== "awaitingPayment" && (
+        {(!ended || order.closeReason === "AUTO_CLOSED") && order.phase !== "AWAITING_PAYMENT" && (
           <p className="text-sm text-muted-foreground">{m.cannotCancel}</p>
         )}
         {order.restaurant.slug && (

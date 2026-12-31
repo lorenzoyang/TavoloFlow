@@ -117,6 +117,26 @@ public sealed class PlatformManagementTests(PostgreSqlFixture database)
     }
 
     [Fact]
+    public async Task Create_UsernameRejectedByDatabase_RollsBackWholeRestaurant()
+    {
+        using var host = new AccountTestHost(database);
+        using var admin = await Admin(host);
+        // PostgreSQL folds dotted capital I in the test database, .NET invariant casing keeps it.
+        var input = Input() with
+        {
+            StaffUsername = "İda",
+        };
+        await AssertErrorAsync(
+            await WriteAsync(admin, "/api/platform/restaurants", input),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
+        await using var db = database.CreateContext();
+        Assert.False(await db.Restaurants.AnyAsync(r => r.Id == input.Id));
+        Assert.False(await db.RestaurantUsers.AnyAsync(u => u.RestaurantId == input.Id));
+    }
+
+    [Fact]
     public async Task Create_UsernameConflict_RollsBackWholeRestaurant()
     {
         using var host = new AccountTestHost(database);
@@ -488,7 +508,7 @@ public sealed class PlatformManagementTests(PostgreSqlFixture database)
             admin,
             Input() with
             {
-                GoogleMapsUrl = " https://maps.app.goo.gl/AbC123 ",
+                GoogleMapsUrl = " Https://maps.app.goo.gl/AbC123 ",
             }
         );
         Assert.Equal("https://maps.app.goo.gl/AbC123", created.Restaurant.GoogleMapsUrl);
@@ -508,11 +528,11 @@ public sealed class PlatformManagementTests(PostgreSqlFixture database)
                 HttpStatusCode.BadRequest,
                 "VALIDATION_FAILED"
             );
-        const string place = "https://www.google.it/maps/place/Colosseo";
+        const string place = "https://www.google.it/maps/place/Colosseo?q=RoMa";
         var updated = await WriteAsync(
             admin,
             path,
-            new { googleMapsUrl = place },
+            new { googleMapsUrl = "HTTPS://www.google.it/maps/place/Colosseo?q=RoMa" },
             HttpMethod.Patch
         );
         Assert.Equal(

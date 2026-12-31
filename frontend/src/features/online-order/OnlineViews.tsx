@@ -113,8 +113,7 @@ export function OnlineHeader({
   );
 }
 
-// Shared by the menu and cart sheet to explain disabled checkout, and to offer finishing the payment
-// of an order this browser placed elsewhere, which blocks nothing.
+// Shared by the menu and cart sheet to explain disabled checkout and show an unfinished payment.
 export function OrderingContextNotice({
   model,
   language,
@@ -145,9 +144,11 @@ export function OrderingContextNotice({
           tone="warning"
           action={
             <>
-              <Button disabled={model.busy || !model.live} onClick={() => void model.pay()}>
-                {m.continuePayment(null)}
-              </Button>
+              {!model.otherUnpaid.paymentVerifying && (
+                <Button disabled={model.busy || !model.live} onClick={() => void model.pay()}>
+                  {m.continuePayment(null)}
+                </Button>
+              )}
               <Link
                 to="/o/$token"
                 params={{ token: model.otherUnpaid.statusToken }}
@@ -158,7 +159,7 @@ export function OrderingContextNotice({
             </>
           }
         >
-          {m.otherUnpaid}
+          {model.otherUnpaid.paymentVerifying ? m.verifyingPayment : m.otherUnpaid}
         </Notice>
       )}
       {model.contextFailed ? (
@@ -197,8 +198,8 @@ export function ActiveOrder({
   });
   const query = useQuery({ ...onlineOrderQuery(token ?? ""), enabled: token !== null });
   const finished = query.data === null || (!!query.data && orderEnded(query.data));
-  // An order not paid yet has its own notice, which offers to continue paying.
-  const unpaid = !!query.data && orderView(query.data) === "awaitingPayment";
+  // An unconfirmed payment has its own notice.
+  const unpaid = query.data?.phase === "AWAITING_PAYMENT";
   useEffect(() => {
     if (!token || !finished) return;
     const storage = deviceStorage();
@@ -388,6 +389,23 @@ export function UnpaidNotice({
 }) {
   const m = onlineOrderMessages[language];
   const amount = model.amounts.payableCents;
+  if (model.unpaid?.paymentVerifying)
+    return (
+      <Notice
+        tone="warning"
+        action={
+          <Link
+            to="/o/$token"
+            params={{ token: model.unpaid.statusToken }}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            {m.viewOrder}
+          </Link>
+        }
+      >
+        {m.verifyingPayment}
+      </Notice>
+    );
   return (
     <Notice
       tone="warning"

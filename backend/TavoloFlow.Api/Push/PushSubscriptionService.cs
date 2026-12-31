@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using TavoloFlow.Api.Common;
 using TavoloFlow.Api.Data;
 using TavoloFlow.Api.Entities;
 using TavoloFlow.Api.Online;
@@ -68,8 +67,7 @@ public sealed class PushSubscriptionService(
     // Only this restaurant's row: removing a device that is not registered does nothing.
     public async Task RemoveAsync(Guid restaurantId, string? endpoint, CancellationToken ct)
     {
-        if (endpoint is null || endpoint.Length > PushEndpoints.MaxLength)
-            throw ApiException.Validation("The push endpoint is invalid.", "endpoint", "Too long.");
+        PushEndpoints.ValidateForRemoval(endpoint);
         await db
             .PushSubscriptions.Where(s => s.RestaurantId == restaurantId && s.Endpoint == endpoint)
             .ExecuteDeleteAsync(ct);

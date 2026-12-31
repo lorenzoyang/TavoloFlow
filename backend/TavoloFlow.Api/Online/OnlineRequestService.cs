@@ -207,7 +207,10 @@ public sealed class OnlineRequestService(
     )
     {
         var response = Response(stored, clock.GetUtcNow().UtcDateTime);
-        if (response.PaymentStatus != OnlineSubmissionResponse.Awaiting)
+        if (
+            response.PaymentStatus != OnlineSubmissionResponse.Awaiting
+            || response.PaymentVerifying
+        )
             return response;
         var url = await payments.OpenAsync(restaurantId, stored.Id, ct);
         if (url is not null)
@@ -217,16 +220,26 @@ public sealed class OnlineRequestService(
         return Response(current!, clock.GetUtcNow().UtcDateTime);
     }
 
-    private static OnlineSubmissionResponse Response(Stored stored, DateTime now) =>
-        new(stored.StatusToken, stored.Number, stored.ExpiresAt)
+    private static OnlineSubmissionResponse Response(Stored stored, DateTime now)
+    {
+        var verifying = OnlineRequestState.PaymentVerifying(
+            stored.ExpiresAt,
+            stored.AuthorizedAt,
+            stored.HasCheckout,
+            stored.PaymentSettledAt,
+            now
+        );
+        return new(stored.StatusToken, stored.Number, stored.ExpiresAt)
         {
             RequestedPickupAt = stored.RequestedPickupAt,
+            PaymentVerifying = verifying,
             PaymentStatus =
                 stored.PaymentMethod != OnlinePaymentMethod.Online ? null
                 : stored.AuthorizedAt is not null ? OnlineSubmissionResponse.Authorized
-                : stored.ExpiresAt > now ? OnlineSubmissionResponse.Awaiting
+                : stored.ExpiresAt > now || verifying ? OnlineSubmissionResponse.Awaiting
                 : OnlineSubmissionResponse.Lapsed,
         };
+    }
 
     // The status page's return check and payment button: the token is the only credential.
     public async Task<OnlinePaymentCheckResponse> PaymentCheckAsync(
@@ -377,8 +390,8 @@ public sealed class OnlineRequestService(
         CancellationToken ct
     ) =>
         await db
-            .OnlineRequests.AwaitingPayment(restaurantId, now)
-            .Where(r => r.BrowserKey == browserKey && r.Id != submittedId)
+            .OnlineRequests.PendingCheckout(restaurantId, browserKey, now)
+            .Where(r => r.Id != submittedId)
             .ExecuteUpdateAsync(
                 u =>
                     u.SetProperty(r => r.BrowserKey, (string?)null)
@@ -430,8 +443,8 @@ public sealed class OnlineRequestService(
         // one is its latest submission.
         var awaiting = await db
             .OnlineRequests.AsNoTracking()
-            .AwaitingPayment(restaurantId, now)
-            .Where(r => r.BrowserKey == browserKey)
+            .PendingCheckout(restaurantId, browserKey, now)
+            .Where(r => r.ExpiresAt > now - OnlineOrderStatusService.LinkLifetime)
             .OrderByDescending(r => r.SubmittedAt)
             .ThenByDescending(r => r.Id)
             .Select(StoredFields)
@@ -484,7 +497,9 @@ public sealed class OnlineRequestService(
         r.ExpiresAt,
         r.RequestedPickupAt,
         r.PaymentMethod,
-        r.AuthorizedAt
+        r.AuthorizedAt,
+        r.CheckoutSessionId != null,
+        r.PaymentSettledAt
     );
 
     private Task<Stored?> StoredAsync(
@@ -659,6 +674,8 @@ public sealed class OnlineRequestService(
         DateTime ExpiresAt,
         DateTime? RequestedPickupAt,
         OnlinePaymentMethod PaymentMethod,
-        DateTime? AuthorizedAt
+        DateTime? AuthorizedAt,
+        bool HasCheckout,
+        DateTime? PaymentSettledAt
     );
 }

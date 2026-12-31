@@ -91,11 +91,9 @@ public sealed class AccountTestHost(
         // Development loads user secrets, which may hold the developer's `stripe listen` secret.
         builder.UseSetting("Stripe:DevelopmentWebhookSecret", stripeWebhookSecret ?? "");
         StripeService.Now = () => Clock.GetUtcNow();
-        if (push)
-        {
-            builder.UseSetting("WebPush:PrivateKey", PushPrivateKey);
-            builder.UseSetting("WebPush:Subject", PushSubject);
-        }
+        // Override both settings even when off: local user secrets can enable push.
+        builder.UseSetting("WebPush:PrivateKey", push ? PushPrivateKey : "");
+        builder.UseSetting("WebPush:Subject", push ? PushSubject : "");
         builder.ConfigureServices(services =>
         {
             services.AddTransient<IStartupFilter, ClientIpStartupFilter>();

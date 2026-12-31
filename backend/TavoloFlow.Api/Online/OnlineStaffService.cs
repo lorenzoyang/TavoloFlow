@@ -117,7 +117,7 @@ public sealed class OnlineStaffService(
     // A request paid online is captured first, outside any transaction like every Stripe call, after an
     // unlocked check of everything that could still refuse the acceptance: a capture without an order can
     // only be refunded, and Stripe keeps its fee on refunds. The transaction then checks it all again.
-    // If it fails anyway, the request either still waits (accepting again replays the same capture) or
+    // If it fails anyway, the request either still waits (accepting again verifies the capture) or
     // has ended, and the settlement, woken at once, refunds the capture.
     public async Task<OnlineActiveOrderResponse> AcceptAsync(
         Guid restaurantId,
@@ -158,15 +158,7 @@ public sealed class OnlineStaffService(
             await db.Restaurants.AsNoTracking().SingleOrDefaultAsync(r => r.Id == restaurantId, ct)
             ?? throw DiningErrors.RestaurantNotFound();
         _ = await PlanAsync(current, submitted, input, clock.GetUtcNow().UtcDateTime, ct);
-        if (
-            await payments.CaptureAsync(
-                restaurantId,
-                id,
-                submitted.PaymentIntentId!,
-                submitted.PaymentAmountCents!.Value,
-                ct
-            )
-        )
+        if (await payments.CaptureAsync(submitted, current.CurrencyCode, ct))
             return true;
         // The settlement may have released the hold of a request that ended meanwhile.
         var latest = await db.OnlineRequests.AsNoTracking().SingleAsync(r => r.Id == id, ct);

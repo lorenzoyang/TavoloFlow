@@ -30,7 +30,6 @@ public sealed class OnlineOrderStatusService(ApplicationDbContext db, TimeProvid
                 .SingleOrDefaultAsync(r => r.StatusToken == token, ct)
             ?? throw OnlineErrors.OrderNotFound();
         var now = clock.GetUtcNow().UtcDateTime;
-        var phase = OnlineRequestState.Phase(request, now);
         BillSummaryResponse? bill = null;
         OnlineOrderLineResponse[] items;
         if (request.SessionId is { } sessionId)
@@ -73,6 +72,16 @@ public sealed class OnlineOrderStatusService(ApplicationDbContext db, TimeProvid
         )
             throw OnlineErrors.OrderNotFound();
         var restaurant = request.Restaurant;
+        var verifying = OnlineRequestState.PaymentVerifying(
+            request.ExpiresAt,
+            request.AuthorizedAt,
+            request.CheckoutSessionId != null,
+            request.PaymentSettledAt,
+            now
+        );
+        var phase = verifying
+            ? OnlineRequestPhase.AwaitingPayment
+            : OnlineRequestState.Phase(request, now);
         // Before acceptance the coupon applies to the submitted total; afterwards the bill's own discount
         // follows the dishes still charged.
         var coupon = bill is null
@@ -117,7 +126,10 @@ public sealed class OnlineOrderStatusService(ApplicationDbContext db, TimeProvid
                 ? ApiEnum.Text(cancelReason)
                 : null,
             request.PaymentAmountCents is { } held ? Payment(request, held, testMode) : null
-        );
+        )
+        {
+            PaymentVerifying = verifying,
+        };
     }
 
     // Before acceptance the settlement either released the hold or, when a failed acceptance had already

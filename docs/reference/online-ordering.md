@@ -403,8 +403,9 @@ opens the payment page outside any transaction; the answer adds:
 
 | Field           | Value                                                                                                            |
 | --------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `paymentStatus` | `AWAITING` (not paid), `AUTHORIZED` (hold placed: with staff, or ended) or `LAPSED` (page expired unpaid); omitted offline |
-| `paymentUrl`    | Stripe's payment page, only in a POST's answer while `AWAITING`                                                  |
+| `paymentStatus` | `AWAITING` (outcome unknown), `AUTHORIZED` (hold recorded) or `LAPSED` (expired unpaid), omitted offline |
+| `paymentVerifying` | Present and true only while a stored checkout has passed its payment deadline without a confirmed outcome |
+| `paymentUrl`    | Stripe's payment page, only in a POST's answer while the customer can still pay |
 | `expiresAt`     | payment deadline while awaiting the hold, then the staff decision deadline described below |
 
 Recovery by client request ID returns the same fields without `paymentUrl`. A page that cannot be
@@ -453,9 +454,17 @@ Both updates apply only while the connection used for the call is still current.
 **Payment check.** `POST /api/public/online-orders/{token}/payment-check` (public CSRF, no body, 30 per
 IP per ten minutes, `OnlineRateLimits:PaymentChecksPerIpPerTenMinutes`) returns `{ paymentUrl }`: the
 payment page while the request still awaits payment (created if missing), otherwise null; a completed
-page records the hold on the way. The status page calls it once on arrival while awaiting payment (the
-return from Stripe usually beats the webhook) and again for "Pay X €". It persists no browser marker:
-it only records what Stripe confirms, so repeating it is harmless.
+page records the hold on the way. While payment is possible the status page calls it once on
+arrival (the return from Stripe usually beats the webhook) and again for "Pay X €". The check
+records only what Stripe confirms, so repeating it is harmless and needs no browser marker.
+
+**At the payment deadline.** A stored checkout can have a valid hold that Stripe has yet to report.
+While there is no authorization and `payment_settled_at` is null, customer receipts keep `AWAITING`
+and the status page keeps `AWAITING_PAYMENT`, both with `paymentVerifying: true`. The cart keeps its
+original intent. The menu, checkout and status page warn against ordering again and poll with GET
+only. They offer neither another payment nor an edit or resubmission. A webhook or settlement can
+still confirm the hold. Once settlement rules it out the result becomes `LAPSED` / `EXPIRED`.
+An expired request without a stored page can lapse immediately because no link was offered.
 
 **Webhook.** `POST /api/webhooks/stripe/{restaurantId}` is called by Stripe, not a browser: anonymous,
 `[ExternalCallback]` so the global CSRF filter skips it, outside the customer rate limits, at most
@@ -489,16 +498,18 @@ quote again and reprices the fee for changed dishes from the saved distance and 
 without asking Geoapify again; a changed address needs a new lookup, a quote past its 30 minutes is
 refused with `DELIVERY_QUOTE_INVALID` as usual, and a pickup time no longer offered asks for another.
 
-`ordering-context` also returns `awaitingPayment`: this browser's latest submission while it still
-awaits payment. Every successful submission, offline too, clears both linkage keys of the same
-browser's older requests still awaiting payment, in its own transaction, so an order the customer gave
-up on is never offered again once they have ordered anew, whether after "Change order", after closing
-the tab or from another tab. Clearing the keys is what makes this durable: a query for "no newer
+`ordering-context` also returns `awaitingPayment` for this browser's latest payable or verifying
+submission within the status link lifetime. Every successful submission, offline too, clears both
+linkage keys of the same browser's older payable or verifying requests in its own transaction.
+This keeps a superseded request from resurfacing after "Change order", closing the tab or ordering
+from another tab. Clearing the keys is what makes this durable: a query for "no newer
 request from this browser" would fail once acceptance clears the newer request's keys. The old
 payment page stays open until it lapses; a hold the customer still places on it is recorded as usual
-and staff see the request, but it takes no browser or IP slot. `awaitingPayment` blocks nothing, and
-the menu offers to continue paying or view it unless it is the cart's own, one given up on in this tab
-or an order of this browser is waiting for staff (`otherUnpaidOrder`): paying it would put a second
+and staff see the request, but it takes no browser or IP slot. A verifying payment pauses checkout
+in the browser and offers only the status link, even if the customer previously left its payment page.
+For a payable request the menu offers to continue paying or view it unless it is the cart's own,
+one given up on in this tab or an order of this browser is waiting for staff
+(`otherUnpaidOrder`): paying it would put a second
 order before staff, and the device's remembered order link would point to the unpaid one. The menu's
 "order in progress" link skips orders awaiting payment.
 
@@ -617,6 +628,9 @@ memory. Staff, the cap and the per-browser and per-IP slots use
 neither fill the waiting cap nor block switching online ordering off. The platform services switch
 already uses it: turning online ordering off is refused while a request is undecided (waiting or
 awaiting payment) or an online session is ACTIVE; turning dine-in off looks only at ACTIVE dine-in sessions.
+The customer-only verification indication leaves these internal phases, the settlement scan and
+the status link's 24-hour limit unchanged. `PendingCheckout` uses `ix_online_requests_unsettled`
+to include unresolved checkouts when reading or removing the browser link.
 
 `online_requests` keeps the daily number (`business_date`, `number`, unique per restaurant and day,
 shared by pickup and delivery), a random status token, the fulfillment (`PICKUP`/`DELIVERY`), the
@@ -721,8 +735,8 @@ or both NULL (`ck_online_request_source`). The IP comes from `RemoteIpAddress` a
 processing, with IPv4-mapped IPv6 normalized; unavailable IPs share the `unknown` bucket. These are
 linkage keys, not anonymization guarantees. They are never returned or logged. Acceptance and
 rejection clear them in their own conditional update, because a decided request no longer occupies a
-waiting slot; a request still awaiting payment loses them when the same browser submits again
-successfully (see [Back on the menu](#online-payment)); an expired request keeps them until the
+waiting slot. A payable or verifying request loses them when the same browser submits again
+successfully (see [Back on the menu](#online-payment)). Other expired requests keep them until the
 contact cleanup of the next successful submission clears data older than 30 days. The existing waiting index bounds source checks; there are
 no extra queue counters or cleanup jobs.
 
@@ -889,15 +903,16 @@ returns the same receipt as submission. `ONLINE_REQUEST_NOT_FOUND` (404) only me
 request has not been found yet, and a slug that no longer exists is `ONLINE_LINK_NOT_FOUND`.
 
 The status page reads one Repeatable Read snapshot by token (`ONLINE_ORDER_NOT_FOUND`, 404, for an
-unknown token). It returns `restaurant { id, name, slug, currencyCode, defaultLanguage, theme, publicPhone
-}`, `number`, `customerName`, `fulfillment`, `submittedAt`, `expiresAt`, `phase` (`WAITING`, `EXPIRED`,
-`REJECTED` or `ACCEPTED`, from `OnlineRequestState`), `rejectReason`, `estimatedAt`, `sessionStatus` and
+unknown token). It returns `restaurant { id, name, slug, currencyCode, defaultLanguage, theme, publicPhone,
+dineInEnabled }`, `number`, `customerName`, `fulfillment`, `submittedAt`, `expiresAt`, `phase` (`AWAITING_PAYMENT`,
+`WAITING`, `EXPIRED`, `REJECTED` or `ACCEPTED`), the optional `paymentVerifying` flag,
+`rejectReason`, `estimatedAt`, `sessionStatus` and
 `closeReason` once accepted, `items`, `coupon` (`{ code, percentOff, discountCents }` or null),
 `deliveryFeeCents` (a quoted fee before acceptance, the session's after), `totalAmountCents`,
 `requestedPickupAt`, `awaitingPreparation`, `pickupTimeReached`, the nullable
-`reservationCancelReason` and `payment` (`{ amountCents, authorized, captured, testMode }` for an online
-payment, null offline: the amount, whether the hold is placed and whether acceptance captured it). Before
-acceptance the items are the submitted snapshot (`status` null) and the total is the submitted item
+`reservationCancelReason` and `payment` (null offline). An online payment includes `amountCents`,
+`authorized`, `captured`, `testMode`, `released`, `refundCents` and `refunded`. Before acceptance
+the items are the submitted snapshot (`status` null) and the total is the submitted item
 total less the coupon's discount (`OnlineCoupons.DiscountCents`, rounded down) plus any quoted fee; after acceptance they are the order items with their status and the
 total is the session's bill amount (`SessionSummaries`, with the fee while any dish counts and the
 bill's own coupon discount, which follows cancellations). It
@@ -1278,10 +1293,13 @@ refunded, and Stripe keeps its fee on refunds:
 1. Without locks, `PlanAsync` checks everything that could still refuse: the request still waiting,
    online ordering enabled, the restaurant active, the minutes among the choices, the reservation's
    preparation start and the delivery fields.
-2. Outside any transaction, `OnlinePayments.CaptureAsync` captures the whole hold
-   (`POST /v1/payment_intents/{id}/capture`, idempotency key `capture:{requestId}`, since the page
-   already uses `checkout:{requestId}` and Stripe's keys are account-wide). It counts only `succeeded`
-   with exactly `payment_amount_cents` received; anything else logs one warning without amounts.
+2. Outside any transaction, each explicit acceptance reads the current PaymentIntent with its latest
+   charge. The intent ID, currency and amount must match the request, and the charge must
+   explicitly report zero refunded. Missing charge data or any refund prevents acceptance.
+   A full `requires_capture` hold with nothing received is captured while the deadline still allows it
+   (`POST /v1/payment_intents/{id}/capture`, key `capture:{requestId}`). Both calls share ten seconds.
+   An existing `succeeded` payment, including a manual capture in Stripe, needs no second capture.
+   In both cases acceptance requires `succeeded` with the matching currency and full amount received.
 3. The transaction above runs `PlanAsync` again under its locks, creates the order and writes
    `captured_at` with the acceptance and `online_paid_cents` on the session.
 
@@ -1290,9 +1308,10 @@ phase: an ended request returns `ONLINE_REQUEST_CHANGED`, a waiting one `ONLINE_
 (503), which the page treats as definitive because nothing was written. A refused key sets
 `stripe_accounts.failed_at`, and the next successful call clears it. When the capture succeeds but the
 transaction refuses (the restaurant was suspended meanwhile, say), the request keeps waiting and
-accepting again repeats the same capture, which Stripe answers with the first. A request that ended
-during the capture keeps the captured money until the settlement refunds it in full; the failed
-acceptance wakes it at once.
+accepting again checks the current charge. Stripe's [idempotency records](https://docs.stripe.com/api/idempotent_requests)
+can expire before a reservation's decision deadline, and a cached response cannot show a later refund.
+When the request ends during capture, the failed acceptance wakes settlement immediately
+to refund the payment in full.
 
 Rejection owns a transaction and locks only the request row UPDATE. It then reads time from
 `TimeProvider`, checks `OnlineRequestState.Phase` and conditionally updates the still-waiting row with
@@ -1664,14 +1683,16 @@ discarded.
   line, locale, URLs, expiry, idempotency key) and no push on submission; the return check recording
   the hold once with one paid push and its TTL, repeats changing nothing, the pending order by expiry;
   a booking's hold recorded outside the hours waiting for the opening, with `pickupAt` in its push;
-  a hold learned too late and an unpaid page never reaching staff, lapsing to `LAPSED`; a page that
+  verification across expiry, a delayed webhook racing settlement, the status link lifetime,
+  a hold learned too late and a confirmed unpaid page never reaching staff, a page that
   cannot be created (503, kept for a retry that gets the same page) and `failed_at` set and cleared;
   awaiting payment taking no browser slot but keeping online ordering on.
 - `OnlinePaymentCaptureTests`: acceptance capturing once before the order (a coupon and a quoted
   delivery fee in the captured total, the bill's `payment`, the active list's `paidCents`, the status
   page's `captured`), offline acceptance never calling Stripe, a Stripe outage and a revoked key
   answering `ONLINE_PAYMENT_CAPTURE_FAILED` with the request still waiting and `failed_at` set then
-  cleared, a lost capture answer retried without a second capture, refusals before the capture (minutes,
+  cleared, recovery after a lost response even after the idempotency key expires, manual captures,
+  refunds before a retry, competing acceptances, refusals before the capture (minutes,
   suspended, expired) never capturing, a capture refused under the locks accepted later without
   capturing twice, a rejection or expiry during the capture creating no order, and
   `SESSION_PREPAID` for a prepaid delivery's fee.

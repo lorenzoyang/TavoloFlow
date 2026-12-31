@@ -104,6 +104,7 @@ public sealed class PushSubscriptionTests(PostgreSqlFixture database)
             var invalid in new object[]
             {
                 Device("http://fcm.googleapis.com/fcm/send/abc"),
+                Device(Fcm() + "\0"),
                 Device("https://example.com/push/abc"),
                 Device("https://fcm.googleapis.com.example.com/fcm/send/abc"),
                 Device("https://fcm.googleapis.com:8443/fcm/send/abc"),
@@ -311,6 +312,16 @@ public sealed class PushSubscriptionTests(PostgreSqlFixture database)
             await db.SaveChangesAsync();
         }
         using var owner = await LoginAsync(host, shop.Owner);
+        await AssertErrorAsync(
+            await SendAsync(
+                owner,
+                HttpMethod.Delete,
+                Subscription,
+                new { endpoint = mine.Endpoint + "\0" }
+            ),
+            HttpStatusCode.BadRequest,
+            "VALIDATION_FAILED"
+        );
         foreach (var endpoint in new[] { mine.Endpoint, mine.Endpoint, theirs.Endpoint })
             Assert.Equal(
                 HttpStatusCode.NoContent,

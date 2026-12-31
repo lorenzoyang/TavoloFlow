@@ -62,7 +62,11 @@ public sealed class StripeSettlementTests(PostgreSqlFixture database)
         await round;
         var response = await SubmittedAsync(await retry, HttpStatusCode.OK);
         Assert.Null(response.PaymentUrl);
-        Assert.Equal(OnlineSubmissionResponse.Lapsed, response.PaymentStatus);
+        Assert.Equal(
+            pageFirst ? OnlineSubmissionResponse.Awaiting : OnlineSubmissionResponse.Lapsed,
+            response.PaymentStatus
+        );
+        Assert.Equal(pageFirst, response.PaymentVerifying);
         var request = await RequestAsync(database, id);
         Assert.Equal(pageFirst, request.CheckoutSessionId != null);
         Assert.Equal(!pageFirst, request.PaymentSettledAt != null);

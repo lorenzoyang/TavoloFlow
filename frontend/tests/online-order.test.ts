@@ -327,6 +327,10 @@ test("a stored submission is placed, paid now, still unpaid or lapsed", () => {
   assert.equal(submissionOutcome({ paymentStatus: "AWAITING", paymentUrl: url }), "pay");
   // A recovery read carries no page: the customer continues when they choose.
   assert.equal(submissionOutcome({ paymentStatus: "AWAITING" }), "unpaid");
+  assert.equal(
+    submissionOutcome({ paymentStatus: "AWAITING", paymentVerifying: true, paymentUrl: url }),
+    "verifying",
+  );
   assert.equal(submissionOutcome({ paymentStatus: "LAPSED" }), "lapsed");
   // The tab leaves only for an HTTPS page.
   for (const bad of [
@@ -574,7 +578,7 @@ type Status = Pick<
   | "rejectReason"
   | "totalAmountCents"
 > &
-  Partial<Pick<OnlineOrder, "payment">>;
+  Partial<Pick<OnlineOrder, "payment" | "paymentVerifying">>;
 const line = (status: OnlineOrder["items"][number]["status"]) => ({
   itemCode: null,
   nameZh: null,
@@ -616,6 +620,12 @@ test("the status page follows the phase, then the session and its dishes", () =>
       },
       "awaitingPayment",
       "awaitingPayment",
+      false,
+    ],
+    [
+      { phase: "AWAITING_PAYMENT", sessionStatus: null, paymentVerifying: true },
+      "paymentVerifying",
+      "paymentVerifying",
       false,
     ],
     // Expired before payment: nothing reached the restaurant.
@@ -846,6 +856,10 @@ test("an accepted offline order asks for its open bill", () => {
 // Three steps (sent, accepted, ready); a collected order is past the last one, every step done.
 test("only an order going ahead shows its progress", () => {
   const expected: Record<OrderView, number | null> = {
+    awaitingPayment: null,
+    paymentVerifying: null,
+    unpaid: null,
+    accepted: null,
     waiting: 0,
     preparing: 1,
     scheduled: 1,
@@ -1292,6 +1306,14 @@ test("the menu offers paying another unpaid order only while nothing waits for t
   const context = { pending: null, awaitingPayment: unpaid };
   assert.equal(otherUnpaidOrder(context, { own: unpaid.statusToken, released: null }), null);
   assert.equal(otherUnpaidOrder(context, { own: undefined, released: unpaid.statusToken }), null);
+  const verifying = { ...unpaid, paymentVerifying: true };
+  assert.equal(
+    otherUnpaidOrder(
+      { pending: null, awaitingPayment: verifying },
+      { own: undefined, released: unpaid.statusToken },
+    ),
+    verifying,
+  );
   assert.equal(
     otherUnpaidOrder(context, { own: "c".repeat(43), released: "d".repeat(43) }),
     unpaid,

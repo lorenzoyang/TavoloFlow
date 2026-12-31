@@ -57,8 +57,7 @@ public sealed class PlatformPushDevices(
 
     public Task RemoveAsync(Guid userId, string? endpoint, CancellationToken ct)
     {
-        if (endpoint is null || endpoint.Length > PushEndpoints.MaxLength)
-            throw ApiException.Validation("The push endpoint is invalid.", "endpoint", "Too long.");
+        PushEndpoints.ValidateForRemoval(endpoint);
         return db
             .PlatformPushSubscriptions.Where(s =>
                 s.PlatformUserId == userId && s.Endpoint == endpoint
