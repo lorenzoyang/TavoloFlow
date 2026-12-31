@@ -271,6 +271,7 @@ export function OnlineDetail({
       )}
       <ClosureDialog
         confirmation={noShowBill}
+        forceBackdrop
         checked={checked}
         setChecked={setChecked}
         changed={!!noShowBill && changed(noShowBill.bill)}
@@ -286,6 +287,7 @@ export function OnlineDetail({
       />
       <DeliveryFeeDialog
         edit={edit}
+        forceBackdrop
         setEdit={setEdit}
         changed={!!edit && changed(edit.bill)}
         locked={locked}

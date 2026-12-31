@@ -17,6 +17,7 @@ export type FeeEdit = { bill: BillSummary; text: string };
 // The owner's correction of an open delivery's fee, with the total it leads to.
 export function DeliveryFeeDialog({
   edit,
+  forceBackdrop,
   setEdit,
   changed,
   locked,
@@ -25,6 +26,7 @@ export function DeliveryFeeDialog({
   save,
 }: {
   edit: FeeEdit | null;
+  forceBackdrop?: boolean;
   setEdit: (edit: FeeEdit | null) => void;
   // The bill moved on since it was frozen: this correction no longer applies.
   changed: boolean;
@@ -40,6 +42,7 @@ export function DeliveryFeeDialog({
   return (
     <ConfirmDialog
       open={!!edit}
+      forceBackdrop={forceBackdrop}
       title={m.online.editFee}
       description={m.online.editFeeHint}
       confirmLabel={m.online.saveFee}

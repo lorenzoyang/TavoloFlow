@@ -395,6 +395,7 @@ test("an owner's immediate pickup keeps no-show separate from dish cancellation"
   // This short order has room for both buttons without moving the trigger.
   expect(Math.abs((await trigger.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1);
   await group.getByRole("button", { name: "Customer didn’t come" }).tap();
+  await expect(page.locator('[data-slot="alert-dialog-overlay"]')).toBeVisible();
   await expect(page.getByRole("alertdialog").getByRole("checkbox")).not.toBeChecked();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("alertdialog")).toBeHidden();
@@ -435,6 +436,26 @@ test("staff choose a line, go back and confirm only the selected cancellation", 
   await expect(dialog).toContainText("Closing refunds the customer € 24.00");
   await dialog.getByRole("button", { name: "Close" }).click();
   expect(shop.writes).toHaveLength(1);
+});
+
+test("delivery dialogs dim the order in both the sheet and the detail column", async ({ page }) => {
+  const shop = await setup(page, { accepted: true, owner: true, delivery: true });
+  const group = page.getByRole("group", { name: "Order actions" });
+  const overlay = page.locator('[data-slot="alert-dialog-overlay"]');
+  for (const width of [360, 1440]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto(acceptedOrder);
+    await page.getByRole("button", { name: "Order actions" }).tap();
+    for (const name of ["Edit delivery fee", "Not delivered"]) {
+      await group.getByRole("button", { name }).tap();
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+      await expect(overlay).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(overlay).toBeHidden();
+      await expect(group).toBeVisible();
+    }
+  }
+  expect(shop.writes).toEqual([]);
 });
 
 test("delivery actions follow payment rules and a bill change invalidates confirmation", async ({

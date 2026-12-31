@@ -1377,7 +1377,8 @@ appears below the total when at least one action is available. It starts collaps
 and expands below the heading. If the actions extend below the visible detail, the detail scrolls
 just enough to reveal them, instantly with reduced motion. Refreshes never repeat this scroll.
 Staff can cancel a dish or an eligible reservation. Only the OWNER can correct a delivery fee or
-record a no-show or failed delivery.
+record a no-show or failed delivery. Each action opens a dialog that dims the order behind it,
+including when the detail is open in a phone sheet.
 
 **Cancel dish** opens a single dialog. Staff pick a NEW line by its name, quantity, options, remarks
 and amount. A single eligible line goes straight to confirmation. Before cancelling the entire line,

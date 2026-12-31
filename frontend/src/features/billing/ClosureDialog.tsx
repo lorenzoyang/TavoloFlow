@@ -50,6 +50,7 @@ function ClosureAmounts({ bill }: { bill: BillSummary }) {
 // words of that bill, also while it fades out.
 export function ClosureDialog({
   confirmation,
+  forceBackdrop,
   checked,
   setChecked,
   changed,
@@ -61,6 +62,7 @@ export function ClosureDialog({
   dismiss,
 }: {
   confirmation: Confirmation | null;
+  forceBackdrop?: boolean;
   checked: boolean;
   setChecked: (checked: boolean) => void;
   // The bill moved on since it was frozen: nothing can be confirmed any more.
@@ -81,6 +83,7 @@ export function ClosureDialog({
   return (
     <ConfirmDialog
       open={!!confirmation}
+      forceBackdrop={forceBackdrop}
       title={
         copy
           ? confirmation.bill.online
