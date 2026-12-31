@@ -6,79 +6,116 @@ const token = "z".repeat(43);
 
 async function setup(
   page: Page,
-  { mixed = false, paid = false, closed = false, afterHours = false } = {},
+  {
+    mixed = false,
+    paid = false,
+    closed = false,
+    afterHours = false,
+    accepted = false,
+    owner = false,
+    delivery = false,
+    lineCount = 1,
+  } = {},
 ) {
   const now = Date.now();
   const time = (min: number) => new Date(now + min * 60000).toISOString();
   const item = {
-    id: id(6),
-    itemCode: "R1",
+    menuItemId: null,
+    allergenCodes: [],
     nameEn: "Tonkotsu ramen",
     nameIt: "Ramen tonkotsu",
     nameZh: "豚骨拉面",
     quantity: 1,
     unitPriceCents: 1200,
-    options: [],
-    remark: null,
   };
+  const dishes = Array.from({ length: lineCount }, (_, i) => ({
+    ...item,
+    id: id(6 + i),
+    itemCode: "R" + (i + 1),
+    options:
+      i === 1
+        ? [
+            {
+              nameEn: "Spicy",
+              nameIt: "Piccante",
+              nameZh: "辣",
+              groupNameEn: "Broth",
+              groupNameIt: "Brodo",
+              groupNameZh: "汤底",
+              priceDeltaCents: 0,
+            },
+          ]
+        : [],
+    remark: i === 1 ? "No onion" : null,
+  }));
+  const fee = delivery ? 300 : null;
+  const subtotal = item.unitPriceCents * lineCount;
   const pickup = time(closed ? -5 : 60);
   const request = {
     id: id(3),
     number: 7,
-    fulfillment: "PICKUP",
+    fulfillment: delivery ? "DELIVERY" : "PICKUP",
     customerName: "Elena Rossi",
     customerPhone: "+390000000000",
-    deliveryAddress: null,
+    deliveryAddress: delivery ? "Via Roma 1, Milano" : null,
     deliveryNotes: null,
     submittedAt: time(-2),
     expiresAt: time(8),
     defaultLanguage: "it",
-    items: [item],
-    itemsTotalCents: 1200,
+    items: dishes,
+    itemsTotalCents: subtotal,
     coupon: null,
-    deliveryFeeCents: null,
+    deliveryFeeCents: fee,
     deliveryDistanceMeters: null,
-    requestedPickupAt: pickup,
+    requestedPickupAt: delivery ? null : pickup,
     availablePreparationMinutes: mixed ? [10, 20, 30, 45] : null,
     paid,
-    heldCents: paid ? 1200 : null,
-  };
-  const active = {
-    sessionId,
-    number: 7,
-    channel: "PICKUP",
-    customerName: request.customerName,
-    customerPhone: request.customerPhone,
-    acceptedAt: time(0),
-    estimatedAt: pickup,
-    requestedPickupAt: pickup,
-    kitchenStartsAt: null,
-    awaitingPreparation: false,
-    deliveryAddress: null,
-    deliveryNotes: null,
-    itemCount: 1,
-    newItemCount: 1,
-    readyItemCount: 0,
-    deliveryFeeCents: null,
-    paidCents: request.heldCents,
-    coupon: null,
-    totalAmountCents: 1200,
+    heldCents: paid ? subtotal + (fee ?? 0) : null,
   };
   const writes: unknown[] = [];
+  const cancelled = new Set<string>();
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname.slice(4);
+    const cancel =
+      route.request().method() === "POST" &&
+      path.match(/^\/staff\/orders\/[^/]+\/items\/([^/]+)\/cancel$/);
+    if (cancel) {
+      writes.push(path);
+      cancelled.add(cancel[1]);
+    }
+    const payable = subtotal - cancelled.size * item.unitPriceCents;
+    const active = {
+      sessionId,
+      number: 7,
+      channel: request.fulfillment,
+      customerName: request.customerName,
+      customerPhone: request.customerPhone,
+      acceptedAt: time(0),
+      estimatedAt: pickup,
+      requestedPickupAt: request.requestedPickupAt,
+      kitchenStartsAt: null,
+      awaitingPreparation: false,
+      deliveryAddress: request.deliveryAddress,
+      deliveryNotes: null,
+      itemCount: lineCount,
+      newItemCount: lineCount - cancelled.size,
+      readyItemCount: 0,
+      deliveryFeeCents: fee,
+      paidCents: request.heldCents,
+      coupon: null,
+      totalAmountCents: payable ? payable + (fee ?? 0) : 0,
+    };
     if (path === "/staff/online/requests/" + request.id + "/accept") {
+      accepted = true;
       writes.push(route.request().postDataJSON());
       return route.fulfill({ json: active });
     }
-    const items = [
-      {
-        ...item,
-        status: closed ? "READY" : "NEW",
-        readyAt: closed ? time(0) : null,
-        cancelledAt: null,
-      },
-    ];
+    const items = dishes.map((dish) => ({
+      ...dish,
+      status: cancelled.has(dish.id) ? "CANCELLED" : closed ? "READY" : "NEW",
+      readyAt: closed ? time(0) : null,
+      cancelledAt: cancelled.has(dish.id) ? time(0) : null,
+    }));
     const summary = {
       sessionId,
       channel: active.channel,
@@ -87,20 +124,20 @@ async function setup(
       online: {
         ...active,
         payment: paid
-          ? { paidCents: 1200, refundCents: closed ? 0 : null, refundedAt: null }
+          ? { paidCents: active.paidCents, refundCents: closed ? 0 : null, refundedAt: null }
           : null,
       },
       status: closed ? "CLOSED" : "ACTIVE",
       openedAt: time(-1),
       closedAt: closed ? time(0) : null,
       closeReason: closed ? "AUTO_CLOSED" : null,
-      deliveryFeeCents: null,
-      billVersion: 1,
+      deliveryFeeCents: fee,
+      billVersion: 1 + cancelled.size,
       orderCount: 1,
-      itemCount: 1,
-      newItemCount: closed ? 0 : 1,
-      cancelledItemCount: 0,
-      totalAmountCents: 1200,
+      itemCount: lineCount,
+      newItemCount: closed ? 0 : active.newItemCount,
+      cancelledItemCount: cancelled.size,
+      totalAmountCents: active.totalAmountCents,
     };
     const detail = {
       summary,
@@ -108,24 +145,28 @@ async function setup(
         {
           id: id(5),
           sessionId,
+          channel: active.channel,
+          tableLabel: null,
+          online: active,
           defaultLanguage: "it",
           createdAt: time(-1),
           status: closed ? "PROCESSED" : "NEW",
           processedAt: summary.closedAt,
-          totalAmountCents: 1200,
-          payableAmountCents: 1200,
+          totalAmountCents: subtotal,
+          payableAmountCents: payable,
           items,
         },
       ],
       nextCursor: null,
     };
+    if (cancel) return route.fulfill({ json: detail.orders[0] });
     const date = time(0).slice(0, 10);
     const replies: Record<string, unknown> = {
       "/auth/me": {
         restaurantId: id(1),
         userId: id(2),
         username: "staff",
-        role: "STAFF",
+        role: owner ? "OWNER" : "STAFF",
         restaurantName: "Demo Ramen",
         restaurantTheme: "LACQUER",
         services: { online: true, dineIn: mixed },
@@ -134,11 +175,11 @@ async function setup(
       "/staff/push/key": { publicKey: null },
       "/auth/csrf": { token: "test" },
       "/staff/online/pending": {
-        items: writes.length || closed ? [] : [request],
+        items: accepted || closed ? [] : [request],
         now: time(0),
         delivery: null,
       },
-      "/staff/online/active": { items: writes.length && !closed ? [active] : [] },
+      "/staff/online/active": { items: accepted && !closed ? [active] : [] },
       "/staff/online/not-accepted": { items: [], now: time(0) },
       "/staff/online/settings": {
         status: afterHours ? "SCHEDULED_ONLY" : "OPEN",
@@ -185,7 +226,7 @@ async function setup(
         estimatedAt: pickup,
         awaitingPreparation: false,
         pickupTimeReached: true,
-        totalAmountCents: 1200,
+        totalAmountCents: active.totalAmountCents,
         payment: null,
       },
     };
@@ -195,6 +236,8 @@ async function setup(
   });
   return {
     writes,
+    cancelled,
+    request,
     close() {
       closed = true;
     },
@@ -240,6 +283,164 @@ for (const [language, accept, history, automatic] of [
     },
   );
 }
+
+const acceptedOrder = "/staff/online?sessionId=" + sessionId;
+
+for (const [language, actions, cancelDish, choose, close] of [
+  ["zh", "订单操作", "取消菜品", "请选择要取消的菜品", "关闭"],
+  ["it", "Azioni ordine", "Annulla piatto", "Scegli il piatto da annullare", "Chiudi"],
+  ["en", "Order actions", "Cancel dish", "Choose the dish to cancel", "Close"],
+]) {
+  test(
+    "order actions expand below the trigger and long choices scroll in " + language,
+    async ({ page }) => {
+      const shop = await setup(page, { accepted: true, lineCount: 20 });
+      shop.request.items[1].remark = "5nigiri,8uramaki,6hosomaki".repeat(6);
+      const longName = "Ramen".repeat(16);
+      Object.assign(shop.request.items[0], {
+        nameZh: longName,
+        nameIt: longName,
+        nameEn: longName,
+      });
+      await mockScreen(page);
+      await page.addInitScript(
+        (lang) => localStorage.setItem("tavoloflow:staff-language", lang),
+        language,
+      );
+      const trigger = page.getByRole("button", { name: actions });
+      const group = page.getByRole("group", { name: actions });
+      const dialog = page.getByRole("alertdialog");
+      for (const width of [360, 820, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(acceptedOrder);
+        await expect(trigger).toHaveAttribute("aria-expanded", "false");
+        await expect(group).toBeHidden();
+        await page.evaluate(() => document.fonts.ready);
+        await trigger.scrollIntoViewIfNeeded();
+        const before = await trigger.boundingBox();
+        await trigger.tap();
+        await expect(trigger).toHaveAttribute("aria-expanded", "true");
+        await expect(group).toBeVisible();
+        expect(before!.height).toBeGreaterThanOrEqual(44);
+        // The shared button moves down one pixel while pressed.
+        expect(Math.abs((await trigger.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1);
+        expect((await group.boundingBox())!.y).toBeGreaterThanOrEqual(before!.y + before!.height);
+        await group.getByRole("button", { name: cancelDish }).click();
+        await expect(dialog).toHaveAccessibleName(choose + " · #7");
+        await expect(page.locator('[data-slot="alert-dialog-overlay"]')).toBeVisible();
+        const first = dialog.getByRole("button", { name: /R1 / });
+        const last = dialog.getByRole("button", { name: /R20 / });
+        await expect(first).toBeInViewport();
+        await last.scrollIntoViewIfNeeded();
+        await expect(first).not.toBeInViewport();
+        await expect(dialog.getByRole("heading")).toBeInViewport();
+        const dismiss = dialog.getByRole("button", { name: close });
+        await expect(dismiss).toBeInViewport();
+        for (const area of [page.locator('[data-slot="detail-scroll"]'), dialog, first]) {
+          expect(await area.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        }
+        await dismiss.click();
+        await expect(dialog).toBeHidden();
+        await trigger.click();
+        await expect(group).toBeHidden();
+      }
+      expect(shop.writes).toEqual([]);
+    },
+  );
+}
+
+test("an owner's immediate pickup keeps no-show separate from dish cancellation", async ({
+  page,
+}) => {
+  const shop = await setup(page, { accepted: true, owner: true, lineCount: 2 });
+  shop.request.requestedPickupAt = null;
+  await page.goto(acceptedOrder);
+  const trigger = page.getByRole("button", { name: "Order actions" });
+  await trigger.tap();
+  const group = page.getByRole("group", { name: "Order actions" });
+  await expect(group.getByRole("button")).toHaveText(["Cancel dish", "Customer didn’t come"]);
+  await group.getByRole("button", { name: "Customer didn’t come" }).tap();
+  await expect(page.getByRole("alertdialog").getByRole("checkbox")).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByRole("button", { name: /Elena Rossi/ }).click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  expect(shop.writes).toEqual([]);
+});
+
+test("staff choose a line, go back and confirm only the selected cancellation", async ({
+  page,
+}) => {
+  const shop = await setup(page, { accepted: true, paid: true, lineCount: 2 });
+  await page.goto(acceptedOrder);
+  const trigger = page.getByRole("button", { name: "Order actions" });
+  const group = page.getByRole("group", { name: "Order actions" });
+  await trigger.press("Enter");
+  await expect(group.getByRole("button")).toHaveText(["Cancel dish", "Cancel reservation"]);
+  await group.getByRole("button", { name: "Cancel dish" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("button", { name: /R1 / }).click();
+  await expect(dialog).toContainText("Bill total · € 24.00 → € 12.00");
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await dialog.getByRole("button", { name: /R2 .*Broth: Spicy.*No onion/ }).click();
+  await expect(dialog).toContainText("R2 Tonkotsu ramen");
+  await expect(dialog).toContainText("Closing refunds the customer € 12.00");
+  expect(shop.writes).toEqual([]);
+  await dialog.getByRole("button", { name: "Cancel dish" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toBeFocused();
+  expect(shop.writes).toEqual(["/staff/orders/" + id(5) + "/items/" + id(7) + "/cancel"]);
+
+  await trigger.click();
+  await group.getByRole("button", { name: "Cancel dish" }).click();
+  await expect(dialog).toContainText("Cancelling the last dish immediately voids this order.");
+  await expect(dialog).toContainText("Closing refunds the customer € 24.00");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  expect(shop.writes).toHaveLength(1);
+});
+
+test("delivery actions follow payment rules and a bill change invalidates confirmation", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const shop = await setup(page, { accepted: true, owner: true, delivery: true, lineCount: 2 });
+  await page.goto(acceptedOrder);
+  await page.getByRole("button", { name: "Order actions" }).click();
+  const group = page.getByRole("group", { name: "Order actions" });
+  await expect(group.getByRole("button")).toHaveText([
+    "Cancel dish",
+    "Edit delivery fee",
+    "Not delivered",
+  ]);
+  await group.getByRole("button", { name: "Cancel dish" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("button", { name: /R1 / }).click();
+  await expect(dialog).toContainText("Bill total · € 27.00 → € 15.00");
+  shop.cancelled.add(id(7));
+  await page.clock.fastForward(31000);
+  await expect(dialog.getByRole("alert")).toContainText("The bill has changed");
+  await expect(dialog.getByRole("button", { name: "Cancel dish" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  expect(shop.writes).toEqual([]);
+});
+
+test("a prepaid delivery skips the chooser for a single dish and cannot edit the fee", async ({
+  page,
+}) => {
+  await setup(page, { accepted: true, owner: true, delivery: true, paid: true });
+  await page.goto(acceptedOrder);
+  await page.getByRole("button", { name: "Order actions" }).click();
+  const group = page.getByRole("group", { name: "Order actions" });
+  await expect(group.getByRole("button")).toHaveText(["Cancel dish", "Not delivered"]);
+  await group.getByRole("button", { name: "Cancel dish" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("Bill total · € 15.00 → € 0.00");
+  await expect(dialog).toContainText("Closing refunds the customer € 15.00");
+  await expect(dialog.getByRole("button", { name: "Close" })).toBeVisible();
+});
 
 test("a scheduled card charge still needs confirmation", async ({ page }) => {
   const shop = await setup(page, { paid: true });

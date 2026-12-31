@@ -13,7 +13,8 @@ const zh = {
   accept: "接单",
   voidLast: "最后一道菜取消后，订单会立即作废。",
   empty: "暂无订单",
-  more: "更多",
+  orderActions: "订单操作",
+  chooseDish: "请选择要取消的菜品",
   review: "有取消或退款，请核对",
   cancelLine: (name: string, amount: string) =>
     `取消 ${name}（${amount}）？此操作无法撤销，优惠和配送费将重新计算。请告知顾客。`,
@@ -33,7 +34,8 @@ export const workspaceMessages: Record<Language, typeof zh> = {
     accept: "Accetta",
     voidLast: "Annullando l’ultimo piatto si annulla subito l’ordine.",
     empty: "Nessun ordine",
-    more: "Altro",
+    orderActions: "Azioni ordine",
+    chooseDish: "Scegli il piatto da annullare",
     review: "Verifica annullamenti o rimborsi",
     cancelLine: (name, amount) =>
       `Annullare ${name} (${amount})? L’operazione è definitiva. Sconto e consegna verranno ricalcolati. Avvisa il cliente.`,
@@ -50,7 +52,8 @@ export const workspaceMessages: Record<Language, typeof zh> = {
     accept: "Accept",
     voidLast: "Cancelling the last dish immediately voids this order.",
     empty: "No orders",
-    more: "More",
+    orderActions: "Order actions",
+    chooseDish: "Choose the dish to cancel",
     review: "Check cancellations or refunds",
     cancelLine: (name, amount) =>
       `Cancel ${name} (${amount})? This can’t be undone. The discount and delivery fee will be recalculated. Tell the customer.`,

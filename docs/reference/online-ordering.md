@@ -1372,11 +1372,16 @@ one acceptance tap for offline payment. Capturing a card hold still requires con
 There is no preparation timer, release reminder or manual completion action. Manual READY,
 whole-order handover and PAID checkout return `ONLINE_ORDER_AUTO_CLOSURE` (409).
 
-Until [automatic closure](billing-history.md#closure-conditions-and-transaction), More offers dish
-cancellation with a recalculated preview, eligible reservation cancellation, OWNER delivery fee
-correction and OWNER no-show. Cancelling the last dish immediately voids the bill. Unknown results
-use GET-only recovery. Automatic closure leaves the customer’s agreed time visible and makes
-no claim about collection or delivery.
+Until [automatic closure](billing-history.md#closure-conditions-and-transaction), **Order actions**
+appears below the total when at least one action is available. It starts collapsed for each order
+and expands in place. Staff can cancel a dish or an eligible reservation. Only the OWNER can
+correct a delivery fee or record a no-show or failed delivery.
+
+**Cancel dish** opens a single dialog. Staff pick a NEW line by its name, quantity, options, remarks
+and amount. A single eligible line goes straight to confirmation. Before cancelling the entire line,
+staff see the recalculated total and any refund. Cancelling the last dish immediately voids the bill.
+Unknown results use GET-only recovery. Automatic closure leaves the customer’s agreed time visible
+and makes no claim about collection or delivery.
 
 ![Orders and pickup estimates in an online-only restaurant](../images/online-only-en.png)
 

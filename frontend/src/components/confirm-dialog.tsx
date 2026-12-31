@@ -19,6 +19,8 @@ type ConfirmDialogProps = {
   description?: ReactNode;
   children?: ReactNode;
   contentClassName?: string;
+  // Base UI normally omits the backdrop when a dialog opens inside a sheet.
+  forceBackdrop?: boolean;
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: "default" | "destructive";
@@ -54,7 +56,11 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
         if (!next && !busy) onCancel();
       }}
     >
-      <AlertDialogContent className={contentClassName} initialFocus={initialFocus}>
+      <AlertDialogContent
+        className={contentClassName}
+        initialFocus={initialFocus}
+        forceBackdrop={props.forceBackdrop}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>
           {description && (

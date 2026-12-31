@@ -1,7 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadingState } from "@/components/loading-state";
 import { Notice } from "@/components/notice";
 import { OpenedAt, OrderTime } from "@/components/order-time";
@@ -11,6 +10,7 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import { accountMessages } from "@/features/accounts/messages";
 import type { CurrentAccount } from "@/features/accounts/api";
 import { BillOrder } from "@/features/billing/BillViews";
+import { ClosureDialog } from "@/features/billing/ClosureDialog";
 import { DeliveryFeeDialog, type FeeEdit } from "@/features/billing/DeliveryFeeDialog";
 import { OrderPayment } from "@/features/billing/OrderSummary";
 import { billingMessages, closureTexts } from "@/features/billing/messages";
@@ -24,14 +24,11 @@ import {
 import { useBill } from "@/features/billing/useBill";
 import { useDeliveryFee } from "@/features/billing/useDeliveryFee";
 import { kitchenMessages } from "@/features/kitchen/messages";
-import type { OrderLine } from "@/features/orders/api";
 import { errorMessage } from "@/lib/api";
 import { formatCents, formatMoney, RESTAURANT_TIME_ZONE } from "@/lib/format";
-import { displayName } from "@/lib/language";
-import { optionSummary } from "@/lib/options";
 import { formatPhone } from "@/lib/phone";
-import { ClosureDialog } from "@/features/billing/ClosureDialog";
 import { useStaffLanguage } from "@/lib/useStaffLanguage";
+import { CancelDishDialog, type DishCancellation } from "./CancelDishDialog";
 import { ContactActions, DeliveryAddress } from "./DeliveryAddress";
 import { onlineOrdersMessages } from "./messages";
 import { pickupMessages } from "./pickup-messages";
@@ -40,7 +37,6 @@ import type { OnlineActiveOrder } from "./api";
 import type { useOnlineOrders } from "./useOnlineOrders";
 import type { OrderActions } from "./useOrderActions";
 import { workspaceMessages } from "./workspace-messages";
-import { totalAfterCancellation } from "./workspace";
 
 export function ClosedOrderNotice({ id }: { id: string }) {
   const language = useStaffLanguage();
@@ -79,12 +75,11 @@ export function OnlineDetail({
   const id = active.sessionId;
   const detail = useBill(account, id);
   const fees = useDeliveryFee(account);
-  const menu = useRef<HTMLDivElement>(null);
-  const menuId = useId();
+  const actionsId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const [more, setMore] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [edit, setEdit] = useState<FeeEdit | null>(null);
-  const [cancel, setCancel] = useState<{ item: OrderLine; bill: BillSummary } | null>(null);
+  const [cancel, setCancel] = useState<DishCancellation | null>(null);
   const [noShowBill, setNoShowBill] = useState<Confirmation | null>(null);
   const [checked, setChecked] = useState(false);
   const bill = detail.head?.summary;
@@ -126,19 +121,14 @@ export function OnlineDetail({
   const canEdit = canEditDeliveryFee(bill, account.role) && !!totals.feeCounted;
   const cancelable = order.items.filter((item) => item.status === "NEW");
   const noShow = bill.totalAmountCents > 0 && account.role === "OWNER";
-  const hasMore = canCancel || noShow || canEdit || cancelable.length > 0;
+  const hasActions = canCancel || noShow || canEdit || cancelable.length > 0;
   const changed = (snapshot: BillSummary) =>
     confirmationChanged({ bill: snapshot, kind: "PAID" }, bill);
+  const selected = cancel?.item;
   const cancelChanged =
-    !!cancel && (changed(cancel.bill) || !cancelable.some((i) => i.id === cancel.item.id));
-  const dish = (line: OrderLine) =>
-    `${line.quantity} × ${line.itemCode ? line.itemCode + " " : ""}${displayName(line, order.defaultLanguage, language).text}`;
-  const name = (line: OrderLine) =>
-    [dish(line), optionSummary(line.options, order.defaultLanguage, language), line.remark]
-      .filter(Boolean)
-      .join(" · ");
+    !!cancel &&
+    (changed(cancel.bill) || (!!selected && !cancelable.some((i) => i.id === selected.id)));
   const money = (cents: number) => formatMoney(cents, language);
-  const after = cancel && totalAfterCancellation(cancel.bill, cancel.item);
   const paid = online.payment?.paidCents ?? null;
   return (
     <div className="space-y-3">
@@ -183,103 +173,88 @@ export function OnlineDetail({
         )}
         <OrderPayment paid={paid} total={bill.totalAmountCents} detail />
       </div>
-      {more && hasMore && (
-        <div
-          ref={menu}
-          id={menuId}
-          role="group"
-          aria-label={m.more}
-          tabIndex={-1}
-          className="grid grid-cols-1 gap-2 border-t pt-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          {canCancel && (
-            <Button
-              variant="outline"
-              className="text-destructive"
-              disabled={disabled}
-              onClick={() => {
-                actions.clear();
-                onCancel(active);
-              }}
-            >
-              {pickupMessages[language].cancel}
-            </Button>
-          )}
-          {canEdit && (
-            <Button
-              variant="outline"
-              disabled={disabled}
-              onClick={() => {
-                actions.clear();
-                fees.clearNotice();
-                setEdit({ bill, text: formatCents(totals.fee!) });
-              }}
-            >
-              {b.online.editFee}
-            </Button>
-          )}
-          {noShow && (
-            <Button
-              variant="outline"
-              disabled={disabled}
-              onClick={() => {
-                actions.clear();
-                setChecked(false);
-                setNoShowBill({ kind: "NO_SHOW", bill, fromOrders: true });
-              }}
-            >
-              {closureTexts(language, "NO_SHOW", bill).button}
-            </Button>
-          )}
-          {cancelable.length > 0 && <p className="mt-1 text-sm font-medium">{k.cancelItem}</p>}
-          {cancelable.map((item) => (
-            <Button
-              key={item.id}
-              variant="outline"
-              disabled={disabled}
-              className="justify-start py-2 text-left whitespace-normal text-destructive"
-              onClick={() => {
-                actions.clear();
-                fees.clearNotice();
-                setCancel({ item, bill });
-              }}
-            >
-              <span className="min-w-0 wrap-break-word">{name(item)}</span>
-            </Button>
-          ))}
+      {fees.notice && <Notice tone={fees.notice.tone}>{fees.notice.text}</Notice>}
+      {stale && <Notice tone="warning">{b.stalled}</Notice>}
+      {hasActions && (
+        <div className="mb-4 border-y py-1">
+          <Button
+            variant="ghost"
+            className="w-full justify-between px-2 text-base aria-expanded:bg-transparent aria-expanded:text-foreground"
+            ref={trigger}
+            aria-expanded={expanded}
+            aria-controls={actionsId}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {m.orderActions}
+            <ChevronDown aria-hidden className={expanded ? "rotate-180" : ""} />
+          </Button>
+          <div
+            id={actionsId}
+            role="group"
+            aria-label={m.orderActions}
+            hidden={!expanded}
+            className="grid grid-cols-1 gap-2 pt-1 pb-2"
+          >
+            {cancelable.length > 0 && (
+              <Button
+                variant="outline"
+                aria-haspopup="dialog"
+                disabled={disabled}
+                onClick={() => {
+                  actions.clear();
+                  fees.clearNotice();
+                  setCancel({
+                    bill,
+                    items: cancelable,
+                    item: cancelable.length === 1 ? cancelable[0] : null,
+                  });
+                }}
+              >
+                {k.cancelItem}
+              </Button>
+            )}
+            {canCancel && (
+              <Button
+                variant="outline"
+                className="text-destructive"
+                disabled={disabled}
+                onClick={() => {
+                  actions.clear();
+                  onCancel(active);
+                }}
+              >
+                {pickupMessages[language].cancel}
+              </Button>
+            )}
+            {canEdit && (
+              <Button
+                variant="outline"
+                disabled={disabled}
+                onClick={() => {
+                  actions.clear();
+                  fees.clearNotice();
+                  setEdit({ bill, text: formatCents(totals.fee!) });
+                }}
+              >
+                {b.online.editFee}
+              </Button>
+            )}
+            {noShow && (
+              <Button
+                variant="outline"
+                disabled={disabled}
+                onClick={() => {
+                  actions.clear();
+                  setChecked(false);
+                  setNoShowBill({ kind: "NO_SHOW", bill, fromOrders: true });
+                }}
+              >
+                {closureTexts(language, "NO_SHOW", bill).button}
+              </Button>
+            )}
+          </div>
         </div>
       )}
-      <div className="sticky bottom-0 space-y-2 border-t bg-card py-2 empty:hidden short:static lg:pb-4">
-        {fees.notice && <Notice tone={fees.notice.tone}>{fees.notice.text}</Notice>}
-        {stale && <Notice tone="warning">{b.stalled}</Notice>}
-        {hasMore && (
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              ref={trigger}
-              aria-expanded={more}
-              aria-controls={more ? menuId : undefined}
-              onClick={(e) => {
-                setMore(!more);
-                if (!more) {
-                  actions.clear();
-                  const scroll = e.currentTarget.closest('[data-slot="detail-scroll"]');
-                  requestAnimationFrame(() => {
-                    if (!scroll || !menu.current) return;
-                    menu.current.focus({ preventScroll: true });
-                    const top =
-                      menu.current.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-                    scroll.scrollBy({ top: top - 16 });
-                  });
-                } else trigger.current?.focus({ preventScroll: true });
-              }}
-            >
-              {m.more}
-              <ChevronDown className={more ? "rotate-180" : ""} />
-            </Button>
-          </div>
-        )}
-      </div>
       <ClosureDialog
         confirmation={noShowBill}
         checked={checked}
@@ -308,41 +283,23 @@ export function OnlineDetail({
           setEdit(null);
         }}
       />
-      <ConfirmDialog
-        open={!!cancel}
-        title={k.cancelTitle("#" + online.number)}
-        tone="destructive"
-        confirmLabel={k.confirmCancel}
-        confirmDisabled={disabled || cancelChanged}
+      <CancelDishDialog
+        cancel={cancel}
+        setCancel={setCancel}
+        defaultLanguage={order.defaultLanguage}
+        changed={cancelChanged}
+        disabled={disabled}
         busy={actions.lines.busy.includes(order.id)}
-        onCancel={() => setCancel(null)}
         onConfirm={async () => {
-          if (!cancel || disabled || cancelChanged) return;
-          const result = await actions.lines.perform(order, cancel.item, "cancel");
+          if (!selected || disabled || cancelChanged) return;
+          const result = await actions.lines.perform(order, selected, "cancel");
           setCancel(null);
           if (result) {
-            setMore(false);
+            setExpanded(false);
             requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
           }
         }}
-      >
-        {cancel && after !== null && (
-          <div className="space-y-2 wrap-break-word">
-            <p>
-              {m.cancelLine(
-                name(cancel.item),
-                money(cancel.item.unitPriceCents * cancel.item.quantity),
-              )}
-            </p>
-            <p className="font-semibold">
-              {b.online.billTotal} · {money(cancel.bill.totalAmountCents)} → {money(after)}
-            </p>
-            {after === 0 && <p className="font-semibold">{m.voidLast}</p>}
-            {paid !== null && <p>{b.online.refundOnClose(money(paid - after))}</p>}
-            {cancelChanged && <Notice tone="error">{b.changed}</Notice>}
-          </div>
-        )}
-      </ConfirmDialog>
+      />
     </div>
   );
 }
