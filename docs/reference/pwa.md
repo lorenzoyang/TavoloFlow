@@ -121,13 +121,21 @@ two rising tones; Pass plays three high beeps. First load/resume establishes a s
 Locking the device or backgrounding the app pauses foreground polling and ringing; only the online
 order push above reaches a locked device.
 
-For a counter tablet, set the system volume and turn on **Screen on** beside Refresh. Online orders,
-Kitchen and Pass share this device preference (`tavoloflow:keep-screen-on`, off by default). The
-button appears where the Screen Wake Lock API is available and highlights only while the lock is held.
-The page releases it when hidden or closed and requests it again on return. A refusal or unexpected
-release in the foreground clears the highlight and prompts staff to tap again. Staff can still lock
-the device manually. Use iPad Guided Access or
-Android screen pinning if staff want to restrict navigation. See [Kitchen and Pass](kitchen-pass.md).
+Online orders, Kitchen and Pass try to keep the screen on by default. Where the Screen Wake Lock API
+is available, **Screen on** beside Refresh highlights only while the page holds a lock. Tapping the
+highlighted button turns the feature off across all three screens on this device. The choice survives
+reloads and sign-ins in the same browser or installed app (`tavoloflow:keep-screen-on` in local storage).
+Only an explicit `off` disables it. Older versions removed the key when switched off, so those devices
+also start with the new default.
+
+The page releases the lock when hidden or closed and requests it again on return. If the system drops
+the lock while the page is visible, the page tries to recover once per foreground visit. After an
+automatic refusal or another release, a hint asks for a tap. The first ordinary tap retries in case
+the browser requires user activation. If that fails, staff can tap **Screen on** to retry or turn the
+feature off in the warning. A refusal never changes the saved preference. Staff can still lock
+the device manually. For a counter tablet, set the system volume and check the highlight. Use iPad
+Guided Access or Android screen pinning if staff want to restrict navigation. See
+[Kitchen and Pass](kitchen-pass.md).
 
 ## Deployment and icons
 

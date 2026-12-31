@@ -1346,7 +1346,8 @@ detail column uses the banner's current height for its sticky top offset and ava
 ### Online orders page
 
 Both layouts offer [Screen on](pwa.md#browser-installation-and-audio) beside Refresh on supported
-devices. It keeps the visible page awake independently of ringing. Opening a detail or switching
+devices. It tries to keep the visible page awake by default, independently of ringing. The device
+shares this choice with Kitchen and Pass. Opening a detail or switching
 between All, In progress and History keeps the same screen lock and pending order monitor.
 
 #### Online-only restaurants

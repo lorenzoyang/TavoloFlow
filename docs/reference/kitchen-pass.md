@@ -231,7 +231,8 @@ event delivery. Clock rollback or transactions committing out of timestamp order
 advancing the maximum, so a new item can appear without an additional chime.
 
 For a counter tablet in a restaurant with QR dine-in, install the [staff PWA](pwa.md), open Pass,
-enable keep-screen-on and set system volume. Optional OS Guided Access/screen pinning can restrict
+check that [Screen on](pwa.md#browser-installation-and-audio) is highlighted (on by default) and
+set system volume. Optional OS Guided Access/screen pinning can restrict
 navigation; the application itself has no screen lock. Relaunch starts at Home (`/staff`); Pass is a
 tab for STAFF accounts and a Home entry for OWNER, so sign the counter tablet in as STAFF to keep Pass
 one tap away in the side rail.

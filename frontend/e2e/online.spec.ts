@@ -271,63 +271,164 @@ test("automatic closure never claims collection or preparation on the status pag
   await expect(page.getByRole("list", { name: "Order progress" })).toHaveCount(0);
 });
 
-async function mockScreen(page: Page) {
-  await page.addInitScript(() => {
-    class Lock extends EventTarget {
-      released = false;
-      release() {
-        this.released = true;
-        this.dispatchEvent(new Event("release"));
+async function mockScreen(page: Page, { refusals = 0, delayFirst = false } = {}) {
+  await page.addInitScript(
+    ({ refusals, delayFirst }) => {
+      class Lock extends EventTarget {
+        released = false;
+        release() {
+          this.released = true;
+          this.dispatchEvent(new Event("release"));
+        }
       }
-    }
-    const screen = {
-      requests: 0,
-      current: new Lock(),
-      async request() {
-        this.requests++;
-        if (this.requests === 1 && location.search.includes("refuse")) throw new Error("Denied");
-        return (this.current = new Lock());
-      },
-    };
-    Object.defineProperty(navigator, "wakeLock", { value: screen });
-    document.addEventListener("releaseLock", () => screen.current.release());
-  });
+      const screen = {
+        requests: 0,
+        locks: [] as Lock[],
+        async request() {
+          if (++this.requests <= refusals) throw new DOMException("Denied", "NotAllowedError");
+          const lock = new Lock();
+          this.locks.push(lock);
+          if (delayFirst && this.requests === 1)
+            await new Promise((resolve) =>
+              document.addEventListener("grantDelayed", resolve, { once: true }),
+            );
+          return lock;
+        },
+      };
+      Object.defineProperty(navigator, "wakeLock", { value: screen });
+      document.addEventListener("releaseLock", () => screen.locks.at(-1)?.release());
+    },
+    { refusals, delayFirst },
+  );
 }
 
-test("screen preference survives rejection, foreground release and a visit to other queues", async ({
+const screenRequests = (page: Page) =>
+  page.evaluate(() => Reflect.get(navigator.wakeLock, "requests"));
+
+async function visibility(page: Page, state: "visible" | "hidden") {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
+
+test("screen stays on by default and remembers an explicit choice across queues", async ({
   page,
 }) => {
   await setup(page, { mixed: true, closed: true });
   await mockScreen(page);
-  await page.goto("/staff/online?refuse");
-  const button = page.getByRole("button", { name: "Screen on" });
-  const warning = page.getByText(/Couldn’t keep the screen on/);
-  await button.click();
-  await expect(warning).toBeVisible();
-  await expect(button).toHaveAttribute("aria-pressed", "false");
-  await button.click();
+  await page.goto("/staff/online");
+  const button = page.getByRole("button", { name: "Screen on", exact: true });
   await expect(button).toHaveAttribute("aria-pressed", "true");
-  await page.evaluate(() => document.dispatchEvent(new Event("releaseLock")));
-  await expect(button).toHaveAttribute("aria-pressed", "false");
-  await expect(warning).toBeVisible();
-  await button.click();
-  await expect(warning).toHaveCount(0);
-  await expect(button).toHaveAttribute("aria-pressed", "true");
-  for (const visibility of ["hidden", "visible"]) {
-    await page.evaluate((value) => {
-      Object.defineProperty(document, "visibilityState", { configurable: true, value });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, visibility);
-    await expect(button).toHaveAttribute("aria-pressed", String(visibility === "visible"));
-    await expect(warning).toHaveCount(0);
-  }
-  for (const view of ["kitchen", "pass", "online"]) {
-    await page.goto("/staff/" + view);
-    await expect(button).toHaveAttribute("aria-pressed", "true");
-  }
   await button.click();
   await page.reload();
   await expect(button).toHaveAttribute("aria-pressed", "false");
+  await page.goto("/staff/kitchen");
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await visibility(page, "hidden");
+  await visibility(page, "visible");
+  await page.locator("h1").tap();
+  expect(await screenRequests(page)).toBe(0);
+  await button.tap();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  for (const view of ["pass", "online"]) {
+    await page.goto("/staff/" + view);
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+  }
+});
+
+test("a fresh launch can use the first ordinary tap to keep the screen on", async ({ page }) => {
+  await setup(page, { closed: true });
+  await mockScreen(page, { refusals: 1 });
+  await page.goto("/staff/online");
+  const button = page.getByRole("button", { name: "Screen on", exact: true });
+  const hint = page.getByText(/Tap anywhere to try keeping/);
+  await expect(hint).toBeVisible();
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await page.locator("h1").tap();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expect(hint).toHaveCount(0);
+  await page.reload();
+  await expect(hint).toBeVisible();
+  const tab = page.getByRole("tab", { name: "History" });
+  await tab.tap();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  expect(await screenRequests(page)).toBe(2);
+});
+
+test("screen recovery is bounded and restarts on foreground or page restore", async ({ page }) => {
+  await setup(page, { closed: true });
+  await mockScreen(page);
+  await page.goto("/staff/online");
+  const button = page.getByRole("button", { name: "Screen on", exact: true });
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate(() => document.dispatchEvent(new Event("releaseLock")));
+  await expect.poll(() => screenRequests(page)).toBe(2);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate(() => document.dispatchEvent(new Event("releaseLock")));
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  expect(await screenRequests(page)).toBe(2);
+  await visibility(page, "hidden");
+  await visibility(page, "visible");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })),
+  );
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  expect(await screenRequests(page)).toBe(4);
+});
+
+test("a late screen lock from before suspension is released without replacing the new one", async ({
+  page,
+}) => {
+  await setup(page, { closed: true });
+  await mockScreen(page, { delayFirst: true });
+  await page.goto("/staff/online");
+  const released = () =>
+    page.evaluate(() =>
+      Reflect.get(navigator.wakeLock, "locks").map((lock: WakeLockSentinel) => lock.released),
+    );
+  await expect.poll(() => screenRequests(page)).toBe(1);
+  await visibility(page, "hidden");
+  await visibility(page, "visible");
+  const button = page.getByRole("button", { name: "Screen on", exact: true });
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate(() => document.dispatchEvent(new Event("grantDelayed")));
+  await expect.poll(released).toEqual([true, false]);
+  await button.tap();
+  await expect.poll(released).toEqual([true, true]);
+});
+
+test("a repeated refusal allows manual retry or opting out and does not retry on every tap", async ({
+  page,
+}) => {
+  await setup(page, { closed: true });
+  await mockScreen(page, { refusals: 2 });
+  await page.goto("/staff/online");
+  const button = page.getByRole("button", { name: "Screen on", exact: true });
+  const warning = page.getByText(/Couldn’t keep the screen on/);
+  await expect(page.getByText(/Tap anywhere to try keeping/)).toBeVisible();
+  await button.tap();
+  await expect(warning).toBeVisible();
+  await page.locator("h1").tap();
+  expect(await screenRequests(page)).toBe(2);
+  await button.tap();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expect(warning).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText(/Tap anywhere to try keeping/)).toBeVisible();
+  await page.locator("h1").tap();
+  await expect(warning).toBeVisible();
+  await page.getByRole("button", { name: "Allow screen to sleep" }).tap();
+  await expect(warning).toHaveCount(0);
+  await page.reload();
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  expect(await screenRequests(page)).toBe(0);
 });
 
 test("unsupported devices still show orders and explain unavailable audio", async ({ page }) => {
@@ -352,7 +453,6 @@ for (const language of ["zh", "it", "en"]) {
     await page.goto("/staff/online");
     const header = page.locator("main header").first();
     const button = header.locator("button[aria-pressed]");
-    await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('a[href="/staff/online-settings"]')).toBeVisible();
     await page.getByText("Elena Rossi").click();
@@ -383,7 +483,7 @@ for (const language of ["zh", "it", "en"]) {
         );
       }
     }
-    expect(await page.evaluate(() => Reflect.get(navigator.wakeLock, "requests"))).toBe(1);
+    expect(await screenRequests(page)).toBe(1);
   });
 }
 
@@ -420,7 +520,7 @@ for (const paid of [false, true]) {
 
 test("tapping Screen on can also unlock sound before an order arrives", async ({ page }) => {
   await setup(page, { closed: true });
-  await mockScreen(page);
+  await mockScreen(page, { refusals: 1 });
   await page.addInitScript(() => {
     let touched = false;
     window.addEventListener(
@@ -446,6 +546,7 @@ test("tapping Screen on can also unlock sound before an order arrives", async ({
   await page.goto("/staff/online");
   const hint = page.getByText("Tap the page to turn on the ringing");
   await expect(hint).toBeVisible();
+  await expect(page.getByText(/Tap anywhere to try keeping/)).toBeVisible();
   const button = page.getByRole("button", { name: "Screen on" });
   await button.tap();
   await expect(hint).toHaveCount(0);

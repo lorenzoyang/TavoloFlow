@@ -1,92 +1,131 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-// A device preference rather than account data: a kitchen tablet keeps it across reloads and sign-ins.
+// One choice for Online orders, Kitchen and Pass, across reloads and sign-ins on this device.
 const preferenceKey = "tavoloflow:keep-screen-on";
 
 function readPreference() {
   try {
-    return localStorage.getItem(preferenceKey) === "on";
+    return localStorage.getItem(preferenceKey) !== "off";
   } catch {
-    return false;
+    return true;
   }
 }
 
 function savePreference(on: boolean) {
   try {
-    if (on) localStorage.setItem(preferenceKey, "on");
-    else localStorage.removeItem(preferenceKey);
+    localStorage.setItem(preferenceKey, on ? "on" : "off");
   } catch {
     /* The switch still works for this page without storage. */
   }
 }
 
-// Remember the choice across screens, but only show the button as pressed while we hold a lock.
-// A foreground refusal or release leaves the saved preference intact for the next visit.
+type Status = "off" | "held" | "prompt" | "failed";
+
 export function useWakeLock() {
   const supported = "wakeLock" in navigator;
-  const [requested, setRequested] = useState(() => supported && readPreference());
-  const [status, setStatus] = useState<"off" | "held" | "failed">("off");
+  const [status, setStatus] = useState<Status>("off");
+  const change = useRef<(on: boolean) => void>(null);
 
   useEffect(() => {
-    if (!requested) return;
+    if (!supported) return;
+    let wanted = readPreference();
     let current: WakeLockSentinel | null = null;
-    let generation = 0;
+    let pending: symbol | null = null;
+    let canRecover = true;
 
     function release() {
-      // Ignore pending requests and release events from a previous visit to the foreground.
-      generation++;
+      document.body.removeEventListener("click", retryOnTap);
+      pending = null;
       const lock = current;
       current = null;
       void lock?.release();
     }
 
-    function fail() {
-      setStatus("failed");
-      setRequested(false);
+    // A freshly opened WebKit page can need user activation. Retry inside the first real
+    // click, after the tapped control has received it, so clearing the hint cannot move it.
+    function retryOnTap(event: MouseEvent) {
+      if (event.isTrusted) void acquire(true);
     }
 
-    async function acquire() {
-      if (document.visibilityState !== "visible" || current) return;
-      const attempt = ++generation;
+    function refused(interactive: boolean) {
+      setStatus(interactive ? "failed" : "prompt");
+      // WebKit can skip clicks on plain text if only window listens for them.
+      if (!interactive) document.body.addEventListener("click", retryOnTap);
+    }
+
+    async function acquire(interactive = false) {
+      if (!wanted || document.visibilityState !== "visible" || current || pending) return;
+      document.body.removeEventListener("click", retryOnTap);
+      const attempt = Symbol();
+      pending = attempt;
       try {
         const lock = await navigator.wakeLock.request("screen");
-        if (attempt !== generation || document.visibilityState !== "visible") {
+        // A late grant may belong to a hidden page, a previous visit or a disabled switch.
+        if (pending !== attempt || document.visibilityState !== "visible") {
           void lock.release();
           return;
         }
-        if (lock.released) return fail();
+        if (lock.released) return refused(interactive);
         current = lock;
         setStatus("held");
         lock.addEventListener("release", () => {
           if (current !== lock) return;
           current = null;
-          if (document.visibilityState === "visible") fail();
-          else setStatus("off");
+          setStatus("off");
+          if (document.visibilityState !== "visible") return;
+          // Recover once per foreground visit, even if the system keeps dropping new locks.
+          if (!canRecover) return refused(false);
+          canRecover = false;
+          void acquire();
         });
       } catch {
-        if (attempt === generation && document.visibilityState === "visible") fail();
+        if (pending === attempt && document.visibilityState === "visible") refused(interactive);
+      } finally {
+        if (pending === attempt) pending = null;
       }
+    }
+
+    function suspend() {
+      release();
+      setStatus("off");
+      canRecover = true;
     }
 
     function visibilityChanged() {
       if (document.visibilityState === "visible") void acquire();
-      else {
-        release();
-        setStatus("off");
-      }
+      else suspend();
     }
+
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) void acquire();
+    }
+
+    // Keep a manual retry in the button's activation, without waiting for a React effect.
+    change.current = (on) => {
+      wanted = on;
+      savePreference(on);
+      if (on) void acquire(true);
+      else suspend();
+    };
     void acquire();
     document.addEventListener("visibilitychange", visibilityChanged);
+    window.addEventListener("pagehide", suspend);
+    window.addEventListener("pageshow", restore);
     return () => {
+      change.current = null;
       document.removeEventListener("visibilitychange", visibilityChanged);
+      window.removeEventListener("pagehide", suspend);
+      window.removeEventListener("pageshow", restore);
       release();
     };
-  }, [requested]);
+  }, [supported]);
 
-  const toggle = useCallback(() => {
-    savePreference(!requested);
-    setRequested(!requested);
-    setStatus("off");
-  }, [requested]);
-  return { supported, enabled: status === "held", failed: status === "failed", toggle };
+  return {
+    supported,
+    enabled: status === "held",
+    needsTap: status === "prompt",
+    failed: status === "failed",
+    toggle: () => change.current?.(status !== "held"),
+    disable: () => change.current?.(false),
+  };
 }

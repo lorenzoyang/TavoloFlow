@@ -70,8 +70,17 @@ export function WakeLockNotice({
   className?: string;
 }) {
   const c = staffMessages[useStaffLanguage()];
+  if (wakeLock.needsTap) return <Notice className={className}>{c.wakeLockTap}</Notice>;
   return wakeLock.failed ? (
-    <Notice tone="warning" className={className}>
+    <Notice
+      tone="warning"
+      className={className}
+      action={
+        <Button variant="outline" onClick={wakeLock.disable}>
+          {c.wakeLockOff}
+        </Button>
+      }
+    >
       {c.wakeLockFailed}
     </Notice>
   ) : null;
