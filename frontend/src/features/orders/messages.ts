@@ -39,6 +39,8 @@ const en = {
   options:
     "Some choices (size, toppings…) have changed or sold out. Remove those items and add them again.",
   optionsChanged: "These choices have changed. Remove the item and add it again.",
+  choicesChanged: "Some choices were removed. Check your selections.",
+  optionLimit: (max: number) => `Choose up to ${max} options in total for this dish.`,
   rule: (min: number, max: number) =>
     min > 0
       ? max === 1
@@ -124,6 +126,8 @@ export const orderMessages: Record<Language, typeof en> = {
     unavailable: "部分菜品已不可售或尚未完成过敏原审核，请移除或替换后再下单。",
     options: "部分菜品的规格或加料已变更或售罄，请移除这些菜品后重新添加。",
     optionsChanged: "这些选项已变更，请移除后重新添加。",
+    choicesChanged: "部分选项已失效，请重新确认。",
+    optionLimit: (max: number) => `这道菜合计最多可选 ${max} 项。`,
     rule: (min, max) =>
       min > 0
         ? max === 1
@@ -207,6 +211,9 @@ export const orderMessages: Record<Language, typeof en> = {
     options:
       "Alcune scelte (formato, topping…) sono cambiate o esaurite. Rimuovi quei piatti e aggiungili di nuovo.",
     optionsChanged: "Queste scelte sono cambiate. Rimuovi il piatto e aggiungilo di nuovo.",
+    choicesChanged: "Alcune opzioni sono state rimosse. Controlla le tue scelte.",
+    optionLimit: (max: number) =>
+      `Puoi scegliere al massimo ${max} opzioni in tutto per questo piatto.`,
     rule: (min, max) =>
       min > 0
         ? max === 1

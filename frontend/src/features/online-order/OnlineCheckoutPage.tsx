@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CartLines } from "@/features/orders/OrderViews";
-import { reveal } from "@/features/menu/form-values";
 import { messages as menuMessages } from "@/features/public-menu/messages";
 import { useOnlineCheckout, type OnlineCheckoutContextValue } from "./checkout-context";
 import { onlineOrderMessages } from "./messages";
@@ -15,6 +14,26 @@ import { checkoutProblems, nextCheckoutField, type CheckoutProblem, type FeeStat
 import { useVerification } from "./useVerification";
 import { FulfillmentFields, ContactFields, PaymentFields } from "./CheckoutFields";
 import { CheckoutFooter } from "./CheckoutFooter";
+
+// The keyboard can shrink just the visual viewport. The footer can also grow when a fee,
+// discount or warning appears. Scroll only if the field or its hint is actually covered.
+function showField(field: HTMLElement, footer: HTMLElement | null) {
+  if (!field.isConnected || !footer) return;
+  const viewport = window.visualViewport;
+  const top = (viewport?.offsetTop ?? 0) + 8;
+  const bottom =
+    Math.min(
+      (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight),
+      footer.getBoundingClientRect().top,
+    ) - 8;
+  const rect = field.getBoundingClientRect();
+  const hint = field.getAttribute("aria-describedby");
+  const end = hint ? document.getElementById(hint)?.getBoundingClientRect().bottom : undefined;
+  const height = Math.max(rect.height, (end ?? rect.bottom) - rect.top);
+  if (rect.top >= top && rect.top + height <= bottom) return;
+  const offset = Math.max(0, (bottom - top - height) / 2);
+  window.scrollBy({ top: rect.top - top - offset, behavior: "instant" });
+}
 
 // The /r/{slug}/checkout page. The menu page holds the cart and sends a reload or a saved link without
 // a reviewed cart back to the menu, so this renders nothing then.
@@ -48,18 +67,33 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
   // The code last tried: a refusal shows under the field until the code is edited.
   const [couponTried, setCouponTried] = useState("");
   const couponRefused = model.message === "couponInvalid" && couponText === couponTried;
+  const footerRef = useRef<HTMLElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const couponRef = useRef<HTMLInputElement>(null);
+  function reveal(field: HTMLElement | null) {
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    // Measure after validation messages have taken their space.
+    requestAnimationFrame(() => showField(field, footerRef.current));
+  }
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    function resize() {
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement && formRef.current?.contains(field))
+        showField(field, footerRef.current);
+    }
+    viewport?.addEventListener("resize", resize);
+    return () => viewport?.removeEventListener("resize", resize);
+  }, []);
   // The refusal appears under the field, which may sit right above the sticky footer: bring it up.
   useEffect(() => {
-    if (couponRefused)
-      document
-        .getElementById("online-coupon-problem")
-        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (couponRefused && couponRef.current) showField(couponRef.current, footerRef.current);
   }, [couponRefused]);
   const addressRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
-  const couponRef = useRef<HTMLInputElement>(null);
   const pickupTimeRef = useRef<HTMLFieldSetElement>(null);
   const paymentRef = useRef<HTMLFieldSetElement>(null);
   const fields = { address: addressRef, notes: notesRef, name: nameRef, phone: phoneRef };
@@ -76,8 +110,8 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
     (tried === "order" || (tried === "lookup" && problem === "address"));
 
   // The footer's button takes the next step: a delivery not yet priced asks for its fee (only the
-  // address has to be valid for that), then the same button places the order. A field to fix comes
-  // to the middle of the screen, clear of the sticky footer, and takes the focus.
+  // address has to be valid for that), then the same button places the order. The first field to
+  // fix takes the focus, clear of the sticky footer.
   function next() {
     if (stalePickup) return;
     if (needsLookup) {
@@ -116,6 +150,7 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
       if (field === "address" && needsLookup) {
         if (problems.includes("address")) {
           setTried((value) => value ?? "lookup");
+          reveal(addressRef.current);
           return;
         }
         event.currentTarget.blur();
@@ -123,7 +158,7 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
         return;
       }
       const target = nextCheckoutField(form.fulfillment, field);
-      if (target) fields[target].current?.focus();
+      if (target) reveal(fields[target].current);
       else event.currentTarget.blur();
     };
   }
@@ -191,6 +226,7 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
           // much the restaurant delivers; the contact details follow, then how to pay, which depends on
           // all of these, and the coupon comes last because it changes the total shown beside the button.
           <form
+            ref={formRef}
             className="space-y-4 border-t pt-4"
             noValidate
             onSubmit={(event) => event.preventDefault()}
@@ -279,7 +315,7 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
                 disabled={model.busy}
                 onClick={() => {
                   setCouponOpen(true);
-                  requestAnimationFrame(() => couponRef.current?.focus());
+                  requestAnimationFrame(() => reveal(couponRef.current));
                 }}
               >
                 {m.couponToggle}
@@ -308,6 +344,7 @@ function OnlineCheckout(checkout: OnlineCheckoutContextValue) {
         )}
       </main>
       <CheckoutFooter
+        ref={footerRef}
         checkout={checkout}
         callAction={callAction}
         fee={fee}

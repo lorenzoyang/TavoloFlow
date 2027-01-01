@@ -21,7 +21,9 @@ import {
   dishPriceCents,
   hasExtraCost,
   itemGroups,
+  MAX_OPTIONS_PER_LINE,
   missingGroups,
+  reconcileSelection,
   salePercentOff,
   unavailableReason,
   unitPriceCents,
@@ -97,9 +99,16 @@ function DishContent({
   const m = orderMessages[language];
   const menu = messages[language];
   const [selected, setSelected] = useState<string[]>([]);
+  const [choicesChanged, setChoicesChanged] = useState(false);
   const [wanted, setWanted] = useState(1);
   const photo = usePhoto(details ? item.imageId : null);
   const own = itemGroups(item, groups);
+  const kept = reconcileSelection(own, selected);
+  if (kept.length < selected.length) {
+    setSelected(kept);
+    setChoicesChanged(true);
+  }
+  const tooMany = selected.length > MAX_OPTIONS_PER_LINE;
   const options = own.flatMap((group) => group.options).filter((o) => selected.includes(o.id));
   const missing = missingGroups(item, groups, selected);
   const reason = unavailableReason(item, groups);
@@ -116,6 +125,7 @@ function DishContent({
   const inGroup = (group: OptionGroup) =>
     selected.filter((id) => group.options.some((option) => option.id === id));
   function choose(group: OptionGroup, ids: string[]) {
+    setChoicesChanged(false);
     const others = selected.filter((id) => !group.options.some((option) => option.id === id));
     setSelected([...others, ...ids]);
   }
@@ -301,8 +311,14 @@ function DishContent({
             {reason === "SOLD_OUT" ? menu.soldOut : menu.unreviewed}
           </p>
         )}
-        {!reason && room === 0 && (
-          <p className="text-center text-sm text-muted-foreground">{m.limits}</p>
+        {!reason && (tooMany || choicesChanged || room === 0) && (
+          <p role="status" className="text-center text-sm text-muted-foreground">
+            {tooMany
+              ? m.optionLimit(MAX_OPTIONS_PER_LINE)
+              : room === 0
+                ? m.limits
+                : m.choicesChanged}
+          </p>
         )}
         <div className="flex items-center gap-3">
           <QuantityStepper
@@ -317,7 +333,7 @@ function DishContent({
           <Button
             size="lg"
             className="min-w-0 flex-1 px-3"
-            disabled={disabled || reason !== null || missing.length > 0 || room === 0}
+            disabled={disabled || reason !== null || missing.length > 0 || tooMany || room === 0}
             onClick={() => add(item, selected, quantity)}
           >
             {/* Group names are restaurant text and may be one long word. */}

@@ -406,11 +406,15 @@ price is for every portion. The stepper starts at 1 and stops at what the line a
 (20 per line, 100 portions, `addableQuantity` in `features/orders/state.ts`). A sold-out or unreviewed
 dish still opens; the sheet names the reason above the disabled button (`unavailableReason` in
 `features/orders/options.ts`, shared with the row). The add button puts one portion of a dish without
-option groups straight into the cart; a dish with option groups opens its sheet instead, its price
-reads "from" when an option costs extra, and it shows as sold out once a required group has fewer
+option groups straight into the cart. If no more portions fit, it opens the sheet to explain the limit.
+A dish with option groups opens its sheet, its price reads "from" when an option costs extra,
+and it shows as sold out once a required group has fewer
 options in stock than its minimum. While required choices are missing, the disabled button displays
 up to two lines of group names. The full names remain in the picker and in the button's accessible
-name. Staff take orders with the same sheet without the photo, code, price and description.
+name. The sheet also checks the limit of 50 options across all groups on one line. A menu refresh
+removes deleted or sold-out choices from the open sheet and tells the customer to check the selection.
+If the remaining choices exceed a group's new maximum, that group is cleared for a fresh choice.
+Staff take orders with the same sheet without the photo, code, price and description.
 The dish sheet and the phone cart sheet are history steps (`lib/useHistorySheet.ts`):
 the back gesture closes them rather than leaving the menu, which keeps its scroll position. They and
 the category directory are drawers (`components/ui/drawer.tsx`) with a handle strip on top: a swipe

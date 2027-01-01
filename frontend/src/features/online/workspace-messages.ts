@@ -17,7 +17,7 @@ const zh = {
   chooseDish: "请选择要取消的菜品",
   review: "有取消或退款，请核对",
   cancelLine: (name: string, amount: string) =>
-    `取消 ${name}（${amount}）？此操作无法撤销，优惠和配送费将重新计算。请告知顾客。`,
+    `取消 ${name}（${amount}）？此操作无法撤销。请告知顾客。`,
   gone: "该订单已处理或不再可用，请查看最新列表。",
   feePending: "另计配送费",
   statusUnknown: "暂时无法确认接单状态",
@@ -38,7 +38,7 @@ export const workspaceMessages: Record<Language, typeof zh> = {
     chooseDish: "Scegli il piatto da annullare",
     review: "Verifica annullamenti o rimborsi",
     cancelLine: (name, amount) =>
-      `Annullare ${name} (${amount})? L’operazione è definitiva. Sconto e consegna verranno ricalcolati. Avvisa il cliente.`,
+      `Annullare ${name} (${amount})? L’operazione è definitiva. Avvisa il cliente.`,
     gone: "Ordine già gestito o non più disponibile. Controlla l’elenco aggiornato.",
     feePending: "Consegna da aggiungere",
     statusUnknown: "Stato degli ordini online non disponibile",
@@ -56,7 +56,7 @@ export const workspaceMessages: Record<Language, typeof zh> = {
     chooseDish: "Choose the dish to cancel",
     review: "Check cancellations or refunds",
     cancelLine: (name, amount) =>
-      `Cancel ${name} (${amount})? This can’t be undone. The discount and delivery fee will be recalculated. Tell the customer.`,
+      `Cancel ${name} (${amount})? This can’t be undone. Tell the customer.`,
     gone: "Order already handled or no longer available. Check the latest list.",
     feePending: "Delivery fee to add",
     statusUnknown: "Online ordering status unavailable",

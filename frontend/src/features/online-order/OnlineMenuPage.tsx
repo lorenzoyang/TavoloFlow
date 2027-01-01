@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useMatchRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { RefreshCw, X } from "lucide-react";
@@ -60,6 +60,12 @@ function MenuContent({
   );
   useDocumentTheme(data.restaurant.theme);
   const cart = useOnlineCart(slug, data, language);
+  // Keep the menu mounted without rendering every dish on each checkout keystroke.
+  const { cart: draft, busy, review, add } = cart;
+  const menu = useMemo(
+    () => <MenuList data={data} language={language} cart={{ cart: draft, busy, review, add }} />,
+    [data, language, draft, busy, review, add],
+  );
   const wide = useMediaQuery(WIDE_SCREEN);
   const router = useRouter();
   const navigate = useNavigate();
@@ -203,7 +209,7 @@ function MenuContent({
                 {m.stale}
               </Notice>
             )}
-            <MenuList data={data} language={language} cart={cart} />
+            {menu}
             <footer className="space-y-1 text-sm leading-6 text-muted-foreground">
               <p>{mm.allergyHint}</p>
               <p>

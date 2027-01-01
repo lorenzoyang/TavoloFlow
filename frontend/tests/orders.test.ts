@@ -26,6 +26,7 @@ import {
   missingGroups,
   orderable,
   salePercentOff,
+  reconcileSelection,
   selectionIssue,
   unavailableReason,
   unitPriceCents,
@@ -219,6 +220,34 @@ const withOption = (id: string, patch: object) =>
     ...g,
     options: g.options.map((o) => (o.id === id ? { ...o, ...patch } : o)),
   }));
+
+test("a refreshed dish keeps valid choices without choosing replacements", () => {
+  const ids = [pearls, large, foam];
+  assert.deepEqual(reconcileSelection(groups, ids), ids);
+  assert.deepEqual(reconcileSelection(withOption(pearls, { isAvailable: false }), ids), [
+    large,
+    foam,
+  ]);
+  assert.deepEqual(reconcileSelection([groups[0]], ids), [large]);
+  assert.deepEqual(reconcileSelection([groups[0], { ...groups[1], maxSelect: 1 }], ids), [large]);
+  const soldOut = withOption(large, { isAvailable: false });
+  const kept = reconcileSelection(soldOut, ids);
+  assert.deepEqual(kept, [pearls, foam]);
+  assert.equal(selectionIssue(tea, soldOut, kept), "missing");
+});
+
+test("the 50-option line limit spans all groups", () => {
+  const many = groups.map((group, i) => ({
+    ...group,
+    maxSelect: 30,
+    options: Array.from({ length: 30 }, (_, j) =>
+      option(101 + i * 100 + j, 100 + i * 100, String(j), 0),
+    ),
+  }));
+  const ids = many.flatMap((group) => group.options.map((o) => o.id));
+  assert.equal(selectionIssue(tea, many, ids.slice(0, 50)), null);
+  assert.equal(selectionIssue(tea, many, ids.slice(0, 51)), "tooMany");
+});
 
 test("option rules require every group's minimum, respect its maximum and reject foreign or sold-out options", () => {
   assert.equal(selectionIssue(tea, groups, [large, pearls]), null);

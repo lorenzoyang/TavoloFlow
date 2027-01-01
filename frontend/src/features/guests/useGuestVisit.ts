@@ -166,7 +166,11 @@ export function useGuestVisit(
 
   useEffect(() => {
     if (!retryAt) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => {
+      const time = Date.now();
+      setNow(time);
+      if (time >= retryAt) setRetryAt(0);
+    }, 1000);
     return () => window.clearInterval(timer);
   }, [retryAt]);
 

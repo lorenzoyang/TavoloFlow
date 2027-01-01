@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
 import { pickupMessages } from "@/features/online/pickup-messages";
@@ -9,6 +9,7 @@ import { AmountLines, MessageNotices, OrderingContextNotice } from "./OnlineView
 import { checkoutBlock, type FeeStatus } from "./state";
 
 export function CheckoutFooter({
+  ref,
   checkout,
   callAction,
   fee,
@@ -16,6 +17,7 @@ export function CheckoutFooter({
   next,
   reselectPickup,
 }: {
+  ref: Ref<HTMLElement>;
   checkout: OnlineCheckoutContextValue;
   callAction: ReactNode;
   fee: FeeStatus;
@@ -128,7 +130,7 @@ export function CheckoutFooter({
   const payable = model.amounts.payableCents;
   const payOnline = model.payment === "ONLINE" && fee !== "lookup" && payable !== null;
   return (
-    <footer className="sticky bottom-0 z-10 border-t bg-background short:static">
+    <footer ref={ref} className="sticky bottom-0 z-10 border-t bg-background short:static">
       <div className="mx-auto max-w-xl space-y-3 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {/* A refused coupon shows under its own field instead. */}
         {!pending && (

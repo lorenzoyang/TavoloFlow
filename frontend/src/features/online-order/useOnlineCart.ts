@@ -95,6 +95,12 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
   const [requestId, setRequestId] = useState<string | null>(null);
   // The cart's stored submission until its payment outcome is known.
   const [unpaid, setUnpaid] = useState<OnlineSubmission | null>(null);
+  // The same payment can be offered on the menu and in the cart. Only the button that
+  // started the check shows its result.
+  const [paymentError, setPaymentError] = useState<{
+    source: string;
+    message: OnlineOrderMessage;
+  } | null>(null);
   // An unpaid order the customer gave up on in this tab, which the ordering context stops offering.
   const [released, setReleased] = useState<string | null>(null);
   const current = useRef(cart);
@@ -199,17 +205,26 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
     };
   }, [cancel]);
 
-  function edit(change: (value: OnlineCart) => OnlineCart) {
-    if (current.current.pending || ops.running()) return;
-    try {
-      const next = change(current.current);
-      setMessage(null);
-      setReview(null);
-      remember(next);
-    } catch (e) {
-      setMessage(e instanceof CartError ? e.issue : "generic");
-    }
-  }
+  const edit = useCallback(
+    (change: (value: OnlineCart) => OnlineCart) => {
+      if (current.current.pending || ops.running()) return;
+      try {
+        const next = change(current.current);
+        setMessage(null);
+        setReview(null);
+        remember(next);
+      } catch (e) {
+        setMessage(e instanceof CartError ? e.issue : "generic");
+      }
+    },
+    [ops, remember],
+  );
+
+  const add = useCallback(
+    (item: MenuItem, optionIds: string[] = [], quantity = 1) =>
+      edit((c) => addItem(c, item, live.current.menu.optionGroups, optionIds, quantity)),
+    [edit],
+  );
 
   function start(kind: "checkout" | "order") {
     if (ops.running()) return null;
@@ -311,11 +326,12 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
   // Continues paying an unpaid order: Stripe's page while it still awaits payment. Without one it was
   // paid, lapsed or decided meanwhile, which the cart's own read (or the ordering context) tells.
   // Nothing is persisted: checking only records a hold Stripe has placed, so repeating it is harmless.
-  async function pay() {
+  async function pay(source: string) {
     const order = current.current.pending ? unpaid : otherUnpaid;
     if (!order || order.paymentVerifying || !isLive()) return;
     const work = start("order");
     if (!work) return;
+    setPaymentError(null);
     let reread = false;
     try {
       const { paymentUrl } = await checkPayment(order.statusToken, work.signal);
@@ -324,7 +340,11 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
       if (page) window.location.assign(page);
       else reread = true;
     } catch (e) {
-      if (work.active()) setMessage(e instanceof ApiError ? onlineOrderError(e.code) : "offline");
+      if (work.active())
+        setPaymentError({
+          source,
+          message: e instanceof ApiError ? onlineOrderError(e.code) : "offline",
+        });
     } finally {
       work.finish();
     }
@@ -590,6 +610,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
     paymentOptions: payOptions,
     payment,
     pay,
+    paymentError,
     release,
     contextFailed: context.isError,
     contextChecking: !context.data && !context.isError,
@@ -638,8 +659,7 @@ export function useOnlineCart(slug: string, data: OnlineMenu, language: Language
       setMessage((current) => (current === "pickupSlotChanged" ? null : current));
     },
     // A dish with option groups comes from its dish sheet with the customer's choice.
-    add: (item: MenuItem, optionIds: string[] = [], quantity = 1) =>
-      edit((c) => addItem(c, item, live.current.menu.optionGroups, optionIds, quantity)),
+    add,
     line: (index: number, patch: Partial<Pick<CartLine, "quantity" | "remark">>) =>
       edit((c) => editLine(c, index, patch)),
     checkout,

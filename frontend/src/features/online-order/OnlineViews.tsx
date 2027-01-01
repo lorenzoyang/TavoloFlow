@@ -113,6 +113,31 @@ export function OnlineHeader({
   );
 }
 
+function ContinuePayment({
+  model,
+  language,
+  amount = null,
+}: {
+  model: ReturnType<typeof useOnlineCart>;
+  language: Language;
+  amount?: number | null;
+}) {
+  const source = useId();
+  const m = onlineOrderMessages[language];
+  return (
+    <>
+      <Button disabled={model.busy || !model.live} onClick={() => void model.pay(source)}>
+        {m.continuePayment(amount === null ? null : formatMoney(amount, language))}
+      </Button>
+      {model.paymentError?.source === source && (
+        <Notice tone="error" className="order-last basis-full">
+          {m[model.paymentError.message]}
+        </Notice>
+      )}
+    </>
+  );
+}
+
 // Shared by the menu and cart sheet to explain disabled checkout and show an unfinished payment.
 export function OrderingContextNotice({
   model,
@@ -145,9 +170,11 @@ export function OrderingContextNotice({
           action={
             <>
               {!model.otherUnpaid.paymentVerifying && (
-                <Button disabled={model.busy || !model.live} onClick={() => void model.pay()}>
-                  {m.continuePayment(null)}
-                </Button>
+                <ContinuePayment
+                  key={model.otherUnpaid.statusToken}
+                  model={model}
+                  language={language}
+                />
               )}
               <Link
                 to="/o/$token"
@@ -411,9 +438,12 @@ export function UnpaidNotice({
       tone="warning"
       action={
         <>
-          <Button disabled={model.busy || !model.live} onClick={() => void model.pay()}>
-            {m.continuePayment(amount === null ? null : formatMoney(amount, language))}
-          </Button>
+          <ContinuePayment
+            key={model.unpaid?.statusToken}
+            model={model}
+            language={language}
+            amount={amount}
+          />
           <Button variant="outline" disabled={model.busy} onClick={model.release}>
             {m.editOrder}
           </Button>

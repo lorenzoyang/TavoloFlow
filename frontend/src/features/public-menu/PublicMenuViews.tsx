@@ -24,7 +24,7 @@ import {
   salePercentOff,
   unavailableReason,
 } from "@/features/orders/options";
-import { portionCounts, totalCents, type CartLine } from "@/features/orders/state";
+import { addableQuantity, portionCounts, totalCents, type CartLine } from "@/features/orders/state";
 import type { PublicMenu } from "./api";
 import { MenuCategoryNav } from "./MenuCategoryNav";
 import { messages } from "./messages";
@@ -322,9 +322,13 @@ export function MenuList({
                       defaultLanguage={data.restaurant.defaultLanguage}
                       count={counts.get(item.id) ?? 0}
                       open={open}
-                      // A dish without options goes straight to the cart; one with options opens its
-                      // sheet to choose them.
-                      add={() => (itemGroups(item, groups).length ? open() : cart.add(item))}
+                      // The sheet also explains why no more portions fit in the cart.
+                      add={() =>
+                        itemGroups(item, groups).length ||
+                        addableQuantity(cart.cart.lines, item, []) === 0
+                          ? open()
+                          : cart.add(item)
+                      }
                       disabled={disabled}
                     />
                   );

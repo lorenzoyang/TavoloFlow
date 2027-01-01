@@ -8,6 +8,7 @@ import type { Names } from "../../lib/language.ts";
 export type ChosenOption = Names & { id: string; groupId: string; priceDeltaCents: number };
 export type SelectionIssue = "missing" | "tooMany" | "unavailable" | "unknown";
 type Dish = Pick<MenuItem, "optionGroupIds">;
+export const MAX_OPTIONS_PER_LINE = 50;
 
 // The dish's groups in the restaurant-wide order.
 export function itemGroups(item: Dish, groups: readonly OptionGroup[]): OptionGroup[] {
@@ -17,6 +18,20 @@ export function itemGroups(item: Dish, groups: readonly OptionGroup[]): OptionGr
 
 const picked = (group: OptionGroup, chosen: ReadonlySet<string>) =>
   group.options.filter((option) => chosen.has(option.id));
+
+// An open sheet follows menu refreshes. If a group's maximum shrinks below the choices
+// still available, leave that group for the customer to choose again.
+export function reconcileSelection(groups: readonly OptionGroup[], optionIds: readonly string[]) {
+  const chosen = new Set(optionIds);
+  const kept = new Set<string>();
+  for (const group of groups) {
+    const available = picked(group, chosen).filter((option) => option.isAvailable);
+    if (available.length <= group.maxSelect) {
+      for (const option of available) kept.add(option.id);
+    }
+  }
+  return optionIds.filter((id) => kept.has(id));
+}
 
 // The required groups that still lack choices, in display order.
 export function missingGroups(
@@ -34,6 +49,7 @@ export function selectionIssue(
   groups: readonly OptionGroup[],
   optionIds: readonly string[],
 ): SelectionIssue | null {
+  if (optionIds.length > MAX_OPTIONS_PER_LINE) return "tooMany";
   const chosen = new Set(optionIds);
   if (chosen.size !== optionIds.length) return "unknown";
   let matched = 0;

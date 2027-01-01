@@ -45,6 +45,15 @@ const menu = {
   categories: [{ id: id(9), nameEn: "Food" }],
   items: [dish, { ...dish, id: id(11), nameEn: "Gyoza" }],
 };
+const onlineMenu = {
+  restaurant,
+  menu,
+  status: "OPEN",
+  payment: { mode: "ONLINE_ONLY", testMode: true, prepayScheduledPickup: false },
+  pickupCalendar: null,
+  pickupTimes: null,
+  turnstile: null,
+};
 const access = {
   restaurantId: restaurant.id,
   tableId: id(2),
@@ -93,15 +102,7 @@ async function setup(page: Page, handlers: Handlers = {}) {
       nextCursor: null,
       totalAmountCents: 0,
     },
-    "/public/r/demo/bootstrap": {
-      restaurant,
-      menu,
-      status: "OPEN",
-      payment: { mode: "ONLINE_ONLY", testMode: true, prepayScheduledPickup: false },
-      pickupCalendar: null,
-      pickupTimes: null,
-      turnstile: null,
-    },
+    "/public/r/demo/bootstrap": onlineMenu,
     "/public/r/demo/ordering-context": { pending: null, awaitingPayment: null },
   };
   await page.route("**/*", async (route) => {
@@ -115,6 +116,53 @@ async function setup(page: Page, handlers: Handlers = {}) {
     return route.fulfill({ json: defaults[key] });
   });
 }
+
+test("the open dish drops a sold-out extra before adding it to the cart", async ({ page }) => {
+  await page.clock.install();
+  const egg = {
+    id: id(71),
+    groupId: id(70),
+    nameEn: "Egg",
+    isAvailable: true,
+    priceDeltaCents: 100,
+    allergenCodes: ["EGGS"],
+  };
+  const extras = { id: egg.groupId, nameEn: "Extras", minSelect: 0, maxSelect: 1, options: [egg] };
+  await setup(page, {
+    "/public/r/demo/bootstrap": () => ({
+      json: {
+        ...onlineMenu,
+        menu: {
+          ...menu,
+          items: [{ ...dish, optionGroupIds: [extras.id] }],
+          optionGroups: [extras],
+        },
+      },
+    }),
+  });
+  await page.goto("/r/demo");
+  await add(page).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("checkbox").click();
+  await expect(sheet.getByRole("button", { name: /^Add.*14\.50/ })).toBeEnabled();
+  egg.isAvailable = false;
+  await page.clock.fastForward(31_000);
+  await expect(sheet.getByText(/Some choices were removed/)).toBeVisible();
+  await expect(sheet.getByRole("checkbox")).not.toBeChecked();
+  await sheet.getByRole("button", { name: /^Add.*13\.50/ }).click();
+  await expect(button(page, /View cart.*13\.50/)).toBeVisible();
+});
+
+test("quick add explains the line limit in the dish sheet", async ({ page }) => {
+  await setup(page);
+  await page.goto("/q/demo");
+  for (let i = 0; i < 20; i++) await add(page).click();
+  await expect(add(page)).toHaveText("20");
+  await add(page).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByText(/1–20 per line/)).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^Add/ })).toBeDisabled();
+});
 
 test("typing a note that matches another line temporarily keeps focus on its own dish", async ({
   page,
@@ -211,6 +259,94 @@ test("a poll during join cannot swallow the successful result", async ({ page })
   join.resolve();
   await expect(code).toBeHidden();
   await expect.poll(() => reads).toBeGreaterThan(before + 1);
+});
+
+test("Enter keeps the phone field above the delivery and discount totals", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await setup(page, {
+    "/public/r/demo/bootstrap": () => ({
+      json: {
+        ...onlineMenu,
+        restaurant: {
+          ...restaurant,
+          deliveryEnabled: true,
+          deliveryAutoQuote: true,
+          publicPhone: "+39000000000",
+          deliveryTiers: [
+            { maxMeters: 3000, feeCents: 300, minOrderCents: null, freeDeliveryMinCents: null },
+          ],
+        },
+      },
+    }),
+    "/public/r/demo/delivery-quote": () => ({
+      json: {
+        result: "QUOTED",
+        town: "Milano",
+        distanceMeters: 1000,
+        feeCents: 300,
+        quote: "quote",
+      },
+    }),
+    "/public/r/demo/coupons/FOOD": () => ({ json: { code: "FOOD", percentOff: 10 } }),
+  });
+  await page.goto("/r/demo");
+  await add(page).click();
+  await openCart(page);
+  await button(page, "Checkout").click();
+  await page.getByRole("radio", { name: "Delivery" }).click();
+  await page.locator("#online-address").fill("Via Roma 11 Milano");
+  await button(page, "Calculate delivery fee").click();
+  await expect(button(page, /^Pay €/)).toBeEnabled();
+  await button(page, "Have a coupon code?").click();
+  await page.locator("#online-coupon").fill("FOOD");
+  await page.locator("#online-coupon").press("Enter");
+  await expect(page.getByRole("contentinfo").getByText("Coupon FOOD (−10%)")).toBeVisible();
+  await button(page, /^Pay €/).click();
+  const name = page.locator("#online-name");
+  await expect(name).toBeFocused();
+  await name.fill("Mario");
+  await name.press("Enter");
+  const phone = page.locator("#online-phone");
+  await expect(phone).toBeFocused();
+  await expect
+    .poll(async () => {
+      const box = await phone.boundingBox();
+      const footer = await page.locator("footer:visible").boundingBox();
+      return box && footer && box.y >= 0 && box.y + box.height <= footer.y;
+    })
+    .toBe(true);
+});
+
+test("a failed payment check from another tab is visible without a cart", async ({ page }) => {
+  const receipt = {
+    statusToken: "a".repeat(43),
+    number: 12,
+    expiresAt: time(5),
+    paymentStatus: "AWAITING",
+    paymentVerifying: false,
+  };
+  let checks = 0;
+  await setup(page, {
+    "/public/r/demo/ordering-context": () => ({
+      json: { pending: null, awaitingPayment: receipt },
+    }),
+    ["/public/online-orders/" + receipt.statusToken + "/payment-check"]: () =>
+      ++checks === 1
+        ? { status: 503, json: { code: "ONLINE_PAYMENT_UNAVAILABLE" } }
+        : { json: { paymentUrl: null } },
+    ["/public/online-orders/" + receipt.statusToken]: () => ({
+      json: { ...receipt, restaurant, phase: "AWAITING_PAYMENT", payment: { authorized: false } },
+    }),
+  });
+  await page.goto("/r/demo");
+  const pay = button(page, "Continue paying");
+  await pay.click();
+  const error = page.getByRole("alert").filter({ hasText: /The payment page won’t open/ });
+  await expect(error).toBeVisible();
+  await pay.click();
+  await expect(error).toHaveCount(0);
+  await expect(pay).toBeEnabled();
+  expect(checks).toBe(2);
 });
 
 test("payment authorization recovered while still at checkout opens status once", async ({

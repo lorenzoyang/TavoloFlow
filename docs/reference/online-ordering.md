@@ -487,7 +487,8 @@ otherwise) signs connections that have no stored secret: locally no webhook is c
 intent, so the GET recovery finds the request `AWAITING`: the phone cart bar reads "Awaiting payment"
 with the amount, and the cart (also the top of the phone menu) offers "Continue paying X €" (the payment check, then the page) and "Change order", which frees the
 intent and keeps the dishes; the unpaid request lapses on its own, and a payment still made on its
-page counts. Recovering `AUTHORIZED` clears the cart. Customers already on the menu stay there.
+page counts. A failed payment check shows its error beside the button that started it, including
+on the menu with the cart closed. Recovering `AUTHORIZED` clears the cart. Customers already on the menu stay there.
 If checkout is still open, its history entry is replaced by the order status page.
 `LAPSED` frees the intent and says
 the order never reached the restaurant. Both ways of freeing the intent refill checkout from it
@@ -1018,8 +1019,9 @@ automatic quotes still need it (closing the keyboard, so the answer above the bu
 coupon field applies the code, and an Enter that confirms an input method's composition is ignored.
 The footer's button is outside the form and of type `button`, so implicit form submission cannot place
 an order either. Field problems show once the button is tried, in the fields' order
-(`checkoutProblems`), and the first one comes to the middle of the screen, clear of the sticky footer,
-and takes the focus (`reveal`, as in the menu forms).
+(`checkoutProblems`), and the first one takes the focus. When moving between fields or showing a
+problem, checkout scrolls only as needed to keep the field and its hint above the sticky footer
+and within the visible area when the keyboard opens.
 
 "Apply" trims and uppercases the code, asks the coupon check and, on success, keeps
 `{ code, percentOff }` in the checkout form: the totals then show the subtotal, the coupon line with
